@@ -52,23 +52,35 @@ struct ListenBrainzRecommendationService {
     }
 
     func similarRecordings(to recordingMBID: UUID) async throws -> [ListenBrainzSimilarRecording] {
-        try Task.checkCancellation()
-        var components = URLComponents(string: "https://labs.api.listenbrainz.org/similar-recordings/json")!
-        components.queryItems = [
+        try await labsRecords("similar-recordings", [
             URLQueryItem(name: "recording_mbids", value: recordingMBID.uuidString.lowercased()),
             URLQueryItem(name: "algorithm", value: Self.algorithm)
-        ]
+        ])
+    }
+
+    // Labs' canonical recording index. Its rows use the same keys as similar recordings.
+    func searchRecordings(_ query: String) async throws -> [ListenBrainzSimilarRecording] {
+        try await labsRecords("recording-search", [URLQueryItem(name: "query", value: query)])
+    }
+
+    private func labsRecords(
+        _ dataset: String,
+        _ queryItems: [URLQueryItem]
+    ) async throws -> [ListenBrainzSimilarRecording] {
+        try Task.checkCancellation()
+        var components = URLComponents(string: "https://labs.api.listenbrainz.org/\(dataset)/json")!
+        components.queryItems = queryItems
         var request = URLRequest(url: components.url!)
         request.timeoutInterval = 8
         request.setValue(RecommendationProviderUserAgent.value, forHTTPHeaderField: "User-Agent")
 #if DEBUG
-        print("[ListenBrainz] similar request mbid=\(recordingMBID)")
+        print("[ListenBrainz] request dataset=\(dataset)")
 #endif
         for attempt in 1...2 {
             do {
                 let decoded = try await fetch(request)
 #if DEBUG
-                print("[ListenBrainz] raw candidates=\(decoded.count)")
+                print("[ListenBrainz] \(dataset) rows=\(decoded.count)")
 #endif
                 return decoded
             } catch {
@@ -184,13 +196,18 @@ actor ListenBrainzRequestRateLimiter {
 struct RadioListenBrainzFallback {
     typealias RecordingLookup = (String, String) async throws -> MusicBrainzRecordingIdentity?
     typealias SimilarLookup = (UUID) async throws -> [ListenBrainzSimilarRecording]
+    typealias RecordingSearch = (String) async throws -> [ListenBrainzSimilarRecording]
 
+    private let recordingSearch: RecordingSearch
     private let recordingLookup: RecordingLookup
     private let similarLookup: SimilarLookup
 
     init() {
         let musicBrainz = MusicBrainzRecommendationService()
         let listenBrainz = ListenBrainzRecommendationService()
+        recordingSearch = { query in
+            try await listenBrainz.searchRecordings(query)
+        }
         recordingLookup = { artist, title in
             try await musicBrainz.recording(artist: artist, title: title)
         }
@@ -199,7 +216,12 @@ struct RadioListenBrainzFallback {
         }
     }
 
-    init(recordingLookup: @escaping RecordingLookup, similarLookup: @escaping SimilarLookup) {
+    init(
+        recordingSearch: @escaping RecordingSearch = { _ in [] },
+        recordingLookup: @escaping RecordingLookup,
+        similarLookup: @escaping SimilarLookup
+    ) {
+        self.recordingSearch = recordingSearch
         self.recordingLookup = recordingLookup
         self.similarLookup = similarLookup
     }
@@ -209,20 +231,92 @@ struct RadioListenBrainzFallback {
         baseMatch: Double,
         limit: Int
     ) async throws -> [LastFMSimilarTrack] {
-        guard seed.identityConfidence >= .high else {
+        // A medium-confidence parse is safe here: a recording must still match artist and title.
+        guard seed.identityConfidence >= .medium else {
 #if DEBUG
-            print("[MusicBrainz] rejected seed reason=identity confidence below high")
+            print("[MusicBrainz] rejected seed reason=no usable artist identity")
 #endif
             return []
         }
-        guard let identity = try await recordingLookup(seed.cleanedArtist, seed.cleanedTitle) else {
+        let artist = seed.cleanedArtist
+        let title = Self.lookupTitle(seed.cleanedTitle, artist: artist)
+        var searched: [UUID] = []
+        do {
+            searched = try await searchedRecordings(artist: artist, title: title)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            try Task.checkCancellation()
+#if DEBUG
+            print("[ListenBrainz] recording search unavailable reason=\(error.localizedDescription)")
+#endif
+        }
+        for mbid in searched {
+            let found = try await similarCandidates(to: mbid, baseMatch: baseMatch, limit: limit)
+            if !found.isEmpty { return found }
+        }
+        guard
+            let identity = try await recordingLookup(artist, title),
+            !searched.contains(identity.recordingMBID)
+        else {
             return []
         }
+        return try await similarCandidates(to: identity.recordingMBID, baseMatch: baseMatch, limit: limit)
+    }
+
+    private func similarCandidates(
+        to mbid: UUID,
+        baseMatch: Double,
+        limit: Int
+    ) async throws -> [LastFMSimilarTrack] {
         try Task.checkCancellation()
-        let recordings = try await similarLookup(identity.recordingMBID)
+        let recordings = try await similarLookup(mbid)
         try Task.checkCancellation()
         return ListenBrainzRecommendationService.candidates(
             from: recordings, limit: limit, baseMatch: baseMatch
+        )
+    }
+
+    private func searchedRecordings(artist: String, title: String) async throws -> [UUID] {
+        let leadArtist = Self.leadArtist(artist)
+        let artistKey = SongNormalization.text(artist)
+        let leadKey = SongNormalization.text(leadArtist)
+        let titleKey = SongNormalization.text(title)
+        for name in leadArtist == artist ? [artist] : [artist, leadArtist] {
+            let rows = try await recordingSearch("\(name) \(title)").filter {
+                SongNormalization.text(SongNormalization.displayTitle($0.title ?? "")) == titleKey
+            }
+            // The full credit outranks a match on the first-named artist alone.
+            let fullCredit = rows.filter { SongNormalization.text($0.artist ?? "") == artistKey }
+            let leadCredit = rows.filter {
+                SongNormalization.text(Self.leadArtist($0.artist ?? "")) == leadKey
+            }
+            var seen = Set<UUID>()
+            let mbids = (fullCredit + leadCredit).compactMap(\.recordingMBID)
+                .filter { seen.insert($0).inserted }
+            if !mbids.isEmpty { return Array(mbids.prefix(3)) }
+        }
+        return []
+    }
+
+    // YouTube titles keep upload noise that no catalogue title has.
+    private static func lookupTitle(_ title: String, artist: String) -> String {
+        let stripped = SongNormalization.displayTitle(title).replacingOccurrences(
+            of: #"(?i)\s*[\(\[][^\(\)\[\]]*\b(?:official|remaster(?:ed)?|lyrics?|video|audio|live|4k|hd)\b[^\(\)\[\]]*[\)\]]"#,
+            with: "",
+            options: .regularExpression
+        )
+        return SongNormalization.displayTitle(
+            SongNormalization.removingFeaturedArtistCredit(from: stripped),
+            removingArtist: artist
+        )
+    }
+
+    private static func leadArtist(_ artist: String) -> String {
+        artist.replacingOccurrences(
+            of: #"(?i)(?:\s+(?:feat\.?|ft\.?|featuring|x)\s+|\s*[,&]\s*).*$"#,
+            with: "",
+            options: .regularExpression
         )
     }
 }

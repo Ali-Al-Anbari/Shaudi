@@ -51,6 +51,65 @@ final class ListenBrainzRadioFallbackTests: XCTestCase {
         XCTAssertEqual(listenBrainzCalls, 0)
     }
 
+    func testSearchedRecordingIsUsedWithoutMusicBrainzAndSkipsEmptyOnes() async throws {
+        let empty = UUID(), useful = UUID()
+        var asked: [UUID] = []
+        var musicBrainzCalls = 0
+        let rows = [
+            row(UUID(), "Cover Band", "Silly Watch"),
+            row(empty, "Lil Uzi Vert", "Silly Watch"),
+            row(useful, "Lil Uzi Vert feat. Guest", "Silly Watch")
+        ]
+        let similar = [row(UUID(), "Playboi Carti", "R.I.P.")]
+        let fallback = RadioListenBrainzFallback(
+            recordingSearch: { _ in rows },
+            recordingLookup: { _, _ in musicBrainzCalls += 1; return nil },
+            similarLookup: { mbid in
+                asked.append(mbid)
+                return mbid == useful ? similar : []
+            }
+        )
+        let candidates = try await fallback.candidates(for: seed(), baseMatch: 0.5, limit: 50)
+        XCTAssertEqual(candidates.map(\.title), ["R.I.P."])
+        XCTAssertEqual(asked, [empty, useful])
+        XCTAssertEqual(musicBrainzCalls, 0)
+    }
+
+    func testMusicBrainzStillAnswersWhenRecordingSearchFails() async throws {
+        var musicBrainzCalls = 0
+        let fallback = RadioListenBrainzFallback(
+            recordingSearch: { _ in throw URLError(.timedOut) },
+            recordingLookup: { _, _ in musicBrainzCalls += 1; return nil },
+            similarLookup: { _ in [] }
+        )
+        let candidates = try await fallback.candidates(for: seed(), baseMatch: 0.5, limit: 50)
+        XCTAssertTrue(candidates.isEmpty)
+        XCTAssertEqual(musicBrainzCalls, 1)
+    }
+
+    func testOfficialChannelUploadSearchesWithACleanTitle() async throws {
+        var queries: [String] = []
+        let fallback = RadioListenBrainzFallback(
+            recordingSearch: { queries.append($0); return [] },
+            recordingLookup: { _, _ in nil },
+            similarLookup: { _ in [] }
+        )
+        // Medium confidence: a one-word artist whose channel is "<artist> Official".
+        let official = RecommendationSeed(
+            youtubeVideoID: "bohemian001", rawTitle: "Queen – Bohemian Rhapsody (Official Video Remastered)",
+            displayedArtist: "Queen Official", sourceChannel: "Queen Official", userArtistOverride: nil
+        )
+        XCTAssertEqual(official.identityConfidence, .medium)
+        _ = try await fallback.candidates(for: official, baseMatch: 0.5, limit: 50)
+        XCTAssertEqual(queries, ["Queen Bohemian Rhapsody"])
+    }
+
+    private func row(_ mbid: UUID, _ artist: String, _ title: String) -> ListenBrainzSimilarRecording {
+        ListenBrainzSimilarRecording(
+            recordingMBID: mbid, title: title, artist: artist, artistMBIDs: nil, score: nil
+        )
+    }
+
     func testEnoughLastFMCandidatesNeverCallsSecondarySource() async throws {
         var fallbackCalls = 0
         let service = makeService(
