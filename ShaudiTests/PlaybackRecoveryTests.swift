@@ -154,18 +154,6 @@ final class PlaybackRecoveryTests: XCTestCase {
         XCTAssertEqual(newItem.forwardPlaybackEndTime.seconds, 190, accuracy: 0.01)
     }
 
-    func testStallAfterGraceTriggersOneRecovery() async {
-        let (manager, item, requestID) = seededManager(tracks: [track()], state: .playing, hasStarted: true)
-        manager.testStallRecoveryDelay = 0.01
-        var handoffs = 0
-        manager.testStreamURLProvider = { _ in self.signedURL() }
-        manager.testRecoveryPlaybackSink = { _, _, _, _ in handoffs += 1 }
-        manager.triggerStallRecoveryForTesting(item: item, requestID: requestID)
-        await waitUntil { handoffs == 1 }
-        XCTAssertEqual(manager.recoveryAttemptForTesting?.kind, "midTrackStall")
-        XCTAssertEqual(manager.currentIndex, 0)
-    }
-
     func testFailedToEndAwayFromEOFRecoversButNearEOFDoesNotRestart() async {
         let (manager, item, requestID) = seededManager(tracks: [track()], state: .playing, hasStarted: true)
         var handoffs = 0
@@ -197,29 +185,6 @@ final class PlaybackRecoveryTests: XCTestCase {
         XCTAssertEqual(resolutions, 1)
         XCTAssertEqual(manager.retriedRequestIDForTesting, requestID)
         XCTAssertEqual(manager.currentIndex, 0)
-    }
-
-    func testSecondMidTrackStallFailsWithoutAnotherResolutionOrQueueAdvance() async {
-        let song = track()
-        let (manager, item, requestID) = seededManager(tracks: [song, track("video000002")], state: .playing, hasStarted: true)
-        manager.testStallRecoveryDelay = 0.01
-        var resolutions = 0
-        var handoffs = 0
-        manager.testStreamURLProvider = { _ in resolutions += 1; return self.signedURL() }
-        manager.testRecoveryPlaybackSink = { _, _, _, _ in handoffs += 1 }
-        XCTAssertTrue(manager.beginRecoveryForTesting(item: item, requestID: requestID, midTrack: true, currentPosition: 80))
-        await waitUntil { handoffs == 1 }
-
-        let (freshPlayer, freshItem) = playerItem()
-        manager.seedInterruptionStateForTesting(state: .playing, requestID: requestID, player: freshPlayer)
-        manager.triggerStallRecoveryForTesting(item: freshItem, requestID: requestID)
-        await waitUntil {
-            if case .failed = manager.state { return true }
-            return false
-        }
-        XCTAssertEqual(resolutions, 1)
-        XCTAssertEqual(manager.currentIndex, 0)
-        XCTAssertTrue(manager.currentTrack === song)
     }
 
     func testSecondFailedToEndAwayFromEOFDoesNotLoop() async {

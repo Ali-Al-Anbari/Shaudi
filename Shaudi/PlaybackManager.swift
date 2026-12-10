@@ -56,8 +56,11 @@ enum SignedStreamURLPolicy {
     }
 
     static func expirationDate(in url: URL) -> Date? {
+        // HLS URLs carry `/expire/<seconds>/` in the path instead of a query item.
+        let path = url.pathComponents
         guard let raw = URLComponents(url: url, resolvingAgainstBaseURL: false)?
-            .queryItems?.first(where: { $0.name == "expire" })?.value,
+            .queryItems?.first(where: { $0.name == "expire" })?.value
+            ?? path.firstIndex(of: "expire").flatMap({ path.dropFirst($0 + 1).first }),
             let seconds = TimeInterval(raw), seconds.isFinite, seconds > 0
         else { return nil }
         return Date(timeIntervalSince1970: seconds)
@@ -75,6 +78,52 @@ enum SignedStreamURLPolicy {
         }
         return now.timeIntervalSince(resolvedAt) >= maximumAgeWithoutExpiration
             ? .tooOld : nil
+    }
+}
+
+/// YouTube's segmented AAC audio. AVPlayer starts it after a few segments, but
+/// has to walk the whole of the fragmented M4A before it is ready.
+enum YouTubeHLSAudio {
+    static func isStream(_ url: URL) -> Bool {
+        url.pathExtension.lowercased() == "m3u8"
+    }
+
+    static func isStream(_ item: AVPlayerItem) -> Bool {
+        (item.asset as? AVURLAsset).map { isStream($0.url) } ?? false
+    }
+
+    /// Nil means "play the M4A", including whenever the choice is not certain.
+    static func renditionURL(for youtube: YouTube) async -> URL? {
+        guard let master = try? await youtube.livestreams.first(where: { $0.streamType == .hls })?.url
+        else { return nil }
+        var request = URLRequest(url: master)
+        request.timeoutInterval = 5
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200
+        else { return nil }
+        return renditionURL(inMaster: String(decoding: data, as: UTF8.self))
+    }
+
+    /// Group 234 is the ~128 kbps AAC. Dubbed videos list every language with
+    /// none marked default; the name is the rule YouTubeKit applies to the M4A.
+    static func renditionURL(inMaster master: String) -> URL? {
+        let audio = master.split(whereSeparator: \.isNewline)
+            .filter { $0.hasPrefix("#EXT-X-MEDIA:") }
+            .map { line in
+                var attributes: [String: String] = [:]
+                for match in line.matches(of: #/([A-Z0-9-]+)=(?:"([^"]*)"|([^,]*))/#) {
+                    attributes[String(match.1)] = String(match.2 ?? match.3 ?? "")
+                }
+                return attributes
+            }
+            .filter { $0["TYPE"] == "AUDIO" && $0["GROUP-ID"] == "234" }
+        let onlyUntagged = audio.count == 1 && audio[0]["YT-EXT-AUDIO-CONTENT-ID"] == nil
+        let choice = audio.first { $0["NAME"]?.hasSuffix("original") == true }
+            ?? (onlyUntagged ? audio[0] : nil)
+        guard let uri = choice?["URI"], let url = URL(string: uri),
+              url.scheme == "https", isStream(url)
+        else { return nil }
+        return url
     }
 }
 
@@ -211,6 +260,14 @@ final class PlaybackManager: ObservableObject {
     /// Longest one playback attempt may stay resolving or loading. Generous so
     /// slow cellular media loads are not cut off.
     private static let startupDeadline: TimeInterval = 60
+    // A mid-song wait counts as stalled only while less than a second of new audio arrives.
+    private static let stallLimitTicks = 15
+    private static let offlineStallLimitTicks = 60
+    // HLS buffers in whole ~5 s segments, so progress shows up far less often.
+    private static let hlsStallLimitTicks = 30
+    /// An HLS stream with nothing buffered after this long gives way to the M4A.
+    private static let hlsStartupLimit: TimeInterval = 20
+    private static let healthyPlaybackInterval: TimeInterval = 30
     /// Longest foreground playback waits on a single extraction.
     private static let extractionTimeout: TimeInterval = 30
 
@@ -249,7 +306,8 @@ final class PlaybackManager: ObservableObject {
     }
 
     private enum RecoveryKind: String {
-        case cachedStartup
+        case startup
+        case m4aFallback
         case midTrackStall
         case midTrackFailedToEnd
         case midTrackItemFailed
@@ -354,7 +412,14 @@ final class PlaybackManager: ObservableObject {
     private var activeNetworkRoute: PlaybackNetworkRoute?
     private var startupDeadlineTask: Task<Void, Never>?
     private var midTrackStallTask: Task<Void, Never>?
+    private var hlsStartupTask: Task<Void, Never>?
+    /// Set once a request has given up on HLS; its later extractions stay on M4A.
+    private var m4aOnlyRequestID: UUID?
+    private var activeItemHasPlayed = false
+    private var healthyPlaybackTask: Task<Void, Never>?
     private var retriedPlaybackRequestID: UUID?
+    /// Where an interrupted song should continue; nil means its normal start.
+    private var resumePosition: TimeInterval?
     private var recoveryAttempt: RecoveryAttempt?
     private var activePlaybackStartTime: TimeInterval = 0
     private var activeRequestStartedAt: TimeInterval = 0
@@ -468,7 +533,10 @@ final class PlaybackManager: ObservableObject {
     var testRecoveryPlaybackSink: ((URL, TimeInterval?, Bool, UUID) -> Void)?
     var testStartupDeadline: TimeInterval?
     var testExtractionTimeout: TimeInterval?
-    var testStallRecoveryDelay: TimeInterval?
+    var testStallTick: TimeInterval?
+    var testHealthyPlaybackInterval: TimeInterval?
+    var testHLSStartupLimit: TimeInterval?
+    private(set) var resolutionAllowedHLSForTesting: [Bool] = []
 #endif
 
     private var trimPreviewRange: (track: Track, range: EffectivePlaybackRange)?
@@ -1556,7 +1624,8 @@ final class PlaybackManager: ObservableObject {
 
     private func startCurrentQueueTrack(
         preparedPlayback: PreparedNextPlayback? = nil,
-        requestStartedAt: TimeInterval? = nil
+        requestStartedAt: TimeInterval? = nil,
+        resumeAt: TimeInterval? = nil
     ) {
         guard let currentIndex, queue.indices.contains(currentIndex) else {
             stop()
@@ -1568,7 +1637,8 @@ final class PlaybackManager: ObservableObject {
             PlayableTrack(track: track),
             persistentTrack: track,
             preparedPlayback: preparedPlayback,
-            requestStartedAt: requestStartedAt
+            requestStartedAt: requestStartedAt,
+            resumeAt: resumeAt
         )
     }
 
@@ -1576,10 +1646,12 @@ final class PlaybackManager: ObservableObject {
         _ playableTrack: PlayableTrack,
         persistentTrack: Track?,
         preparedPlayback: PreparedNextPlayback? = nil,
-        requestStartedAt: TimeInterval? = nil
+        requestStartedAt: TimeInterval? = nil,
+        resumeAt: TimeInterval? = nil
     ) {
         invalidateCurrentRequest()
         clearPlayer()
+        resumePosition = resumeAt
         retriedPlaybackRequestID = nil
         recoveryAttempt = nil
 
@@ -1913,6 +1985,7 @@ final class PlaybackManager: ObservableObject {
         pendingTrimPreviewStartTime = nil
         suspendedPlaybackContext = nil
         startupMetrics = nil
+        resumePosition = nil
 
         currentTrack = suspendedContext?.currentTrack
         if suspendedContext?.currentTrack === track {
@@ -2078,6 +2151,7 @@ final class PlaybackManager: ObservableObject {
         inFlightResolutions.removeValue(forKey: videoID)?.task.cancel()
         removeCachedStream(for: videoID)
         cancelUpcomingPreResolutionObservation()
+        rememberPlaybackPosition()
         invalidateCurrentRequest()
         clearPlayer()
     }
@@ -2141,6 +2215,11 @@ final class PlaybackManager: ObservableObject {
 #endif
 
         finishActiveListeningPeriod()
+        if midTrackStallTask != nil, let item = player.currentItem {
+            midTrackStallTask?.cancel()
+            midTrackStallTask = nil
+            startStallMonitor(for: item, requestID: requestID)
+        }
 
         Task { [weak self] in
             guard let self else {
@@ -2221,7 +2300,8 @@ final class PlaybackManager: ObservableObject {
         let resolutionTask = resolutionTask(
             for: videoID,
             source: .foreground,
-            forceFresh: forceFreshResolution
+            forceFresh: forceFreshResolution,
+            allowHLS: m4aOnlyRequestID != requestID
         )
 
 #if DEBUG
@@ -2894,7 +2974,8 @@ final class PlaybackManager: ObservableObject {
     private func resolutionTask(
         for videoID: String,
         source: StreamResolutionSource,
-        forceFresh: Bool = false
+        forceFresh: Bool = false,
+        allowHLS: Bool = true
     ) -> Task<URL, Error> {
         switch source {
         case .dashboardWarmup:
@@ -2928,6 +3009,7 @@ final class PlaybackManager: ObservableObject {
         let resolutionID = UUID()
 #if DEBUG
         if let testStreamURLProvider {
+            resolutionAllowedHLSForTesting.append(allowHLS)
             let task = Task { @MainActor [weak self] () throws -> URL in
                 guard let self else { throw CancellationError() }
                 defer {
@@ -2979,17 +3061,18 @@ final class PlaybackManager: ObservableObject {
                 }
             }
 
+            let youtube = YouTube(
+                videoID: videoID,
+                methods: [.local],
+                audioOnlyM4AIsSufficient: true
+            )
             let streams: [YouTubeKit.Stream]
 #if DEBUG
             let extractionStartedAt = currentTime
             log("[PlaybackProbe] resolution.start videoID=\(videoID) resolutionID=\(resolutionID) source=\(source.rawValue) method=local")
 #endif
             do {
-                streams = try await YouTube(
-                    videoID: videoID,
-                    methods: [.local],
-                    audioOnlyM4AIsSufficient: true
-                ).streams
+                streams = try await youtube.streams
             } catch {
 #if DEBUG
                 let nsError = error as NSError
@@ -3018,22 +3101,27 @@ final class PlaybackManager: ObservableObject {
                 throw StreamResolutionError.noPlayableStream
             }
 
+            let hlsURL = allowHLS ? await YouTubeHLSAudio.renditionURL(for: youtube) : nil
+            try Task.checkCancellation()
+            let url = hlsURL ?? stream.url
+            let fileExtension = hlsURL == nil ? stream.fileExtension.rawValue : "m3u8"
+
 #if DEBUG
-            let query = URLComponents(url: stream.url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             func numericQuery(_ key: String) -> Int64? {
                 query.first(where: { $0.name == key })?.value.flatMap(Int64.init)
             }
-            let expiration = numericQuery("expire").map { Date(timeIntervalSince1970: TimeInterval($0)) }
+            let expiration = SignedStreamURLPolicy.expirationDate(in: url)
             let diagnostics = StreamDiagnostics(
-                fileExtension: stream.fileExtension.rawValue,
+                fileExtension: fileExtension,
                 audioBitrate: stream.bitrate ?? stream.averageBitrate,
                 itag: numericQuery("itag").flatMap(Int.init)
-                    ?? stream.url.pathComponents.firstIndex(of: "itag").flatMap { index in
-                        let nextIndex = stream.url.pathComponents.index(after: index)
-                        guard nextIndex < stream.url.pathComponents.endIndex else { return nil }
-                        return Int(stream.url.pathComponents[nextIndex])
+                    ?? url.pathComponents.firstIndex(of: "itag").flatMap { index in
+                        let nextIndex = url.pathComponents.index(after: index)
+                        guard nextIndex < url.pathComponents.endIndex else { return nil }
+                        return Int(url.pathComponents[nextIndex])
                     },
-                mimeType: stream.mimeType,
+                mimeType: hlsURL == nil ? stream.mimeType : "application/vnd.apple.mpegurl",
                 codec: stream.audioCodec.map { String(describing: $0) } ?? "unavailable",
                 contentLength: numericQuery("clen"),
                 approximateDuration: query.first(where: { $0.name == "dur" })?.value.flatMap(TimeInterval.init),
@@ -3044,19 +3132,19 @@ final class PlaybackManager: ObservableObject {
             )
 #else
             let diagnostics = StreamDiagnostics(
-                fileExtension: stream.fileExtension.rawValue,
+                fileExtension: fileExtension,
                 audioBitrate: stream.bitrate ?? stream.averageBitrate
             )
 #endif
             logSelectedStream(videoID: videoID, diagnostics: diagnostics, source: source)
             resolvedStreamCache[videoID] = CachedStream(
-                url: stream.url,
+                url: url,
                 resolvedAt: .now,
-                expiresAt: SignedStreamURLPolicy.expirationDate(in: stream.url),
+                expiresAt: SignedStreamURLPolicy.expirationDate(in: url),
                 source: source,
                 diagnostics: diagnostics
             )
-            return stream.url
+            return url
         }
 
         inFlightResolutions[videoID] = InFlightResolution(
@@ -3666,7 +3754,7 @@ final class PlaybackManager: ObservableObject {
             playerPreparationStartedAt: playerPreparationStartedAt,
             usedCachedStream: usedCachedStream,
             playbackRange: playbackRange,
-            playbackStartTime: playbackStartTimeOverride.map {
+            playbackStartTime: (playbackStartTimeOverride ?? resumePosition).map {
                 clampedPlaybackTime($0, to: playbackRange)
             } ?? pendingTrimPreviewStartTime(for: currentTrack, in: playbackRange),
             shouldPlay: shouldPlay
@@ -3707,6 +3795,7 @@ final class PlaybackManager: ObservableObject {
         applyEffectiveEndTime(to: item, playbackRange: playbackRange)
 
         activePlaybackStartTime = playbackStartTime
+        activeItemHasPlayed = false
         self.player = player
 #if DEBUG
         playbackDiagnostic("itemAttached status=\(item.status.rawValue) playerStatus=\(player.status.rawValue) timeControl=\(player.timeControlStatus.rawValue)", requestID: requestID)
@@ -3914,9 +4003,14 @@ final class PlaybackManager: ObservableObject {
 #endif
 
                 guard player.timeControlStatus == .playing else {
+                    self.healthyPlaybackTask?.cancel()
                     self.finishActiveListeningPeriod()
                     if self.isAudioInterrupted {
                         self.state = .paused
+                    }
+                    if player.timeControlStatus == .waitingToPlayAtSpecifiedRate,
+                       let item = player.currentItem {
+                        self.startStallMonitor(for: item, requestID: requestID)
                     }
                     self.scheduleNearEndTimingFallbackIfNeeded(
                         for: player,
@@ -3928,11 +4022,15 @@ final class PlaybackManager: ObservableObject {
 
                 self.midTrackStallTask?.cancel()
                 self.midTrackStallTask = nil
+                self.activeItemHasPlayed = true
+                self.hlsStartupTask?.cancel()
                 if let attempt = self.recoveryAttempt, attempt.requestID == requestID {
                     self.recoveryLog("recovery succeeded requestID=\(requestID) videoID=\(videoID) kind=\(attempt.kind.rawValue)")
                     self.recoveryAttempt = nil
                 }
                 self.cancelPendingCompletionFallbacks(reason: "player resumed playing")
+                self.resumePosition = nil
+                self.scheduleRecoveryAllowanceRestore(for: player, requestID: requestID)
                 self.state = .playing
                 guard !self.isTrimPreviewActive else {
                     return
@@ -3966,6 +4064,7 @@ final class PlaybackManager: ObservableObject {
             requestID: requestID,
             shouldPlay: shouldPlay
         )
+        startHLSStartupMonitor(for: item, requestID: requestID)
     }
 
     private func beginPlayback(
@@ -4055,32 +4154,110 @@ final class PlaybackManager: ObservableObject {
         }
     }
 
-    private func scheduleMidTrackStallRecovery(
-        for item: AVPlayerItem,
-        requestID: UUID,
-        stalledAt: TimeInterval
-    ) {
-        midTrackStallTask?.cancel()
-        guard let stalledPlayer = player else { return }
-        midTrackStallTask = Task { @MainActor [weak self] in
+    // A failing HLS item reports itself; one that just hangs does not.
+    private func startHLSStartupMonitor(for item: AVPlayerItem, requestID: UUID) {
+        hlsStartupTask?.cancel()
+        guard YouTubeHLSAudio.isStream(item) else { return }
 #if DEBUG
-            let delay = self?.testStallRecoveryDelay ?? 3
+        let limit = testHLSStartupLimit ?? Self.hlsStartupLimit
 #else
-            let delay: TimeInterval = 3
+        let limit = Self.hlsStartupLimit
 #endif
-            try? await Task.sleep(for: .seconds(delay))
+        hlsStartupTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(limit))
+            guard let self, !Task.isCancelled,
+                  !activeItemHasPlayed,
+                  state == .loading,
+                  Self.bufferedSeconds(of: item) < 1
+            else { return }
+            beginPlaybackRecovery(for: item, requestID: requestID, kind: .m4aFallback)
+        }
+    }
+
+    /// Watches one mid-song wait. AVPlayer resumes the same item by itself when
+    /// data returns, but never fails a connection that has simply gone quiet.
+    private func startStallMonitor(for item: AVPlayerItem, requestID: UUID) {
+        guard midTrackStallTask == nil, state == .playing, let stalledPlayer = player else { return }
+#if DEBUG
+        let tick = testStallTick ?? 1
+#else
+        let tick: TimeInterval = 1
+#endif
+        midTrackStallTask = Task { @MainActor [weak self] in
+            var buffered = Self.bufferedSeconds(of: item)
+            var route = self?.activeNetworkRoute
+            var idleTicks = 0
+            while true {
+                try? await Task.sleep(for: .seconds(tick))
+                guard let self, !Task.isCancelled else { return }
+                guard isActive(requestID),
+                      self.player === stalledPlayer,
+                      stalledPlayer.currentItem === item,
+                      state == .playing,
+                      !isAudioInterrupted,
+                      stalledPlayer.timeControlStatus == .waitingToPlayAtSpecifiedRate,
+                      !isNearEffectivePlaybackEnd(
+                          position: stalledPlayer.currentTime().seconds,
+                          effectiveEndTime: effectivePlaybackRange(for: currentPlayableTrack).endTime,
+                          tolerance: nearEOFTolerance
+                      )
+                else { break }
+
+                // Ticks, not wall time, so suspension is never counted as a stall.
+                let nowBuffered = Self.bufferedSeconds(of: item)
+                if nowBuffered >= buffered + 1 || route != activeNetworkRoute {
+                    buffered = nowBuffered
+                    route = activeNetworkRoute
+                    idleTicks = 0
+                    continue
+                }
+                buffered = min(buffered, nowBuffered)
+                idleTicks += 1
+                let onlineLimit = YouTubeHLSAudio.isStream(item) ? Self.hlsStallLimitTicks : Self.stallLimitTicks
+                guard idleTicks >= (route == .unavailable ? Self.offlineStallLimitTicks : onlineLimit)
+                else { continue }
+
+                midTrackStallTask = nil
+                recoveryLog("stall without progress requestID=\(requestID) ticks=\(idleTicks) buffered=\(String(format: "%.1f", nowBuffered))s")
+                if !beginPlaybackRecovery(for: item, requestID: requestID, kind: .midTrackStall),
+                   retriedPlaybackRequestID == requestID {
+                    failExhaustedPlaybackRecovery(requestID: requestID, reason: "playback stalled again")
+                }
+                return
+            }
+            self?.midTrackStallTask = nil
+        }
+    }
+
+    private static func bufferedSeconds(of item: AVPlayerItem) -> TimeInterval {
+        item.loadedTimeRanges.reduce(0) { total, value in
+            let seconds = value.timeRangeValue.duration.seconds
+            return seconds.isFinite ? total + seconds : total
+        }
+    }
+
+    /// One automatic rebuild per incident: another is earned only by a stretch of
+    /// uninterrupted playback, so a bad stream cannot loop. Giving up on HLS for
+    /// the M4A is a separate step, taken at most once per request.
+    private func scheduleRecoveryAllowanceRestore(for player: AVPlayer, requestID: UUID) {
+        healthyPlaybackTask?.cancel()
+        guard retriedPlaybackRequestID == requestID else { return }
+#if DEBUG
+        let interval = testHealthyPlaybackInterval ?? Self.healthyPlaybackInterval
+#else
+        let interval = Self.healthyPlaybackInterval
+#endif
+        let startedAt = player.currentTime().seconds
+        healthyPlaybackTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(interval))
             guard let self, !Task.isCancelled,
                   isActive(requestID),
-                  self.player === stalledPlayer,
-                  stalledPlayer.currentItem === item,
-                  !isAudioInterrupted,
-                  state != .paused,
-                  stalledPlayer.currentTime().seconds <= stalledAt + 0.5
+                  self.player === player,
+                  player.timeControlStatus == .playing,
+                  player.currentTime().seconds > startedAt
             else { return }
-            if !beginPlaybackRecovery(for: item, requestID: requestID, kind: .midTrackStall),
-               retriedPlaybackRequestID == requestID {
-                failExhaustedPlaybackRecovery(requestID: requestID, reason: "playback stalled again")
-            }
+            retriedPlaybackRequestID = nil
+            recoveryLog("recovery allowance restored requestID=\(requestID)")
         }
     }
 
@@ -4091,11 +4268,14 @@ final class PlaybackManager: ObservableObject {
         kind: RecoveryKind,
         positionOverride: TimeInterval? = nil
     ) -> Bool {
+        let isFallback = kind == .m4aFallback
         guard isActive(requestID),
               let currentPlayer = player,
               currentPlayer.currentItem === item,
               let videoID = currentPlayableTrack?.youtubeVideoID,
-              retriedPlaybackRequestID != requestID,
+              isFallback
+                ? m4aOnlyRequestID != requestID && YouTubeHLSAudio.isStream(item)
+                : retriedPlaybackRequestID != requestID,
               !isAudioInterrupted,
               completedPlaybackRequestID != requestID
         else { return false }
@@ -4106,35 +4286,42 @@ final class PlaybackManager: ObservableObject {
             position.isFinite && position >= 0 ? position : activePlaybackStartTime,
             to: playbackRange
         )
-        if kind != .cachedStartup,
+        // Until an item has played, its position is not the intended one yet.
+        let isStartup = kind == .startup || (isFallback && !activeItemHasPlayed)
+        if !isStartup,
            isNearEffectivePlaybackEnd(position: resumeAt, effectiveEndTime: playbackRange.endTime) {
             return false
         }
         // A paused attempt (e.g. headphones removed mid-load) must stay paused.
         let shouldPlay = state != .paused && (
-            kind == .cachedStartup
+            isStartup
                 || state == .playing
                 || currentPlayer.rate > 0
                 || currentPlayer.timeControlStatus == .waitingToPlayAtSpecifiedRate
         )
 
-        retriedPlaybackRequestID = requestID
-        let retryPosition = kind == .cachedStartup ? activePlaybackStartTime : resumeAt
+        if isFallback {
+            m4aOnlyRequestID = requestID
+        } else {
+            retriedPlaybackRequestID = requestID
+        }
+        let retryPosition = isStartup ? activePlaybackStartTime : resumeAt
+        if !isStartup { resumePosition = retryPosition }
         recoveryAttempt = RecoveryAttempt(
             requestID: requestID,
             kind: kind,
             resumeAt: retryPosition,
             shouldPlay: shouldPlay
         )
-        recoveryLog("\(kind == .cachedStartup ? "cached startup recovery" : "midtrack recovery") requestID=\(requestID) videoID=\(videoID) kind=\(kind.rawValue) resumeAt=\(String(format: "%.2f", retryPosition))s shouldPlay=\(shouldPlay)")
+        recoveryLog("\(isStartup ? "startup recovery" : "midtrack recovery") requestID=\(requestID) videoID=\(videoID) kind=\(kind.rawValue) resumeAt=\(String(format: "%.2f", retryPosition))s shouldPlay=\(shouldPlay)")
         removeCachedStream(for: videoID)
         recoveryLog("evicted cached URL requestID=\(requestID) videoID=\(videoID) reason=\(kind.rawValue)")
         midTrackStallTask?.cancel()
         midTrackStallTask = nil
         clearPlayer(forRecovery: true)
-        if kind == .cachedStartup {
+        if kind == .startup {
             updateMetrics { metrics in
-                metrics.streamSource = "Fresh resolution after cached URL failure"
+                metrics.streamSource = "Fresh resolution after startup failure"
                 metrics.streamResolutionTime = nil
                 metrics.playerStartTime = nil
                 metrics.totalStartTime = nil
@@ -4170,12 +4357,21 @@ final class PlaybackManager: ObservableObject {
         logPlayerItemFailureDiagnostics(for: item, videoID: videoID)
 
         let failedDuringPreparation = startupMetrics?.totalStartTime == nil
+        // A stale cached URL is the likelier cause than HLS itself, so re-extract first.
         if usedCachedStream && failedDuringPreparation,
-           beginPlaybackRecovery(for: item, requestID: requestID, kind: .cachedStartup) {
+           beginPlaybackRecovery(for: item, requestID: requestID, kind: .startup) {
             return
         }
         if !failedDuringPreparation,
            beginPlaybackRecovery(for: item, requestID: requestID, kind: .midTrackItemFailed) {
+            return
+        }
+        if beginPlaybackRecovery(for: item, requestID: requestID, kind: .m4aFallback) {
+            return
+        }
+        // Some freshly signed URLs are refused; a new one usually is not.
+        if failedDuringPreparation,
+           beginPlaybackRecovery(for: item, requestID: requestID, kind: .startup) {
             return
         }
 
@@ -4185,6 +4381,7 @@ final class PlaybackManager: ObservableObject {
         }
         removeCachedStream(for: videoID)
         cancelUpcomingPreResolutionObservation()
+        rememberPlaybackPosition()
         clearPlayer()
 
         state = .failed(
@@ -4198,10 +4395,15 @@ final class PlaybackManager: ObservableObject {
 
     private func failExhaustedPlaybackRecovery(requestID: UUID, reason: String) {
         guard isActive(requestID), retriedPlaybackRequestID == requestID else { return }
+        if let item = player?.currentItem,
+           beginPlaybackRecovery(for: item, requestID: requestID, kind: .m4aFallback) {
+            return
+        }
         let videoID = currentPlayableTrack?.youtubeVideoID ?? "unknown"
         recoveryLog("recovery failed requestID=\(requestID) videoID=\(videoID) reason=\(reason)")
         removeCachedStream(for: videoID)
         cancelUpcomingPreResolutionObservation()
+        rememberPlaybackPosition()
         clearPlayer()
         recoveryAttempt = nil
         state = .failed("Playback stopped because the audio stream failed again.")
@@ -4462,10 +4664,15 @@ final class PlaybackManager: ObservableObject {
 
     private func restartCurrentPlayback() {
         if currentTrack != nil {
-            startCurrentQueueTrack()
+            startCurrentQueueTrack(resumeAt: resumePosition)
         } else if let currentPlayableTrack {
-            startPlaybackContext(currentPlayableTrack, persistentTrack: nil)
+            startPlaybackContext(currentPlayableTrack, persistentTrack: nil, resumeAt: resumePosition)
         }
+    }
+
+    private func rememberPlaybackPosition() {
+        guard let position = player?.currentTime().seconds, position.isFinite, position > 0 else { return }
+        resumePosition = position
     }
 
     private func intendedPlaybackDuration(for track: PlayableTrack?) -> TimeInterval? {
@@ -4789,11 +4996,7 @@ final class PlaybackManager: ObservableObject {
 
         guard isNearEOF else {
             endLog("Playback stall not near EOF; allowing brief buffering recovery")
-            scheduleMidTrackStallRecovery(
-                for: item,
-                requestID: requestID,
-                stalledAt: currentPos
-            )
+            startStallMonitor(for: item, requestID: requestID)
             return
         }
 
@@ -4927,6 +5130,7 @@ final class PlaybackManager: ObservableObject {
 
         completedPlaybackRequestID = requestID
         cancelPendingCompletionFallbacks(reason: "completion accepted")
+        resumePosition = nil
 
         endLog("handlePlaybackCompletion accepted: source=\(source.rawValue) for videoID=\(videoID)")
 
@@ -6432,6 +6636,7 @@ final class PlaybackManager: ObservableObject {
 
             if let currentItem = player.currentItem, currentItem.status == .failed {
                 interruptionLog("Cannot resume: existing playerItem failed with error: \(String(describing: currentItem.error?.localizedDescription))")
+                rememberPlaybackPosition()
                 state = .failed("Playback failed during audio interruption.")
                 return
             }
@@ -6473,6 +6678,10 @@ final class PlaybackManager: ObservableObject {
         lifecycleLog("clearPlayer called: activeRequestID=\(String(describing: activeRequestID)), hadPlayer=\(player != nil)")
         midTrackStallTask?.cancel()
         midTrackStallTask = nil
+        hlsStartupTask?.cancel()
+        hlsStartupTask = nil
+        healthyPlaybackTask?.cancel()
+        healthyPlaybackTask = nil
         cancelPendingCompletionFallbacks(reason: "player cleared")
         completedPlaybackRequestID = nil
         if !forRecovery { temporaryValidatedUIDuration = nil }
@@ -6814,7 +7023,7 @@ final class PlaybackManager: ObservableObject {
         beginPlaybackRecovery(
             for: item,
             requestID: requestID,
-            kind: midTrack ? .midTrackItemFailed : .cachedStartup,
+            kind: midTrack ? .midTrackItemFailed : .startup,
             positionOverride: currentPosition
         )
     }
