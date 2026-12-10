@@ -28,14 +28,6 @@ struct MiniPlayerView: View {
     private let swipeDistance: CGFloat = 64
     private let swipePredictedDistance: CGFloat = 120
 
-    private var isPlaying: Bool {
-        if case .playing = playbackManager.state {
-            return true
-        }
-
-        return false
-    }
-
     var body: some View {
         HStack(spacing: 8) {
             GeometryReader { geometry in
@@ -53,7 +45,7 @@ struct MiniPlayerView: View {
                     }
 
                     if let currentPage {
-                        miniPlayerPage(currentPage)
+                        miniPlayerPage(currentPage, showsFailure: playbackManager.state.hasFailed)
                             .offset(x: horizontalOffset)
                     }
                 }
@@ -84,18 +76,11 @@ struct MiniPlayerView: View {
             }
 
             miniPlayerControl(
-                systemImage: isPlaying ? "pause.fill" : "play.fill",
-                label: isPlaying ? "Pause" : "Play",
+                systemImage: playbackManager.state.primaryControl.systemImage,
+                label: playbackManager.state.primaryControl.label,
                 isEnabled: playbackManager.currentPlayableTrack != nil
             ) {
-                switch playbackManager.state {
-                case .playing:
-                    playbackManager.pause()
-                case .paused:
-                    playbackManager.resume()
-                case .idle, .resolving, .loading, .failed:
-                    break
-                }
+                playbackManager.togglePlayback()
             }
 
         }
@@ -173,7 +158,7 @@ struct MiniPlayerView: View {
         )
     }
 
-    private func miniPlayerPage(_ content: PageContent) -> some View {
+    private func miniPlayerPage(_ content: PageContent, showsFailure: Bool = false) -> some View {
         HStack(spacing: 12) {
             artwork(videoID: content.videoID, thumbnailURL: content.thumbnailURL)
 
@@ -184,7 +169,12 @@ struct MiniPlayerView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
 
-                if let artist = miniPlayerArtist(content.artist) {
+                if showsFailure {
+                    Text("Couldn't play this song")
+                        .font(ShaudiTheme.bodyFont(size: 12, relativeTo: .caption))
+                        .foregroundStyle(.red)
+                        .lineLimit(1)
+                } else if let artist = miniPlayerArtist(content.artist) {
                     Text(artist)
                         .font(ShaudiTheme.bodyFont(size: 12, relativeTo: .caption))
                         .foregroundStyle(Color.white.opacity(0.84))
@@ -313,5 +303,21 @@ struct MiniPlayerView: View {
             .font(.headline)
             .foregroundStyle(ShaudiTheme.accent)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+extension PlaybackManager.PlaybackState {
+    /// What the primary button does in `PlaybackManager.togglePlayback()`.
+    var primaryControl: (systemImage: String, label: String) {
+        switch self {
+        case .playing: ("pause.fill", "Pause")
+        case .resolving, .loading: ("xmark", "Cancel loading")
+        case .failed: ("arrow.clockwise", "Retry")
+        case .idle, .paused: ("play.fill", "Play")
+        }
+    }
+
+    var hasFailed: Bool {
+        if case .failed = self { true } else { false }
     }
 }

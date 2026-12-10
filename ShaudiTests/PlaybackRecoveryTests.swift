@@ -100,55 +100,14 @@ final class PlaybackRecoveryTests: XCTestCase {
         XCTAssertEqual(durableResult?.youtubeVideoID, "video000001")
     }
 
-    func testCachedStartupTimeoutEvictsAndFreshResolvesExactlyOnce() async {
-        let song = track()
-        let (manager, item, requestID) = seededManager(tracks: [song])
-        manager.testStartupWatchdogDelay = 0.01
-        var resolutions = 0
-        var handoffs = 0
-        manager.testStreamURLProvider = { _ in
-            resolutions += 1
-            return self.signedURL()
-        }
-        manager.testRecoveryPlaybackSink = { _, _, _, _ in handoffs += 1 }
-
-        manager.startCachedWatchdogForTesting(item: item, requestID: requestID)
-        await waitUntil { handoffs == 1 }
-
-        XCTAssertEqual(resolutions, 1)
-        XCTAssertEqual(manager.retriedRequestIDForTesting, requestID)
-        XCTAssertEqual(manager.recoveryAttemptForTesting?.kind, "cachedStartup")
-        XCTAssertEqual(manager.currentIndex, 0)
-        XCTAssertTrue(manager.currentTrack === song)
-    }
-
-    func testFastOrCancelledCachedStartupWatchdogNeverRetries() async {
+    func testStaleAndCancelledRequestsCannotStartRecovery() {
         let (manager, item, requestID) = seededManager(tracks: [track()])
-        manager.testStartupWatchdogDelay = 0.01
-        var resolutions = 0
-        manager.testStreamURLProvider = { _ in resolutions += 1; return self.signedURL() }
-        manager.startCachedWatchdogForTesting(item: item, requestID: requestID)
-        manager.cancelCachedWatchdogForTesting() // The playing path performs this cancellation.
-        try? await Task.sleep(for: .milliseconds(50))
-        XCTAssertEqual(resolutions, 0)
-        XCTAssertNil(manager.retriedRequestIDForTesting)
-    }
-
-    func testStaleAndCancelledRequestsCannotStartRecovery() async {
-        let (manager, item, requestID) = seededManager(tracks: [track()])
-        manager.testStartupWatchdogDelay = 0.01
-        var resolutions = 0
-        manager.testStreamURLProvider = { _ in resolutions += 1; return self.signedURL() }
-        manager.startCachedWatchdogForTesting(item: item, requestID: requestID)
         manager.seedInterruptionStateForTesting(state: .loading, requestID: UUID())
-        try? await Task.sleep(for: .milliseconds(50))
-        XCTAssertEqual(resolutions, 0)
+        XCTAssertFalse(manager.beginRecoveryForTesting(item: item, requestID: requestID, midTrack: false))
 
         manager.seedInterruptionStateForTesting(state: .loading, requestID: requestID)
-        manager.startCachedWatchdogForTesting(item: item, requestID: requestID)
         manager.cancelCurrentRequestForTesting()
-        try? await Task.sleep(for: .milliseconds(50))
-        XCTAssertEqual(resolutions, 0)
+        XCTAssertFalse(manager.beginRecoveryForTesting(item: item, requestID: requestID, midTrack: false))
     }
 
     func testFreshRetryCannotRecursivelyRetryAndPreservesQueueOriginAndTrimStart() async {

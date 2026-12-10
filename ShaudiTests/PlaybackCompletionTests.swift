@@ -91,10 +91,10 @@ final class PlaybackCompletionTests: XCTestCase {
         manager.seedInterruptionStateForTesting(state: .playing, requestID: requestID, player: player)
 
         // Stream failed at 214.5s (within 2.0s of 215.0s)
-        manager.triggerFailedToEndForTesting(
-            for: item,
+        manager.triggerFailedToEndRecoveryForTesting(
+            item: item,
             requestID: requestID,
-            currentPosition: 214.5,
+            position: 214.5,
             effectiveEnd: 215.0
         )
 
@@ -114,10 +114,11 @@ final class PlaybackCompletionTests: XCTestCase {
         manager.seedInterruptionStateForTesting(state: .playing, requestID: requestID, player: player)
 
         // Stream failed at 90.0s (far away from 215.0s)
-        manager.triggerFailedToEndForTesting(
-            for: item,
+        manager.testStreamURLProvider = { _ in throw URLError(.cannotConnectToHost) }
+        manager.triggerFailedToEndRecoveryForTesting(
+            item: item,
             requestID: requestID,
-            currentPosition: 90.0,
+            position: 90.0,
             effectiveEnd: 215.0
         )
 
@@ -125,76 +126,68 @@ final class PlaybackCompletionTests: XCTestCase {
         XCTAssertNil(manager.completedPlaybackRequestIDForTesting, "Completion gate must remain unlocked")
     }
 
-    // MARK: - 5. Simulated stall away from EOF does NOT advance
+    // MARK: - 5. Stall away from EOF does NOT advance
 
-    func testSimulatedStallAwayFromEOFDoesNotAdvance() {
-        let t1 = makeTrack(id: "t1", duration: 215.0)
-        let t2 = makeTrack(id: "t2")
-        let manager = makeManager(tracks: [t1, t2], currentIndex: 0)
+    func testStallAwayFromEOFDoesNotAdvance() {
+        let manager = makeManager(tracks: [makeTrack(id: "t1"), makeTrack(id: "t2")])
         let (player, item) = makePlayerItem()
         let requestID = UUID()
-
         manager.seedInterruptionStateForTesting(state: .playing, requestID: requestID, player: player)
 
-        // Stalled at 100.0s
-        manager.triggerStalledForTesting(
-            for: item,
-            requestID: requestID,
-            currentPosition: 100.0,
-            effectiveEnd: 215.0,
-            simulatedRecovery: false
-        )
+        manager.triggerStallRecoveryForTesting(item: item, requestID: requestID)
 
         XCTAssertEqual(manager.currentIndex, 0, "Mid-song stall must not trigger completion fallback")
         XCTAssertNil(manager.completedPlaybackRequestIDForTesting)
+        manager.stop()
     }
 
-    // MARK: - 6. Simulated stall near EOF that recovers does NOT falsely advance
-
-    func testSimulatedStallNearEOFThatRecoversDoesNotAdvance() {
-        let t1 = makeTrack(id: "t1", duration: 215.0)
-        let t2 = makeTrack(id: "t2")
-        let manager = makeManager(tracks: [t1, t2], currentIndex: 0)
+    // A one-second track puts position 0 inside the near-EOF window.
+    private func stalledNearEnd() -> (PlaybackManager, AVPlayer) {
+        let manager = makeManager(tracks: [makeTrack(id: "t1", duration: 1), makeTrack(id: "t2")])
         let (player, item) = makePlayerItem()
         let requestID = UUID()
-
+        manager.testStreamURLProvider = { _ in throw URLError(.cannotConnectToHost) }
         manager.seedInterruptionStateForTesting(state: .playing, requestID: requestID, player: player)
+        player.play()
+        manager.triggerStallRecoveryForTesting(item: item, requestID: requestID)
+        return (manager, player)
+    }
 
-        // Stalled near EOF (214.2s) but recovers during grace period
-        manager.triggerStalledForTesting(
-            for: item,
-            requestID: requestID,
-            currentPosition: 214.2,
-            effectiveEnd: 215.0,
-            simulatedRecovery: true
-        )
+    // MARK: - 6. Pausing during the grace period does NOT advance
 
-        XCTAssertEqual(manager.currentIndex, 0, "Stall that recovers before grace period expires must not advance")
+    func testPauseDuringNearEOFStallDoesNotAdvance() async {
+        let (manager, _) = stalledNearEnd()
+
+        manager.pause()
+        try? await Task.sleep(for: .seconds(3))
+
+        XCTAssertEqual(manager.currentIndex, 0)
         XCTAssertNil(manager.completedPlaybackRequestIDForTesting)
     }
 
-    // MARK: - 7. Simulated unrecovered near-EOF stall advances exactly once
+    // MARK: - 7. Near-EOF stall advances even though a waiting player reports rate 1
 
-    func testSimulatedUnrecoveredNearEOFStallAdvancesExactlyOnce() {
-        let t1 = makeTrack(id: "t1", duration: 215.0)
-        let t2 = makeTrack(id: "t2")
-        let manager = makeManager(tracks: [t1, t2], currentIndex: 0)
-        let (player, item) = makePlayerItem()
-        let requestID = UUID()
+    func testNearEOFStallAdvancesWhilePlayerIsOnlyWaiting() async {
+        let (manager, player) = stalledNearEnd()
+        XCTAssertEqual(player.rate, 1)
+        XCTAssertNotEqual(player.timeControlStatus, .playing)
 
-        manager.seedInterruptionStateForTesting(state: .playing, requestID: requestID, player: player)
-
-        // Stalled near EOF (214.0s) and fails to recover
-        manager.triggerStalledForTesting(
-            for: item,
-            requestID: requestID,
-            currentPosition: 214.0,
-            effectiveEnd: 215.0,
-            simulatedRecovery: false
-        )
+        try? await Task.sleep(for: .seconds(3))
 
         XCTAssertEqual(manager.currentIndex, 1, "Unrecovered near-EOF stall should trigger completion fallback")
-        XCTAssertNil(manager.completedPlaybackRequestIDForTesting, "Advancing clears the completed request")
+    }
+
+    func testShortRangeStillStartingIsNotCompletedByTimingFallback() async {
+        let manager = makeManager(tracks: [makeTrack(id: "t1", duration: 1), makeTrack(id: "t2")])
+        let (player, _) = makePlayerItem()
+        let requestID = UUID()
+        manager.seedInterruptionStateForTesting(state: .loading, requestID: requestID, player: player)
+        player.play()
+
+        manager.scheduleTimingFallbackForTesting(requestID: requestID)
+        try? await Task.sleep(for: .seconds(2))
+
+        XCTAssertEqual(manager.currentIndex, 0)
     }
 
     // MARK: - 8. New playback request resets completion gate

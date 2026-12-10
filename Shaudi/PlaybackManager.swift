@@ -205,7 +205,14 @@ final class PlaybackManager: ObservableObject {
 
     private enum StreamResolutionError: Error {
         case noPlayableStream
+        case timedOut
     }
+
+    /// Longest one playback attempt may stay resolving or loading. Generous so
+    /// slow cellular media loads are not cut off.
+    private static let startupDeadline: TimeInterval = 60
+    /// Longest foreground playback waits on a single extraction.
+    private static let extractionTimeout: TimeInterval = 30
 
     private enum StreamResolutionSource: String {
         case foreground = "normal foreground extraction"
@@ -317,7 +324,9 @@ final class PlaybackManager: ObservableObject {
 
     @Published private(set) var currentTrack: Track?
     @Published private(set) var currentPlayableTrack: PlayableTrack?
-    @Published private(set) var state: PlaybackState = .idle
+    @Published private(set) var state: PlaybackState = .idle {
+        didSet { updateStartupDeadline() }
+    }
     @Published private(set) var startupMetrics: StartupMetrics?
     @Published private var queueEntries: [QueueEntry] = []
     @Published private(set) var currentIndex: Int?
@@ -343,13 +352,12 @@ final class PlaybackManager: ObservableObject {
     private var player: AVPlayer?
     private var playbackNetworkMonitor: NWPathMonitor?
     private var activeNetworkRoute: PlaybackNetworkRoute?
-    private var startupWatchdogTask: Task<Void, Never>?
+    private var startupDeadlineTask: Task<Void, Never>?
     private var midTrackStallTask: Task<Void, Never>?
     private var retriedPlaybackRequestID: UUID?
     private var recoveryAttempt: RecoveryAttempt?
     private var activePlaybackStartTime: TimeInterval = 0
     private var activeRequestStartedAt: TimeInterval = 0
-    private var urlOnlyCachedPlaybackRequestID: UUID?
     private var playbackTask: Task<Void, Never>?
     private var preResolutionTask: Task<Void, Never>?
     private var lookaheadTask: Task<Void, Never>?
@@ -363,6 +371,7 @@ final class PlaybackManager: ObservableObject {
     private var timeControlStatusObservation: NSKeyValueObservation?
 #if DEBUG
     private var playbackDiagnosticTimeObserver: (player: AVPlayer, token: Any)?
+    private var itemLoadedTimeRangesObservation: NSKeyValueObservation?
     private var playbackDiagnosticLogObservers: [NSObjectProtocol] = []
     private var diagnosticNetworkPath = "unavailable"
     private struct PlaybackTrace {
@@ -371,6 +380,7 @@ final class PlaybackManager: ObservableObject {
         let startedAt: TimeInterval
         var urlAvailableAt: TimeInterval?
         var playRequestedAt: TimeInterval?
+        var firstBufferedAt: TimeInterval?
         var playingAt: TimeInterval?
         var firstAdvanceAt: TimeInterval?
         var playPosition: TimeInterval?
@@ -456,7 +466,8 @@ final class PlaybackManager: ObservableObject {
     var testMetadataProvider: ((String) async throws -> YouTubeMetadata)?
     var testStreamURLProvider: ((String) async throws -> URL)?
     var testRecoveryPlaybackSink: ((URL, TimeInterval?, Bool, UUID) -> Void)?
-    var testStartupWatchdogDelay: TimeInterval?
+    var testStartupDeadline: TimeInterval?
+    var testExtractionTimeout: TimeInterval?
     var testStallRecoveryDelay: TimeInterval?
 #endif
 
@@ -1571,7 +1582,6 @@ final class PlaybackManager: ObservableObject {
         clearPlayer()
         retriedPlaybackRequestID = nil
         recoveryAttempt = nil
-        urlOnlyCachedPlaybackRequestID = nil
 
         let requestID = UUID()
         let requestStartedAt = requestStartedAt ?? currentTime
@@ -1685,7 +1695,6 @@ final class PlaybackManager: ObservableObject {
 
         if let cachedStream = reusableCachedStream(for: videoID) {
             let cachedURL = cachedStream.url
-            urlOnlyCachedPlaybackRequestID = requestID
 #if DEBUG
             playbackDiagnosticURLAvailable(
                 cachedURL,
@@ -2032,6 +2041,87 @@ final class PlaybackManager: ObservableObject {
 #endif
     }
 
+    /// The one action behind the mini player and Now Playing primary button.
+    func togglePlayback() {
+        switch state {
+        case .playing:
+            pause()
+        case .paused:
+            resume()
+        case .resolving, .loading:
+            cancelStartup()
+        case .failed:
+            restartCurrentPlayback()
+        case .idle:
+            break
+        }
+    }
+
+    private func cancelStartup() {
+        if isTrimPreviewActive {
+            endActiveTrimPreviewIfNeeded()
+            return
+        }
+
+        abandonCurrentAttempt()
+        // Paused with no player: resume() restarts this same queue entry.
+        state = .paused
+#if os(iOS)
+        synchronizeNowPlayingPlaybackState()
+#endif
+    }
+
+    /// Ends the attempt but keeps the track, queue, trim range and origin. The
+    /// stream URL and extraction are dropped so a retry cannot reuse a bad one.
+    private func abandonCurrentAttempt() {
+        let videoID = normalizedVideoID(currentPlayableTrack?.youtubeVideoID ?? "")
+        inFlightResolutions.removeValue(forKey: videoID)?.task.cancel()
+        removeCachedStream(for: videoID)
+        cancelUpcomingPreResolutionObservation()
+        invalidateCurrentRequest()
+        clearPlayer()
+    }
+
+    // Driven by `state`, so no path into resolving or loading can skip it.
+    private func updateStartupDeadline() {
+        switch state {
+        case .resolving, .loading:
+            guard startupDeadlineTask == nil, let requestID = activeRequestID else { return }
+#if DEBUG
+            let limit = testStartupDeadline ?? Self.startupDeadline
+#else
+            let limit = Self.startupDeadline
+#endif
+            startupDeadlineTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(limit))
+                guard !Task.isCancelled else { return }
+                self?.expireStartup(requestID: requestID)
+            }
+        case .idle, .playing, .paused, .failed:
+            startupDeadlineTask?.cancel()
+            startupDeadlineTask = nil
+        }
+    }
+
+    private func expireStartup(requestID: UUID) {
+        guard isActive(requestID), state == .resolving || state == .loading else { return }
+        // A missed KVO callback must not tear down audible playback.
+        if player?.timeControlStatus == .playing {
+            state = .playing
+            return
+        }
+
+        recoveryLog("startup deadline expired requestID=\(requestID)")
+#if DEBUG
+        playbackDiagnosticSnapshot("startupDeadline", requestID: requestID, item: player?.currentItem, player: player)
+#endif
+        abandonCurrentAttempt()
+        state = .failed("This song took too long to start.")
+#if os(iOS)
+        synchronizeNowPlayingPlaybackState()
+#endif
+    }
+
     func seek(to time: TimeInterval) {
         cancelPendingCompletionFallbacks(reason: "user sought")
         guard
@@ -2134,9 +2224,15 @@ final class PlaybackManager: ObservableObject {
             forceFresh: forceFreshResolution
         )
 
+#if DEBUG
+        let timeout = testExtractionTimeout ?? Self.extractionTimeout
+#else
+        let timeout = Self.extractionTimeout
+#endif
+
         playbackTask = Task { [weak self] in
             do {
-                let streamURL = try await resolutionTask.value
+                let streamURL = try await Self.value(of: resolutionTask, within: timeout)
 
                 try Task.checkCancellation()
 
@@ -2197,11 +2293,16 @@ final class PlaybackManager: ObservableObject {
                 resolveAndStartPlayback(
                     videoID: videoID,
                     requestID: requestID,
-                    requestStartedAt: requestStartedAt
+                    requestStartedAt: requestStartedAt,
+                    shouldPlay: shouldPlay && state != .paused
                 )
             } catch {
                 guard let self, isActive(requestID), !Task.isCancelled else {
                     return
+                }
+
+                if case StreamResolutionError.timedOut = error {
+                    abandonResolution(resolutionTask, videoID: videoID)
                 }
 
                 if isJoiningInFlightResolution {
@@ -2210,7 +2311,8 @@ final class PlaybackManager: ObservableObject {
                     resolveAndStartPlayback(
                         videoID: videoID,
                         requestID: requestID,
-                        requestStartedAt: requestStartedAt
+                        requestStartedAt: requestStartedAt,
+                        shouldPlay: shouldPlay && state != .paused
                     )
                     return
                 }
@@ -2226,6 +2328,8 @@ final class PlaybackManager: ObservableObject {
                     state = .failed(
                         "YouTube did not provide an audio-only stream this iPhone can play."
                     )
+                } else if case StreamResolutionError.timedOut = error {
+                    state = .failed("YouTube took too long to respond.")
                 } else {
                     if Self.provesVideoIsUnplayable(error) {
                         invalidateVideoResolutionIfNeeded(videoID: videoID)
@@ -2235,6 +2339,43 @@ final class PlaybackManager: ObservableObject {
                     )
                 }
             }
+        }
+    }
+
+    // Stops *waiting* only. YouTubeKit's requests ignore cancellation, so the
+    // network work can outlive both the timeout and a cancelled caller.
+    private static func value(
+        of task: Task<URL, Error>,
+        within limit: TimeInterval
+    ) async throws -> URL {
+        let (results, continuation) = AsyncThrowingStream.makeStream(of: URL.self)
+        Task {
+            do {
+                continuation.yield(try await task.value)
+                continuation.finish()
+            } catch {
+                continuation.finish(throwing: error)
+            }
+        }
+        let timer = Task {
+            try await Task.sleep(for: .seconds(limit))
+            continuation.finish(throwing: StreamResolutionError.timedOut)
+        }
+        defer { timer.cancel() }
+
+        for try await url in results {
+            return url
+        }
+        // The stream also ends when the waiting task itself is cancelled.
+        throw CancellationError()
+    }
+
+    // Cancelling keeps a late result out of the URL cache: the resolution task
+    // checks for cancellation before it writes.
+    private func abandonResolution(_ task: Task<URL, Error>, videoID: String) {
+        task.cancel()
+        if inFlightResolutions[videoID]?.task == task {
+            inFlightResolutions[videoID] = nil
         }
     }
 
@@ -3509,7 +3650,7 @@ final class PlaybackManager: ObservableObject {
 #endif
         let item = AVPlayerItem(url: streamURL)
 #if DEBUG
-        playbackDiagnostic("T4 itemCreated assetType=\(type(of: item.asset))", requestID: requestID)
+        playbackDiagnostic("T4 itemCreated assetType=\(type(of: item.asset)) automaticAssetKeys=\(item.automaticallyLoadedAssetKeys)", requestID: requestID)
 #endif
         let player = AVPlayer(playerItem: item)
 #if DEBUG
@@ -3567,15 +3708,6 @@ final class PlaybackManager: ObservableObject {
 
         activePlaybackStartTime = playbackStartTime
         self.player = player
-        if urlOnlyCachedPlaybackRequestID == requestID {
-            scheduleCachedStartupWatchdog(
-                player: player,
-                item: item,
-                videoID: videoID,
-                requestID: requestID,
-                requestStartedAt: requestStartedAt
-            )
-        }
 #if DEBUG
         playbackDiagnostic("itemAttached status=\(item.status.rawValue) playerStatus=\(player.status.rawValue) timeControl=\(player.timeControlStatus.rawValue)", requestID: requestID)
         installPlaybackDiagnostics(on: player, item: item, requestID: requestID)
@@ -3794,11 +3926,8 @@ final class PlaybackManager: ObservableObject {
                     return
                 }
 
-                self.startupWatchdogTask?.cancel()
-                self.startupWatchdogTask = nil
                 self.midTrackStallTask?.cancel()
                 self.midTrackStallTask = nil
-                self.urlOnlyCachedPlaybackRequestID = nil
                 if let attempt = self.recoveryAttempt, attempt.requestID == requestID {
                     self.recoveryLog("recovery succeeded requestID=\(requestID) videoID=\(videoID) kind=\(attempt.kind.rawValue)")
                     self.recoveryAttempt = nil
@@ -3926,41 +4055,6 @@ final class PlaybackManager: ObservableObject {
         }
     }
 
-    // Only URL-only cache hits get this seven-second watchdog. Normal starts are
-    // generally under a second; seven seconds leaves room for cellular buffering
-    // while cutting off the observed 15–24 second bad-cache starts.
-    private func scheduleCachedStartupWatchdog(
-        player: AVPlayer,
-        item: AVPlayerItem,
-        videoID: String,
-        requestID: UUID,
-        requestStartedAt: TimeInterval
-    ) {
-        startupWatchdogTask?.cancel()
-        startupWatchdogTask = Task { @MainActor [weak self] in
-#if DEBUG
-            let delay = self?.testStartupWatchdogDelay ?? 7
-#else
-            let delay: TimeInterval = 7
-#endif
-            try? await Task.sleep(for: .seconds(delay))
-            guard let self, !Task.isCancelled,
-                  isActive(requestID),
-                  self.player === player,
-                  player.currentItem === item,
-                  urlOnlyCachedPlaybackRequestID == requestID,
-                  retriedPlaybackRequestID != requestID,
-                  player.timeControlStatus != .playing,
-                  item.status != .failed,
-                  !isAudioInterrupted,
-                  state != .paused
-            else { return }
-
-            recoveryLog("cached startup timeout requestID=\(requestID) videoID=\(videoID) elapsed=\(String(format: "%.1f", currentTime - requestStartedAt))s itemStatus=\(item.status.rawValue) timeControl=\(player.timeControlStatus.rawValue)")
-            _ = beginPlaybackRecovery(for: item, requestID: requestID, kind: .cachedStartup)
-        }
-    }
-
     private func scheduleMidTrackStallRecovery(
         for item: AVPlayerItem,
         requestID: UUID,
@@ -4016,10 +4110,13 @@ final class PlaybackManager: ObservableObject {
            isNearEffectivePlaybackEnd(position: resumeAt, effectiveEndTime: playbackRange.endTime) {
             return false
         }
-        let shouldPlay = kind == .cachedStartup
-            || state == .playing
-            || currentPlayer.rate > 0
-            || currentPlayer.timeControlStatus == .waitingToPlayAtSpecifiedRate
+        // A paused attempt (e.g. headphones removed mid-load) must stay paused.
+        let shouldPlay = state != .paused && (
+            kind == .cachedStartup
+                || state == .playing
+                || currentPlayer.rate > 0
+                || currentPlayer.timeControlStatus == .waitingToPlayAtSpecifiedRate
+        )
 
         retriedPlaybackRequestID = requestID
         let retryPosition = kind == .cachedStartup ? activePlaybackStartTime : resumeAt
@@ -4032,9 +4129,6 @@ final class PlaybackManager: ObservableObject {
         recoveryLog("\(kind == .cachedStartup ? "cached startup recovery" : "midtrack recovery") requestID=\(requestID) videoID=\(videoID) kind=\(kind.rawValue) resumeAt=\(String(format: "%.2f", retryPosition))s shouldPlay=\(shouldPlay)")
         removeCachedStream(for: videoID)
         recoveryLog("evicted cached URL requestID=\(requestID) videoID=\(videoID) reason=\(kind.rawValue)")
-        urlOnlyCachedPlaybackRequestID = nil
-        startupWatchdogTask?.cancel()
-        startupWatchdogTask = nil
         midTrackStallTask?.cancel()
         midTrackStallTask = nil
         clearPlayer(forRecovery: true)
@@ -4709,8 +4803,10 @@ final class PlaybackManager: ObservableObject {
             guard let self, !Task.isCancelled else { return }
             guard self.isActive(requestID), self.player?.currentItem === item else { return }
             guard self.completedPlaybackRequestID != requestID else { return }
+            guard self.state != .paused, !self.isAudioInterrupted else { return }
 
-            if let player = self.player, player.timeControlStatus == .playing || player.rate > 0 {
+            // `rate` stays 1 while AVPlayer is only waiting, so it proves nothing.
+            if self.player?.timeControlStatus == .playing {
                 self.endLog("Stall fallback cancelled: playback recovered during grace period")
                 return
             }
@@ -4774,7 +4870,8 @@ final class PlaybackManager: ObservableObject {
         let playbackRange = effectivePlaybackRange(for: currentPlayableTrack)
         let effectiveEnd = playbackRange.endTime
 
-        guard isNearEffectivePlaybackEnd(
+        // A very short range that is still starting must not count as finished.
+        guard currentPos > playbackRange.startTime + 0.05, isNearEffectivePlaybackEnd(
             position: currentPos,
             effectiveEndTime: effectiveEnd,
             tolerance: nearEOFTolerance
@@ -4792,7 +4889,7 @@ final class PlaybackManager: ObservableObject {
             guard self.completedPlaybackRequestID != requestID else { return }
             guard self.state != .paused, !self.isAudioInterrupted else { return }
 
-            if player.timeControlStatus == .playing || player.rate > 0 {
+            if player.timeControlStatus == .playing {
                 self.endLog("Timing safety net cancelled: playback resumed during grace period")
                 return
             }
@@ -5161,6 +5258,8 @@ final class PlaybackManager: ObservableObject {
         let access: String
         if let event = item.accessLog()?.events.last {
             access = "observedBitrate=\(event.observedBitrate) indicatedBitrate=\(event.indicatedBitrate) "
+                + "startupTime=\(event.startupTime)s mediaRequests=\(event.numberOfMediaRequests) "
+                + "wwanRequests=\(event.mediaRequestsWWAN) bytes=\(event.numberOfBytesTransferred) "
                 + "stalls=\(event.numberOfStalls) transferDuration=\(event.transferDuration)s "
                 + "serverAddressChanges=\(event.numberOfServerAddressChanges)"
         } else {
@@ -5179,6 +5278,25 @@ final class PlaybackManager: ObservableObject {
     ) {
         let managerReference = WeakReference(self)
         let itemReference = WeakReference(item)
+        itemLoadedTimeRangesObservation = item.observe(\.loadedTimeRanges, options: [.new]) { _, _ in
+            Task { @MainActor in
+                guard let self = managerReference.value,
+                      let item = itemReference.value,
+                      self.isActive(requestID),
+                      self.player === player,
+                      player.currentItem === item,
+                      var trace = self.playbackTrace,
+                      trace.requestID == requestID,
+                      trace.firstBufferedAt == nil,
+                      item.loadedTimeRanges.contains(where: {
+                          let duration = $0.timeRangeValue.duration.seconds
+                          return duration.isFinite && duration > 0.05
+                      }) else { return }
+                trace.firstBufferedAt = self.currentTime
+                self.playbackTrace = trace
+                self.playbackDiagnostic("Tbuffer firstLoadedRange \(self.bufferDescription(for: item))", requestID: requestID)
+            }
+        }
         let interval = CMTime(seconds: 0.5, preferredTimescale: 600)
         let token = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { time in
             Task { @MainActor in
@@ -5243,6 +5361,8 @@ final class PlaybackManager: ObservableObject {
         playbackDiagnostic(
             "accessLog events=\(item.accessLog()?.events.count ?? 0) "
                 + "observedBitrate=\(event.observedBitrate) indicatedBitrate=\(event.indicatedBitrate) "
+                + "startupTime=\(event.startupTime)s mediaRequests=\(event.numberOfMediaRequests) "
+                + "wwanRequests=\(event.mediaRequestsWWAN) bytes=\(event.numberOfBytesTransferred) "
                 + "stalls=\(event.numberOfStalls) transferDuration=\(event.transferDuration)s "
                 + "serverAddressChanges=\(event.numberOfServerAddressChanges) "
                 + "playbackStartDate=\(event.playbackStartDate.map(String.init(describing:)) ?? "unavailable")",
@@ -6215,6 +6335,31 @@ final class PlaybackManager: ObservableObject {
         try audioSession.setActive(true)
     }
 
+    // AVPlayer pauses itself when its output device goes away; state must follow
+    // or remote Play thinks audio is already playing. This also stops a song that
+    // is still loading from starting on the speaker.
+    func handleAudioRouteChange(reason: AVAudioSession.RouteChangeReason) {
+        guard reason == .oldDeviceUnavailable else { return }
+        activeInterruptionContext?.wasPlaying = false
+
+        switch state {
+        case .resolving, .loading, .playing:
+            break
+        case .idle, .paused, .failed:
+            return
+        }
+
+        cancelPendingCompletionFallbacks(reason: "output device removed")
+        midTrackStallTask?.cancel()
+        midTrackStallTask = nil
+        finishActiveListeningPeriod()
+        player?.pause()
+        state = .paused
+#if os(iOS)
+        synchronizeNowPlayingPlaybackState()
+#endif
+    }
+
     func handleAudioSessionInterruption(
         type: AVAudioSession.InterruptionType,
         options: AVAudioSession.InterruptionOptions = []
@@ -6310,12 +6455,11 @@ final class PlaybackManager: ObservableObject {
     }
 
     private func invalidateCurrentRequest() {
-        startupWatchdogTask?.cancel()
-        startupWatchdogTask = nil
+        startupDeadlineTask?.cancel()
+        startupDeadlineTask = nil
         midTrackStallTask?.cancel()
         midTrackStallTask = nil
         recoveryAttempt = nil
-        urlOnlyCachedPlaybackRequestID = nil
         activeRequestID = nil
         activeInterruptionContext = nil
         completedPlaybackRequestID = nil
@@ -6327,8 +6471,6 @@ final class PlaybackManager: ObservableObject {
 
     private func clearPlayer(forRecovery: Bool = false) {
         lifecycleLog("clearPlayer called: activeRequestID=\(String(describing: activeRequestID)), hadPlayer=\(player != nil)")
-        startupWatchdogTask?.cancel()
-        startupWatchdogTask = nil
         midTrackStallTask?.cancel()
         midTrackStallTask = nil
         cancelPendingCompletionFallbacks(reason: "player cleared")
@@ -6363,6 +6505,7 @@ final class PlaybackManager: ObservableObject {
         itemStatusObservation = nil
         timeControlStatusObservation = nil
 #if DEBUG
+        itemLoadedTimeRangesObservation = nil
         if let playbackDiagnosticTimeObserver {
             playbackDiagnosticTimeObserver.player.removeTimeObserver(playbackDiagnosticTimeObserver.token)
             self.playbackDiagnosticTimeObserver = nil
@@ -6560,6 +6703,9 @@ final class PlaybackManager: ObservableObject {
                 let reason = AVAudioSession.RouteChangeReason(rawValue: rawReason)
                 let currentRoute = AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portName).joined(separator: ", ")
                 self.interruptionLog("routeChange reason=\(String(describing: reason)) currentOutputs=[\(currentRoute)] playerRate=\(self.player?.rate ?? 0)")
+                if let reason {
+                    self.handleAudioRouteChange(reason: reason)
+                }
             }
         }
 
@@ -6652,7 +6798,6 @@ final class PlaybackManager: ObservableObject {
         activeRequestID = requestID
         activeRequestStartedAt = currentTime
         activePlaybackStartTime = startTime
-        urlOnlyCachedPlaybackRequestID = cachedURLOnly ? requestID : nil
         startupMetrics = StartupMetrics(
             videoID: currentPlayableTrack?.youtubeVideoID ?? "",
             streamSource: cachedURLOnly ? "In-memory cache" : "Fresh YouTubeKit resolution",
@@ -6730,25 +6875,21 @@ final class PlaybackManager: ObservableObject {
         return (prepared.player, prepared.item)
     }
 
-    func startCachedWatchdogForTesting(item: AVPlayerItem, requestID: UUID) {
-        guard let player, let videoID = currentPlayableTrack?.youtubeVideoID else { return }
-        scheduleCachedStartupWatchdog(
-            player: player,
-            item: item,
-            videoID: videoID,
-            requestID: requestID,
-            requestStartedAt: activeRequestStartedAt
-        )
+#if os(iOS)
+    func remotePlayForTesting() -> MPRemoteCommandHandlerStatus {
+        handleRemotePlayCommand()
     }
+#endif
+
+    func scheduleTimingFallbackForTesting(requestID: UUID) {
+        guard let player else { return }
+        scheduleNearEndTimingFallbackIfNeeded(for: player, item: player.currentItem, requestID: requestID)
+    }
+
+    var hasStartupDeadlineForTesting: Bool { startupDeadlineTask != nil }
 
     func cancelCurrentRequestForTesting() {
         invalidateCurrentRequest()
-    }
-
-    func cancelCachedWatchdogForTesting() {
-        startupWatchdogTask?.cancel()
-        startupWatchdogTask = nil
-        urlOnlyCachedPlaybackRequestID = nil
     }
 
     func confirmListeningHistoryForTesting(player: AVPlayer, requestID: UUID) {
@@ -6828,8 +6969,8 @@ final class PlaybackManager: ObservableObject {
         wasPlayingBeforeInterruption: Bool? = nil,
         player: AVPlayer? = nil
     ) {
-        self.state = state
         self.activeRequestID = requestID
+        self.state = state
         if let wasPlayingBeforeInterruption {
             self.activeInterruptionContext = InterruptionContext(
                 requestID: requestID,
@@ -6849,42 +6990,6 @@ final class PlaybackManager: ObservableObject {
         source: PlaybackCompletionSource
     ) {
         handlePlaybackCompletion(for: item, requestID: requestID, source: source)
-    }
-
-    func triggerFailedToEndForTesting(
-        for item: AVPlayerItem,
-        requestID: UUID,
-        currentPosition: TimeInterval,
-        effectiveEnd: TimeInterval?
-    ) {
-        let isNearEOF = isNearEffectivePlaybackEnd(
-            position: currentPosition,
-            effectiveEndTime: effectiveEnd,
-            tolerance: nearEOFTolerance
-        )
-        if isNearEOF {
-            handlePlaybackCompletion(for: item, requestID: requestID, source: .failedToEnd)
-        }
-    }
-
-    func triggerStalledForTesting(
-        for item: AVPlayerItem,
-        requestID: UUID,
-        currentPosition: TimeInterval,
-        effectiveEnd: TimeInterval?,
-        simulatedRecovery: Bool = false
-    ) {
-        let isNearEOF = isNearEffectivePlaybackEnd(
-            position: currentPosition,
-            effectiveEndTime: effectiveEnd,
-            tolerance: nearEOFTolerance
-        )
-        guard isNearEOF else { return }
-        if simulatedRecovery {
-            cancelPendingCompletionFallbacks(reason: "simulated recovery")
-            return
-        }
-        handlePlaybackCompletion(for: item, requestID: requestID, source: .stalledFallback)
     }
 
     func isNearEffectivePlaybackEndForTesting(

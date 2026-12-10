@@ -80,14 +80,6 @@ struct NowPlayingView: View {
         in: .common
     ).autoconnect()
 
-    private var isPlaying: Bool {
-        if case .playing = playbackManager.state {
-            return true
-        }
-
-        return false
-    }
-
     var body: some View {
         ZStack {
             background
@@ -114,6 +106,13 @@ struct NowPlayingView: View {
                     progress
 
                     Spacer(minLength: 20)
+
+                    if playbackManager.state.hasFailed {
+                        Text("Couldn't play this song")
+                            .font(ShaudiTheme.bodyFont(size: 13, relativeTo: .caption))
+                            .foregroundStyle(.red)
+                            .padding(.bottom, 10)
+                    }
 
                     playbackControls
 
@@ -437,13 +436,13 @@ struct NowPlayingView: View {
             }
 
             playerControl(
-                systemImage: isPlaying ? "pause.fill" : "play.fill",
-                label: isPlaying ? "Pause" : "Play",
+                systemImage: playbackManager.state.primaryControl.systemImage,
+                label: playbackManager.state.primaryControl.label,
                 isEnabled: playbackManager.currentPlayableTrack != nil,
                 size: 72,
                 isPrimary: true
             ) {
-                togglePlayback()
+                playbackManager.togglePlayback()
             }
 
             playerControl(
@@ -525,17 +524,6 @@ struct NowPlayingView: View {
         }
 
         return "−\(YouTubeDuration.formatted(max(0, playbackDuration - playbackTime)))"
-    }
-
-    private func togglePlayback() {
-        switch playbackManager.state {
-        case .playing:
-            playbackManager.pause()
-        case .paused:
-            playbackManager.resume()
-        case .idle, .resolving, .loading, .failed:
-            break
-        }
     }
 
     private func updatePlaybackTime() {
