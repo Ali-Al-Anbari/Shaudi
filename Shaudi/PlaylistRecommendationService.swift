@@ -10,6 +10,10 @@ struct PlaylistVibeProfile {
     let representativeAnchors: [RecommendationSeed]
     let existingIdentities: Set<SongIdentity>
     let existingVideoIDs: Set<String>
+    /// Songs per normalised artist, to hold back artists the playlist already has plenty of.
+    var artistCounts: [String: Int] = [:]
+    /// How much of the playlist each anchor stands for: its artist's song count shared among that artist's anchors.
+    var anchorWeights: [SongIdentity: Double] = [:]
 
     static func build(from tracks: [Track], rotation: Int = 0) -> PlaylistVibeProfile {
         var existingIdentities = Set<SongIdentity>()
@@ -42,10 +46,22 @@ struct PlaylistVibeProfile {
 
         let anchors = selectRepresentativeAnchors(from: uniqueSeeds, rotation: rotation)
 
+        var artistCounts: [String: Int] = [:]
+        for seed in uniqueSeeds { artistCounts[RecommendationEngine.leadArtistKey(seed.cleanedArtist), default: 0] += 1 }
+        var anchorsPerArtist: [String: Int] = [:]
+        for anchor in anchors { anchorsPerArtist[RecommendationEngine.leadArtistKey(anchor.cleanedArtist), default: 0] += 1 }
+        var anchorWeights: [SongIdentity: Double] = [:]
+        for anchor in anchors {
+            let artist = RecommendationEngine.leadArtistKey(anchor.cleanedArtist)
+            anchorWeights[anchor.songIdentity] = Double(artistCounts[artist] ?? 1) / Double(anchorsPerArtist[artist] ?? 1)
+        }
+
         return PlaylistVibeProfile(
             representativeAnchors: anchors,
             existingIdentities: existingIdentities,
-            existingVideoIDs: existingVideoIDs
+            existingVideoIDs: existingVideoIDs,
+            artistCounts: artistCounts,
+            anchorWeights: anchorWeights
         )
     }
 
@@ -81,7 +97,8 @@ struct PlaylistVibeProfile {
             sortedArtists = Array(sortedArtists[offset...] + sortedArtists[..<offset])
         }
 
-        let targetAnchorCount = min(5, seeds.count)
+        // Enough anchors that every vibe of an eclectic playlist is likely to be represented.
+        let targetAnchorCount = min(8, seeds.count)
         var selected: [RecommendationSeed] = []
         var artistPointers: [String: Int] = [:]
 
@@ -283,6 +300,8 @@ final class PlaylistRecommendationService {
     private var automaticGenerationTasks: [String: Task<PlaylistRecommendationResult, Error>] = [:]
     private var refreshTasks: [String: Task<PlaylistRecommendationResult, Error>] = [:]
     private var generationTokens: [String: UUID] = [:]
+    /// The vibes found by the latest ranking: the anchor artists in each and its share of the playlist.
+    private(set) var lastVibes: [(anchors: [String], share: Double)] = []
 
     convenience init() {
         self.init(
@@ -340,18 +359,13 @@ final class PlaylistRecommendationService {
         rejectionStore: PlaylistRejectionStore,
         cache: PlaylistRecommendationCache
     ) {
-        let lastFMService = LastFMRecommendationService()
+        let engine = RecommendationEngine()
         let recService = RecommendationService(
             feedbackStore: feedbackStore,
             personalizationStore: personalizationStore
         )
-        self.similarTracksOperation = { artist, title, limit, isFallback in
-            try await lastFMService.similarTracks(
-                artist: artist,
-                title: title,
-                limit: limit,
-                isFallback: isFallback
-            )
+        self.similarTracksOperation = { artist, title, limit, _ in
+            try await engine.candidates(artist: artist, title: title, limit: limit)
         }
         self.safeResolverOperation = { candidate in
             try await recService.resolveOnYouTube(candidate, attempt: .primaryOnly())
@@ -922,27 +936,27 @@ final class PlaylistRecommendationService {
         let anchors = profile.representativeAnchors
         guard !anchors.isEmpty else { return [] }
 
-        var candidateAnchors: [SongIdentity: Set<SongIdentity>] = [:]
-        var candidateMaxMatch: [SongIdentity: Double] = [:]
+        // Every anchor's neighbourhood comes from the shared engine at once: the engine caches
+        // per song and its providers rate-limit themselves, so asking together is the fastest
+        // way and never exceeds their limits.
+        try Task.checkCancellation()
+        let tasks = anchors.map { anchor in
+            Task { try await self.similarTracksOperation(anchor.cleanedArtist, anchor.cleanedTitle, 30, false) }
+        }
+        var neighbourhoods: [[LastFMSimilarTrack]] = []
+        await withTaskCancellationHandler {
+            for task in tasks { neighbourhoods.append((try? await task.value) ?? []) }
+        } onCancel: {
+            tasks.forEach { $0.cancel() }
+        }
+        try Task.checkCancellation()
+
         var candidateTracks: [SongIdentity: LastFMSimilarTrack] = [:]
+        var candidateMaxMatch: [SongIdentity: Double] = [:]
+        var candidateSupport: [SongIdentity: [Int: Double]] = [:]  // anchor index -> best match
+        var anchorVectors = [[String: Double]](repeating: [:], count: anchors.count)
 
-        for anchor in anchors {
-            try Task.checkCancellation()
-            let anchorIdentity = anchor.songIdentity
-            let similar: [LastFMSimilarTrack]
-            do {
-                similar = try await similarTracksOperation(
-                    anchor.cleanedArtist,
-                    anchor.cleanedTitle,
-                    20,
-                    false
-                )
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                continue
-            }
-
+        for (anchorIndex, similar) in neighbourhoods.enumerated() {
             for track in similar {
                 let artist = SongNormalization.humanReadable(track.artist)
                     .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -951,6 +965,11 @@ final class PlaylistRecommendationService {
                 guard !artist.isEmpty, !title.isEmpty else {
                     continue
                 }
+
+                // What this anchor's neighbourhood looks like, for telling vibes apart. It uses the
+                // neighbours the playlist already has too: they are the clearest evidence of a vibe.
+                anchorVectors[anchorIndex]["a:" + SongNormalization.text(artist), default: 0] += track.match
+                for key in track.features?.keys ?? [] { anchorVectors[anchorIndex][key, default: 0] += track.match * 0.5 }
 
                 let identity = SongIdentity(artist: artist, title: title)
 
@@ -974,7 +993,9 @@ final class PlaylistRecommendationService {
                     continue
                 }
 
-                candidateAnchors[identity, default: []].insert(anchorIdentity)
+                candidateSupport[identity, default: [:]][anchorIndex] = max(
+                    candidateSupport[identity]?[anchorIndex] ?? 0, track.match
+                )
                 candidateMaxMatch[identity] = max(candidateMaxMatch[identity, default: 0], track.match)
                 if candidateTracks[identity] == nil {
                     candidateTracks[identity] = track
@@ -984,15 +1005,29 @@ final class PlaylistRecommendationService {
 
         guard !candidateTracks.isEmpty else { return [] }
 
+        let weights = anchors.map { profile.anchorWeights[$0.songIdentity] ?? 1 }
+        let clusterOfAnchor = PlaylistVibeClustering.clusters(of: anchorVectors, weights: weights)
+        let clusterCount = (clusterOfAnchor.max() ?? -1) + 1
+        var share = [Double](repeating: 0, count: max(clusterCount, 1))
+        for (index, cluster) in clusterOfAnchor.enumerated() where cluster >= 0 { share[cluster] += weights[index] }
+        let shareTotal = share.reduce(0, +)
+        share = shareTotal > 0 ? share.map { $0 / shareTotal } : [1]
+
         var scoredList: [ScoredPlaylistCandidate] = []
+        var items: [PlaylistVibeClustering.Item] = []
         let feedback = feedbackStore.snapshot
         let personalization = personalizationStore.profile
 
-        for (identity, track) in candidateTracks {
+        // A stable order before calibration, so equal scores always resolve the same way.
+        let identities = candidateTracks.keys.sorted {
+            ($0.artist, $0.title) < ($1.artist, $1.title)
+        }
+        for identity in identities {
+            guard let track = candidateTracks[identity] else { continue }
             let baseMatch = candidateMaxMatch[identity] ?? track.match
-            let supportCount = candidateAnchors[identity]?.count ?? 1
+            let support = candidateSupport[identity] ?? [:]
             // Bonus for candidates supported by multiple playlist anchors
-            let multiAnchorBonus = Double(max(0, supportCount - 1)) * 0.25
+            let multiAnchorBonus = Double(max(0, support.count - 1)) * 0.25
 
             let adjustment = RecommendationAdjustment(
                 identity: identity,
@@ -1001,22 +1036,22 @@ final class PlaylistRecommendationService {
             )
             let score = baseMatch + multiAnchorBonus + adjustment.combined
 
-            scoredList.append(ScoredPlaylistCandidate(
-                track: track,
-                identity: identity,
-                score: score
-            ))
+            var affinity = [Double](repeating: 0, count: share.count)
+            for (anchorIndex, match) in support where clusterOfAnchor[anchorIndex] >= 0 {
+                affinity[clusterOfAnchor[anchorIndex]] += match
+            }
+            let affinityTotal = affinity.reduce(0, +)
+            affinity = affinityTotal > 0 ? affinity.map { $0 / affinityTotal } : share
+
+            scoredList.append(ScoredPlaylistCandidate(track: track, identity: identity, score: score))
+            items.append(.init(score: score, affinity: affinity, artistKey: RecommendationEngine.leadArtistKey(identity.artist)))
         }
 
-        return scoredList.sorted { lhs, rhs in
-            if lhs.score != rhs.score {
-                return lhs.score > rhs.score
-            }
-            if lhs.identity.artist != rhs.identity.artist {
-                return lhs.identity.artist < rhs.identity.artist
-            }
-            return lhs.identity.title < rhs.identity.title
+        lastVibes = share.indices.map { cluster in
+            (anchors: anchors.indices.filter { clusterOfAnchor[$0] == cluster }.map { anchors[$0].cleanedArtist }, share: share[cluster])
         }
+        let order = PlaylistVibeClustering.order(items, share: share, playlistArtistCounts: profile.artistCounts)
+        return order.map { scoredList[$0] }
     }
 
     func applyArtistDiversity(
@@ -1028,7 +1063,7 @@ final class PlaylistRecommendationService {
         var deferred: [ScoredPlaylistCandidate] = []
 
         for candidate in candidates {
-            let normArtist = SongNormalization.text(candidate.identity.artist)
+            let normArtist = RecommendationEngine.leadArtistKey(candidate.identity.artist)
             let count = artistCounts[normArtist, default: 0]
             if count < maxPerArtist {
                 artistCounts[normArtist] = count + 1

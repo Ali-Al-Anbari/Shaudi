@@ -407,6 +407,8 @@ nonisolated struct RecommendationEngine: Sendable {
                 for await part in group {
                     switch part {
                     case .timer, .grace:
+                        // Children waiting on identity resolution are not woken by cancelAll.
+                        identityTask.cancel()
                         group.cancelAll()
                     case .listenBrainz(let found, let seedFeatures):
                         channels += found
@@ -429,6 +431,9 @@ nonisolated struct RecommendationEngine: Sendable {
             identityTask.cancel()
         }
         try Task.checkCancellation()
+        // Identity resolution that is still queued behind a rate limit when the budget ends is
+        // abandoned, not waited for; one that already finished is unaffected.
+        identityTask.cancel()
         if let resolved = try? await identityTask.value {
             identity = Identity(
                 aliases: resolved.aliases, artistMBID: resolved.artistMBID,
@@ -671,6 +676,11 @@ nonisolated struct RecommendationEngine: Sendable {
             entry.features.relevance = score / top
             return entry
         }
+    }
+
+    /// "X feat. Y" and "X & Y" are X's songs for the purpose of not repeating an artist.
+    static func leadArtistKey(_ artist: String) -> String {
+        SongNormalization.text(leadArtist(artist))
     }
 
     static func leadArtist(_ artist: String) -> String {

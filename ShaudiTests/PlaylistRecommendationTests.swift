@@ -219,8 +219,8 @@ final class PlaylistRecommendationTests: XCTestCase {
         XCTAssertEqual(result.visibleRecommendations.first?.title, "Dammit")
     }
 
-    // 2. automatic Last.fm remains capped at <= 5 calls
-    func testAutomaticLastFMRemainsCappedAt5Calls() async throws {
+    // 2. automatic generation queries a bounded number of anchors (eight, so every vibe of an eclectic playlist is heard)
+    func testAutomaticGenerationIsCappedAtEightAnchors() async throws {
         var tracks: [Track] = []
         for i in 1...15 {
             tracks.append(makeTrack(id: "v\(i)", title: "Song \(i)", artist: "Artist \(i)"))
@@ -238,7 +238,7 @@ final class PlaylistRecommendationTests: XCTestCase {
         )
 
         _ = try await service.recommendations(for: tracks)
-        XCTAssertLessThanOrEqual(callCount, 5)
+        XCTAssertLessThanOrEqual(callCount, 8)
         XCTAssertGreaterThan(callCount, 0)
     }
 
