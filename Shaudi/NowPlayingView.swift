@@ -107,9 +107,10 @@ struct NowPlayingView: View {
 
                     Spacer(minLength: 20)
 
-                    if playbackManager.state.hasFailed {
-                        Text("Couldn't play this song")
+                    if case .failed(let reason) = playbackManager.state {
+                        Text("Couldn't play this song. \(reason)")
                             .font(ShaudiTheme.bodyFont(size: 13, relativeTo: .caption))
+                            .multilineTextAlignment(.center)
                             .foregroundStyle(.red)
                             .padding(.bottom, 10)
                     }

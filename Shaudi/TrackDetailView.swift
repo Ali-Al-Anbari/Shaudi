@@ -189,7 +189,12 @@ struct TrackDetailView: View {
             case .failed(let message):
                 Text(message)
                     .foregroundStyle(.red)
-                playButton("Retry")
+                // Retries in place: rebuilding from this screen's list would replace the queue.
+                Button("Retry") {
+                    playbackManager.togglePlayback()
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(ShaudiTheme.accent)
                 stopButton
             }
         } else {

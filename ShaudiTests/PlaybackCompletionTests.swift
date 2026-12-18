@@ -212,8 +212,9 @@ final class PlaybackCompletionTests: XCTestCase {
 
         // Completion gate should allow request 2 to complete
         manager.triggerPlaybackCompletionForTesting(for: item2, requestID: request2, source: .normalEnd)
-        XCTAssertNil(manager.currentIndex, "Completing the final track should stop playback")
-        XCTAssertNil(manager.completedPlaybackRequestIDForTesting, "Stopping clears the second request gate")
+        XCTAssertEqual(manager.currentIndex, 1, "Completing the final track keeps the queue")
+        XCTAssertEqual(manager.state, .paused)
+        XCTAssertNil(manager.completedPlaybackRequestIDForTesting, "Ending clears the second request gate")
     }
 
     // MARK: - 9. Stale completion event from old item/request cannot advance current playback

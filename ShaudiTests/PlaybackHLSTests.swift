@@ -288,6 +288,7 @@ final class PlaybackHLSTests: XCTestCase {
 
         XCTAssertEqual(playingURL, m4a)
         XCTAssertEqual(manager.resolutionAllowedHLSForTesting, [true, false])
+        XCTAssertNil(manager.cachedStreamURLForTesting("video000001"), "A later play tries HLS again")
     }
 
     func testRemovingHeadphonesWhileHLSHangsDoesNotRebuild() async throws {

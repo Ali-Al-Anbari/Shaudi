@@ -7,6 +7,7 @@ import AVFoundation
 import Combine
 import Foundation
 import Network
+import os
 import SwiftData
 #if os(iOS)
 import MediaPlayer
@@ -255,7 +256,16 @@ final class PlaybackManager: ObservableObject {
     private enum StreamResolutionError: Error {
         case noPlayableStream
         case timedOut
+        /// YouTubeKit said age-restricted, but the watch page does not carry the age tag.
+        case refusedByYouTube
     }
+
+    /// Release builds log nothing else; read with Console or `log collect` from the iPhone.
+    private static let failureLogger = Logger(subsystem: "Shaudi", category: "PlaybackFailure")
+    /// Songs reached by natural completion that may be skipped in a row when proven unplayable.
+    private static let unattendedSkipLimit = 3
+    /// Longest an ended Radio queue waits for new songs before staying paused.
+    private static let radioContinuationLimit: TimeInterval = 30
 
     /// Longest one playback attempt may stay resolving or loading. Generous so
     /// slow cellular media loads are not cut off.
@@ -383,7 +393,12 @@ final class PlaybackManager: ObservableObject {
     @Published private(set) var currentTrack: Track?
     @Published private(set) var currentPlayableTrack: PlayableTrack?
     @Published private(set) var state: PlaybackState = .idle {
-        didSet { updateStartupDeadline() }
+        didSet {
+            updateStartupDeadline()
+            if case .failed(let message) = state {
+                Self.failureLogger.error("failed videoID=\(self.currentPlayableTrack?.youtubeVideoID ?? "none", privacy: .public) message=\(message, privacy: .public)")
+            }
+        }
     }
     @Published private(set) var startupMetrics: StartupMetrics?
     @Published private var queueEntries: [QueueEntry] = []
@@ -472,6 +487,15 @@ final class PlaybackManager: ObservableObject {
     private var activeListeningPeriod: ActiveListeningPeriod?
     private var listeningHistoryRecorder: ListeningHistoryRecorder?
     private var pendingListeningHistoryOutcome: ListeningHistoryCompletionOutcome?
+    /// Only a request started by natural completion, until it plays, may skip itself.
+    private var unattendedRequestID: UUID?
+    private var unattendedSkipCount = 0
+    /// Set only while the queue has ended and Radio may still add a next song.
+    private var radioContinuationTask: Task<Void, Never>?
+    private var failedDuringInterruptionRequestID: UUID?
+#if os(iOS)
+    private var radioContinuationBackgroundTask: UIBackgroundTaskIdentifier = .invalid
+#endif
     private var personalizationProfileNeedsRefresh = true
     private var preparedNextVideoID: String?
     private var preparedNextPlayback: PreparedNextPlayback?
@@ -531,6 +555,8 @@ final class PlaybackManager: ObservableObject {
 #if DEBUG
     var testMetadataProvider: ((String) async throws -> YouTubeMetadata)?
     var testStreamURLProvider: ((String) async throws -> URL)?
+    var testRadioRefill: (() -> Void)?
+    var testRadioContinuationLimit: TimeInterval?
     var testRecoveryPlaybackSink: ((URL, TimeInterval?, Bool, UUID) -> Void)?
     var testStartupDeadline: TimeInterval?
     var testExtractionTimeout: TimeInterval?
@@ -1497,6 +1523,7 @@ final class PlaybackManager: ObservableObject {
             preparedPlayback: preparedPlayback,
             requestStartedAt: requestedAt
         )
+        unattendedRequestID = reason == .naturalCompletion ? activeRequestID : nil
     }
 
     private func nextQueueIndex(after index: Int) -> Int? {
@@ -1660,6 +1687,7 @@ final class PlaybackManager: ObservableObject {
         requestStartedAt: TimeInterval? = nil,
         resumeAt: TimeInterval? = nil
     ) {
+        endRadioContinuationWait()
         invalidateCurrentRequest()
         clearPlayer()
         resumePosition = resumeAt
@@ -2270,6 +2298,7 @@ final class PlaybackManager: ObservableObject {
             return
         }
 
+        endRadioContinuationWait()
         cancelUpcomingPreResolutionObservation()
         endRecommendationSession(reason: "playback stopped")
         invalidateCurrentRequest()
@@ -2409,26 +2438,22 @@ final class PlaybackManager: ObservableObject {
                 }
 
                 playbackTask = nil
+                let nsError = error as NSError
+                Self.failureLogger.error("resolution failed videoID=\(videoID, privacy: .public) category=\(Self.resolutionFailureCategory(error), privacy: .public) domain=\(nsError.domain, privacy: .public) code=\(nsError.code) recovery=\(self.recoveryAttempt?.requestID == requestID)")
                 if recoveryAttempt?.requestID == requestID {
                     recoveryLog("recovery failed requestID=\(requestID) stage=resolution error=\(Self.errorMessage(for: error))")
                     recoveryAttempt = nil
                     clearPlayer()
                 }
-                if case StreamResolutionError.noPlayableStream = error {
+                if Self.provesVideoIsUnplayable(error)
+                    || (error as? StreamResolutionError) == .noPlayableStream {
                     invalidateVideoResolutionIfNeeded(videoID: videoID)
-                    state = .failed(
-                        "YouTube did not provide an audio-only stream this iPhone can play."
-                    )
-                } else if case StreamResolutionError.timedOut = error {
-                    state = .failed("YouTube took too long to respond.")
-                } else {
-                    if Self.provesVideoIsUnplayable(error) {
-                        invalidateVideoResolutionIfNeeded(videoID: videoID)
-                    }
-                    state = .failed(
-                        "YouTube stream extraction failed: \(Self.errorMessage(for: error))"
-                    )
                 }
+                if Self.isPermanentResolutionFailure(error),
+                   skipUnplayableUnattendedTrack(requestID: requestID, videoID: videoID) {
+                    return
+                }
+                state = .failed(Self.resolutionFailureMessage(for: error))
             }
         }
     }
@@ -2483,6 +2508,52 @@ final class PlaybackManager: ObservableObject {
         }
     }
 
+    private static func resolutionFailureMessage(for error: Error) -> String {
+        switch error {
+        case StreamResolutionError.noPlayableStream:
+            return "YouTube did not provide an audio-only stream this iPhone can play."
+        case StreamResolutionError.timedOut:
+            return "YouTube took too long to respond."
+        case StreamResolutionError.refusedByYouTube:
+            return "YouTube refused to play this video. It may be blocked here or need a sign-in check; Retry later."
+        case YouTubeKitError.videoAgeRestricted:
+            return "YouTube age-restricts this video, so it cannot play without signing in."
+        default:
+            if provesVideoIsUnplayable(error) {
+                return "YouTube will not play this video: \(errorMessage(for: error))"
+            }
+            return "YouTube stream extraction failed: \(errorMessage(for: error))"
+        }
+    }
+
+    /// Will fail the same way on an immediate retry. A refusal is included: it may
+    /// be a passing bot check, but the skip budget keeps that from looping.
+    private static func isPermanentResolutionFailure(_ error: Error) -> Bool {
+        switch error {
+        case StreamResolutionError.noPlayableStream, StreamResolutionError.refusedByYouTube:
+            return true
+        default:
+            return provesVideoIsUnplayable(error)
+        }
+    }
+
+    /// Never skips a song the user chose (selected, Play Next or Add to Queue): only
+    /// an automatic entry reached by natural completion, not yet played, a few in a row.
+    /// Moves `currentIndex` only; the queue itself is left untouched.
+    private func skipUnplayableUnattendedTrack(requestID: UUID, videoID: String) -> Bool {
+        guard unattendedRequestID == requestID,
+              let currentIndex, queueEntries.indices.contains(currentIndex),
+              queueEntries[currentIndex].provenance == .automatic,
+              unattendedSkipCount < Self.unattendedSkipLimit,
+              hasNextTrack
+        else { return false }
+        unattendedSkipCount += 1
+        Self.failureLogger.notice("skipping unplayable videoID=\(videoID, privacy: .public) consecutiveSkips=\(self.unattendedSkipCount)")
+        advanceLog("skipping unplayable \(videoID) reached by natural completion (\(unattendedSkipCount)/\(Self.unattendedSkipLimit))")
+        advanceToNextTrack(reason: .naturalCompletion)
+        return true
+    }
+
     private static func provesVideoIsUnplayable(_ error: Error) -> Bool {
         guard let error = error as? YouTubeKitError else {
             return false
@@ -2497,9 +2568,9 @@ final class PlaybackManager: ObservableObject {
         }
     }
 
-#if DEBUG
     private static func resolutionFailureCategory(_ error: Error) -> String {
         if error is CancellationError { return "cancellation" }
+        if let error = error as? StreamResolutionError { return "shaudi-\(error)" }
         let nsError = error as NSError
         if nsError.domain == NSURLErrorDomain { return "network" }
 #if canImport(JavaScriptCore)
@@ -2518,7 +2589,6 @@ final class PlaybackManager: ObservableObject {
             return "livestream-unsupported"
         }
     }
-#endif
 
     private func deduplicatedDashboardCandidates(
         _ candidates: [DashboardWarmupCandidate]
@@ -3030,6 +3100,7 @@ final class PlaybackManager: ObservableObject {
                 }
                 let url = try await testStreamURLProvider(videoID)
                 try Task.checkCancellation()
+                guard allowHLS else { return url }
                 let now = Date.now
                 let diagnostics = StreamDiagnostics(
                     fileExtension: url.pathExtension,
@@ -3084,6 +3155,12 @@ final class PlaybackManager: ObservableObject {
 #endif
             do {
                 streams = try await youtube.streams
+            } catch YouTubeKitError.videoAgeRestricted {
+                // YouTubeKit maps every UNPLAYABLE or LOGIN_REQUIRED answer (bot checks,
+                // region blocks) to this; the cached watch page says whether it is age.
+                let isAgeTagged = (try? await youtube.ageRestricted) == true
+                log("[PlaybackProbe] resolution.fail videoID=\(videoID) resolutionID=\(resolutionID) stage=YouTubeKit.streams category=refused ageTagged=\(isAgeTagged)")
+                throw isAgeTagged ? YouTubeKitError.videoAgeRestricted : StreamResolutionError.refusedByYouTube
             } catch {
 #if DEBUG
                 let nsError = error as NSError
@@ -3148,6 +3225,8 @@ final class PlaybackManager: ObservableObject {
             )
 #endif
             logSelectedStream(videoID: videoID, diagnostics: diagnostics, source: source)
+            // An M4A-only fallback serves this request alone; caching it would keep later plays off HLS.
+            guard allowHLS else { return url }
             resolvedStreamCache[videoID] = CachedStream(
                 url: url,
                 resolvedAt: .now,
@@ -4034,6 +4113,8 @@ final class PlaybackManager: ObservableObject {
                 self.midTrackStallTask?.cancel()
                 self.midTrackStallTask = nil
                 self.activeItemHasPlayed = true
+                self.unattendedRequestID = nil
+                self.unattendedSkipCount = 0
                 self.hlsStartupTask?.cancel()
                 if let attempt = self.recoveryAttempt, attempt.requestID == requestID {
                     self.recoveryLog("recovery succeeded requestID=\(requestID) videoID=\(videoID) kind=\(attempt.kind.rawValue)")
@@ -4366,6 +4447,20 @@ final class PlaybackManager: ObservableObject {
         playbackDiagnosticSnapshot("playerFailure cached=\(usedCachedStream)", requestID: requestID, item: item, player: player)
 #endif
         logPlayerItemFailureDiagnostics(for: item, videoID: videoID)
+        let nsError = error as NSError?
+        let underlying = nsError?.userInfo[NSUnderlyingErrorKey] as? NSError
+        Self.failureLogger.error("item failed videoID=\(videoID, privacy: .public) hls=\(YouTubeHLSAudio.isStream(item)) cached=\(usedCachedStream) domain=\(nsError?.domain ?? "none", privacy: .public) code=\(nsError?.code ?? 0) underlying=\(underlying?.domain ?? "none", privacy: .public)/\(underlying?.code ?? 0) httpStatus=\(item.errorLog()?.events.last?.errorStatusCode ?? 0) played=\(self.activeItemHasPlayed)")
+
+        // Recovery waits while interrupted; a fresh stream is fetched when it ends or on Play.
+        if isAudioInterrupted {
+            recoveryLog("item failed during interruption requestID=\(requestID) videoID=\(videoID); recovery deferred")
+            removeCachedStream(for: videoID)
+            rememberPlaybackPosition()
+            clearPlayer()
+            failedDuringInterruptionRequestID = requestID
+            state = .paused
+            return
+        }
 
         let failedDuringPreparation = startupMetrics?.totalStartTime == nil
         // A stale cached URL is the likelier cause than HLS itself, so re-extract first.
@@ -5162,11 +5257,68 @@ final class PlaybackManager: ObservableObject {
         if hasNextTrack {
             advanceToNextTrack(reason: .naturalCompletion)
         } else {
-            advanceLog("final item completed (hasNextTrack=false); stopping playback")
-            log("Final item completed; stopping playback")
+            advanceLog("final item completed (hasNextTrack=false); keeping queue")
             pendingListeningHistoryOutcome = .naturalCompletion
-            stop()
+            finishQueueAtEnd()
         }
+    }
+
+    /// Reaching the end is not Stop: the queue and last song stay, paused at its
+    /// start. Radio gets one bounded chance to add a next song and carry on.
+    private func finishQueueAtEnd() {
+        cancelUpcomingPreResolutionObservation()
+        invalidateCurrentRequest()
+        clearPlayer()
+        resumePosition = nil
+        state = .paused
+#if os(iOS)
+        synchronizeNowPlayingPlaybackState()
+#endif
+        guard let sessionID = recommendationSessionID,
+              let radioSession = recommendationRadioSession,
+              radioSession.id == sessionID,
+              let seed = currentPlayableTrack
+        else {
+            try? AVAudioSession.sharedInstance().setActive(false)
+            return
+        }
+#if DEBUG
+        if let testRadioRefill { testRadioRefill() } else {
+            beginRecommendationReservoirRefill(sessionID: sessionID, epochID: radioSession.epoch.id, seed: seed)
+        }
+        let limit = testRadioContinuationLimit ?? Self.radioContinuationLimit
+#else
+        beginRecommendationReservoirRefill(sessionID: sessionID, epochID: radioSession.epoch.id, seed: seed)
+        let limit = Self.radioContinuationLimit
+#endif
+        advanceLog("waiting up to \(limit)s for Radio to add a next song")
+#if os(iOS)
+        // The audio session stays active so playback can start again while locked.
+        radioContinuationBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "RadioContinuation") {
+            [weak self] in self?.endRadioContinuationWait(deactivateAudio: true)
+        }
+#endif
+        radioContinuationTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(limit))
+            guard !Task.isCancelled, let self else { return }
+            advanceLog("Radio added nothing in time; staying paused at the end")
+            endRadioContinuationWait(deactivateAudio: true)
+        }
+    }
+
+    private func endRadioContinuationWait(deactivateAudio: Bool = false) {
+        guard radioContinuationTask != nil else { return }
+        radioContinuationTask?.cancel()
+        radioContinuationTask = nil
+        if deactivateAudio, player == nil {
+            try? AVAudioSession.sharedInstance().setActive(false)
+        }
+#if os(iOS)
+        if radioContinuationBackgroundTask != .invalid {
+            UIApplication.shared.endBackgroundTask(radioContinuationBackgroundTask)
+            radioContinuationBackgroundTask = .invalid
+        }
+#endif
     }
 
     private func hydrateTrackDurationIfNeeded(
@@ -6271,6 +6423,10 @@ final class PlaybackManager: ObservableObject {
         recommendationLog(
             "selected=\(uniqueResults.map(\.youtubeResult.youtubeVideoID).joined(separator: ","))"
         )
+        if radioContinuationTask != nil, hasNextTrack {
+            advanceLog("Radio added songs after the queue ended; continuing")
+            advanceToNextTrack(reason: .naturalCompletion)
+        }
         recommendationLog("queue after=\(queue.count)")
         recommendationLog("hasNextTrack=\(hasNextTrack)")
         recommendationLog("upcomingCount=\(recommendationUpcomingCount)")
@@ -6643,12 +6799,18 @@ final class PlaybackManager: ObservableObject {
                 return
             }
 
-            guard let player else { return }
+            guard let player else {
+                if failedDuringInterruptionRequestID == activeRequestID {
+                    interruptionLog("Stream failed during the interruption; restarting at the saved position")
+                    restartCurrentPlayback()
+                }
+                return
+            }
 
             if let currentItem = player.currentItem, currentItem.status == .failed {
-                interruptionLog("Cannot resume: existing playerItem failed with error: \(String(describing: currentItem.error?.localizedDescription))")
+                interruptionLog("Existing playerItem failed during the interruption: \(String(describing: currentItem.error?.localizedDescription)); restarting at the saved position")
                 rememberPlaybackPosition()
-                state = .failed("Playback failed during audio interruption.")
+                restartCurrentPlayback()
                 return
             }
 
@@ -7260,6 +7422,22 @@ final class PlaybackManager: ObservableObject {
         seed: PlayableTrack
     ) {
         appendRecommendations(recommendations, seed: seed)
+    }
+
+    func startRecommendationSessionForTesting(anchor: RecommendationSeed) {
+        startRecommendationSession(anchor: anchor)
+    }
+
+    var isWaitingForRadioForTesting: Bool { radioContinuationTask != nil }
+
+    func failPlayerItemForTesting(_ item: AVPlayerItem, requestID: UUID) {
+        handlePlayerFailure(
+            item,
+            videoID: currentPlayableTrack?.youtubeVideoID ?? "",
+            requestID: requestID,
+            requestStartedAt: currentTime,
+            usedCachedStream: false
+        )
     }
 
     func setRepeatModeForTesting(_ mode: RepeatMode) {
