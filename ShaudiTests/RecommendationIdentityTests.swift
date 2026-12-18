@@ -392,11 +392,11 @@ final class RecommendationIdentityTests: XCTestCase {
     }
 
     func testTrackNotFoundPermitsOnlyBoundedSeedFallback() {
-        let error = LastFMRecommendationService.ServiceError.api(
+        let error = SimilarSongsError.api(
             code: 6,
             message: "Track not found"
         )
-        let networkError = LastFMRecommendationService.ServiceError.network("offline")
+        let networkError = SimilarSongsError.network("offline")
 
         XCTAssertTrue(error.permitsAlternateSeedRetry)
         XCTAssertFalse(networkError.permitsAlternateSeedRetry)

@@ -1279,7 +1279,7 @@ struct RecommendationService {
                 candidatePoolLimit,
                 false
             )
-        } catch let error as LastFMRecommendationService.ServiceError {
+        } catch let error as SimilarSongsError {
             guard
                 error.permitsAlternateSeedRetry,
                 let fallbackTitle = usableFallbackTitle(for: seed)
@@ -1301,7 +1301,7 @@ struct RecommendationService {
                     candidatePoolLimit,
                     false
                 )
-            } catch let fallbackError as LastFMRecommendationService.ServiceError
+            } catch let fallbackError as SimilarSongsError
                 where fallbackError.permitsAlternateSeedRetry {
                 return []
             }
