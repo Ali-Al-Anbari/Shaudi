@@ -1,0 +1,28 @@
+# Python environments & caches
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Downloaded raw archives & intermediate working datasets
+work/
+raw/
+*.tar
+*.tar.xz
+*.tar.zst
+*.parquet
+*.npz
+
+# Built binary artifacts & packaged bundles (distributed via releases, not Git)
+dist/
+*.i8
+*.f16
+*.f32
+*.f64
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.zst
+*.log
