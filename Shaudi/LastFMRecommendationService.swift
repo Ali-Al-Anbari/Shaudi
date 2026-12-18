@@ -5,11 +5,13 @@
 
 import Foundation
 
-struct LastFMSimilarTrack: Hashable {
+nonisolated struct LastFMSimilarTrack: Hashable {
     let artist: String
     let title: String
     let match: Double
     let url: URL?
+    // Set by the Radio engine; Last.fm-sourced candidates have none.
+    var features: RecommendationCandidateFeatures? = nil
 }
 
 struct LastFMTopTrack: Hashable {

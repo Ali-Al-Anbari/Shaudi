@@ -26,6 +26,17 @@ enum ListeningHistoryCompletionOutcome: String, Codable {
     case manualNext
 }
 
+/// Circumstances that make an early skip say nothing about taste: the song was not
+/// really heard, or the user was not really judging it.
+nonisolated struct ListeningHistorySignalHygiene: OptionSet, Sendable {
+    let rawValue: Int
+    static let hadPlaybackError = ListeningHistorySignalHygiene(rawValue: 1)
+    static let hadStallRecovery = ListeningHistorySignalHygiene(rawValue: 2)
+    static let hadAudioInterruption = ListeningHistorySignalHygiene(rawValue: 4)
+    static let wasRapidNavigationBurst = ListeningHistorySignalHygiene(rawValue: 8)
+    static let wasUnattendedUnplayableSkip = ListeningHistorySignalHygiene(rawValue: 16)
+}
+
 @Model
 final class ListeningHistoryEntry {
     @Attribute(.unique) var id: UUID
@@ -43,6 +54,8 @@ final class ListeningHistoryEntry {
     var genreTagsStorage: String
     var authoritativeDuration: TimeInterval?
     var completionOutcomeRawValue: String?
+    // Added after release; the default lets existing stores migrate in place.
+    var signalHygieneFlagsRawValue: Int = 0
 
     init(
         id: UUID = UUID(),
@@ -135,8 +148,32 @@ final class ListeningHistoryRecorder {
         var segmentStartedAtMediaTime: TimeInterval?
     }
 
+    /// What the last finalized play looked like, for Radio's live steering.
+    struct FinalizedPlay: Equatable {
+        let identity: SongIdentity
+        let source: ListeningHistoryPlaybackSource?
+        let listenedDuration: TimeInterval
+        let authoritativeDuration: TimeInterval?
+        let outcome: ListeningHistoryCompletionOutcome?
+        let signalHygiene: ListeningHistorySignalHygiene
+    }
+
     private let modelContext: ModelContext
     private var activeEvent: ActiveEvent?
+    private(set) var lastFinalized: FinalizedPlay?
+    // Flags noted before the play was confirmed (a startup error, say) wait for their entry.
+    private var pendingHygiene: [UUID: ListeningHistorySignalHygiene] = [:]
+
+    /// Marks the play for this request as affected by a fault, interruption or rapid
+    /// navigation, so a skip that follows is never read as dislike.
+    func noteSignalHygiene(_ flag: ListeningHistorySignalHygiene, requestID: UUID) {
+        if let event = activeEvent, event.requestID == requestID {
+            event.entry.signalHygieneFlagsRawValue |= flag.rawValue
+        } else {
+            pendingHygiene[requestID, default: []].insert(flag)
+            if pendingHygiene.count > 8 { pendingHygiene.removeValue(forKey: pendingHygiene.keys.first!) }
+        }
+    }
 
     init(modelContext: ModelContext) {
         self.modelContext = modelContext
@@ -169,6 +206,7 @@ final class ListeningHistoryRecorder {
             genreTagsStorage: snapshot.genreTagsStorage,
             authoritativeDuration: snapshot.authoritativeDuration
         )
+        entry.signalHygieneFlagsRawValue = pendingHygiene.removeValue(forKey: requestID)?.rawValue ?? 0
         modelContext.insert(entry)
         activeEvent = ActiveEvent(
             requestID: requestID,
@@ -242,6 +280,18 @@ final class ListeningHistoryRecorder {
         event.entry.endedAt = now
         event.entry.lastUpdatedAt = now
         event.entry.completionOutcomeRawValue = outcome?.rawValue
+        // Under three seconds nobody can judge a song; it is navigation, not a verdict.
+        if outcome == .manualNext, event.entry.listenedDuration < 3 {
+            event.entry.signalHygieneFlagsRawValue |= ListeningHistorySignalHygiene.wasRapidNavigationBurst.rawValue
+        }
+        lastFinalized = FinalizedPlay(
+            identity: ListeningHistoryStats.identity(for: event.entry),
+            source: event.entry.playbackSource,
+            listenedDuration: event.entry.listenedDuration,
+            authoritativeDuration: event.entry.authoritativeDuration,
+            outcome: outcome,
+            signalHygiene: ListeningHistorySignalHygiene(rawValue: event.entry.signalHygieneFlagsRawValue)
+        )
         activeEvent = nil
         save()
         return true
@@ -266,7 +316,9 @@ final class ListeningHistoryRecorder {
                     authoritativeDuration: entry.authoritativeDuration,
                     startedAt: entry.startedAt,
                     completionOutcome: entry.completionOutcome,
-                    confirmedPlay: entry.confirmedPlay
+                    confirmedPlay: entry.confirmedPlay,
+                    signalHygiene: ListeningHistorySignalHygiene(rawValue: entry.signalHygieneFlagsRawValue),
+                    source: entry.playbackSource
                 )
             },
             now: now

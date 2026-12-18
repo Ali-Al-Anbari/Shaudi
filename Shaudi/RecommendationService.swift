@@ -5,7 +5,7 @@
 
 import Foundation
 
-struct SongIdentity: Hashable {
+nonisolated struct SongIdentity: Hashable, Sendable {
     let artist: String
     let title: String
     private let normalizedArtist: String
@@ -601,6 +601,21 @@ struct RecommendationCandidateReservoir {
         candidates = Array((fresh + candidates).prefix(limit))
     }
 
+    // Re-orders what is left by the session's current taste. Ties keep their existing
+    // order, so a neutral session changes nothing.
+    mutating func rerank(by steering: RecommendationSessionSteering) {
+        guard !steering.isNeutral else { return }
+        func score(_ track: LastFMSimilarTrack) -> Double {
+            track.match + steering.adjustment(
+                for: track.features, artistKey: SongNormalization.text(track.artist)
+            )
+        }
+        candidates = candidates.enumerated().sorted { lhs, rhs in
+            let left = score(lhs.element), right = score(rhs.element)
+            return left != right ? left > right : lhs.offset < rhs.offset
+        }.map(\.element)
+    }
+
     mutating func take(upTo limit: Int) -> [LastFMSimilarTrack] {
         guard limit > 0, !candidates.isEmpty else {
             return []
@@ -645,6 +660,7 @@ struct RecommendationService {
     private let similarTracksOperation: SimilarTracksOperation
     private let topTracksOperation: TopTracksOperation
     private let listenBrainzFallbackOperation: ListenBrainzFallbackOperation?
+    private let radioEngine: RecommendationEngine?
     private let videoResolver: YouTubeRecommendationResolver
     private let resolutionCache: any YouTubeResolutionCaching
     private let feedbackStore: RecommendationFeedbackStore
@@ -673,26 +689,12 @@ struct RecommendationService {
         feedbackStore: RecommendationFeedbackStore,
         personalizationStore: RecommendationPersonalizationStore
     ) {
-        let lastFMService = LastFMRecommendationService()
-        similarTracksOperation = { artist, title, limit, isFallback in
-            try await lastFMService.similarTracks(
-                artist: artist,
-                title: title,
-                limit: limit,
-                isFallback: isFallback
-            )
-        }
-        topTracksOperation = { artist, limit in
-            try await lastFMService.topTracks(artist: artist, limit: limit)
-        }
-        let fallback = RadioListenBrainzFallback()
-        listenBrainzFallbackOperation = { seed, baseMatch in
-            try await fallback.candidates(
-                for: seed,
-                baseMatch: baseMatch,
-                limit: RecommendationRadioPolicy.candidatePoolSize
-            )
-        }
+        // Last.fm no longer serves Radio; the engine's open sources do. These operations
+        // stay only so injected-operation tests exercise the same ranking code.
+        similarTracksOperation = { _, _, _, _ in [] }
+        topTracksOperation = { _, _ in [] }
+        listenBrainzFallbackOperation = nil
+        radioEngine = RecommendationEngine()
         videoResolver = YouTubeRecommendationResolver()
         resolutionCache = PersistentYouTubeResolutionCache.shared
         self.feedbackStore = feedbackStore
@@ -751,13 +753,15 @@ struct RecommendationService {
         resolutionCache: any YouTubeResolutionCaching,
         feedbackStore: RecommendationFeedbackStore,
         personalizationStore: RecommendationPersonalizationStore,
-        listenBrainzFallback: ListenBrainzFallbackOperation? = nil
+        listenBrainzFallback: ListenBrainzFallbackOperation? = nil,
+        radioEngine: RecommendationEngine? = nil
     ) {
         similarTracksOperation = { artist, title, limit, _ in
             try await similarTracks(artist, title, limit)
         }
         topTracksOperation = topTracks
         listenBrainzFallbackOperation = listenBrainzFallback
+        self.radioEngine = radioEngine
         self.videoResolver = videoResolver
         self.resolutionCache = resolutionCache
         self.feedbackStore = feedbackStore
@@ -768,7 +772,8 @@ struct RecommendationService {
         for seed: RecommendationSeed,
         excludingVideoIDs: Set<String>,
         excludingSongIdentities: Set<RecommendationSongIdentity>,
-        context: RecommendationResolutionContext
+        context: RecommendationResolutionContext,
+        steering: RecommendationSessionSteering = .init()
     ) async throws -> RecommendationBatch {
         let seedArtist = seed.cleanedArtist
         let seedTitle = seed.cleanedTitle
@@ -782,7 +787,8 @@ struct RecommendationService {
 #endif
         let ranked = try await rankedCandidates(
             for: seed,
-            excludingSongIdentities: excludingSongIdentities
+            excludingSongIdentities: excludingSongIdentities,
+            steering: steering
         )
 #if DEBUG
         print("[Recommendations] candidates after diversity=\(ranked.count)")
@@ -1125,8 +1131,30 @@ struct RecommendationService {
 
     func rankedCandidates(
         for seed: RecommendationSeed,
-        excludingSongIdentities: Set<RecommendationSongIdentity>
+        excludingSongIdentities: Set<RecommendationSongIdentity>,
+        steering: RecommendationSessionSteering = .init()
     ) async throws -> [RankedSong] {
+        if let radioEngine {
+            // Radio's own engine replaces the Last.fm-first path entirely.
+            let candidates: [LastFMSimilarTrack]
+            do {
+                candidates = try await radioEngine.candidates(
+                    artist: seed.cleanedArtist,
+                    title: seed.cleanedTitle,
+                    steering: steering
+                )
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                try Task.checkCancellation()
+#if DEBUG
+                print("[Recommendations] engine unavailable reason=\(error.localizedDescription)")
+#endif
+                return []
+            }
+            return filteredCandidates(candidates, seed: seed, excluding: excludingSongIdentities)
+                .sorted(by: rankedSongOrder)
+        }
         let primary: [LastFMSimilarTrack]
         do {
             primary = try await primarySimilarTracks(for: seed)
@@ -1375,7 +1403,8 @@ struct RecommendationService {
                     artist: artist,
                     title: title,
                     match: track.match,
-                    url: track.url
+                    url: track.url,
+                    features: track.features
                 ),
                 identity: identity,
                 score: finalScore
@@ -1728,7 +1757,7 @@ struct RecommendationService {
     }
 }
 
-enum SongNormalization {
+nonisolated enum SongNormalization {
     private static let displayNoise = [
         "official lyric video", "official music video", "official visualizer",
         "official lyrics", "official video", "official audio", "lyric video",
@@ -1863,14 +1892,34 @@ enum SongNormalization {
     }
 
     static func text(_ value: String) -> String {
-        humanReadable(value)
-            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+        foldedScripts(humanReadable(value))
+            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             .lowercased()
             .unicodeScalars
             .map { CharacterSet.alphanumerics.contains($0) ? Character($0) : " " }
             .reduce(into: "") { $0.append($1) }
             .split(separator: " ")
             .joined(separator: " ")
+    }
+
+    // Unicode folding does not unify spelling variants that people use interchangeably:
+    // Arabic alef/yeh/heh forms and diacritics, and Turkish dotless i.
+    private static func foldedScripts(_ value: String) -> String {
+        var result = ""
+        result.reserveCapacity(value.count)
+        for scalar in value.unicodeScalars {
+            switch scalar.value {
+            case 0x0622, 0x0623, 0x0625, 0x0671: result.unicodeScalars.append("\u{0627}")   // alef forms -> alef
+            case 0x0629: result.unicodeScalars.append("\u{0647}")                          // teh marbuta -> heh
+            case 0x0649, 0x06CC: result.unicodeScalars.append("\u{064A}")                  // alef maksura, farsi yeh -> yeh
+            case 0x06A9: result.unicodeScalars.append("\u{0643}")                          // keheh -> kaf
+            case 0x0640, 0x064B...0x065F, 0x0670: continue                                  // tatweel and harakat
+            case 0x0131: result.unicodeScalars.append("i")                                  // dotless i
+            case 0x0130: result.unicodeScalars.append("i")                                  // dotted capital I
+            default: result.unicodeScalars.append(scalar)
+            }
+        }
+        return result
     }
 
     static func baseTitle(_ value: String, removingArtist artist: String? = nil) -> String {

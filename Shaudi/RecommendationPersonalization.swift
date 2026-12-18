@@ -15,6 +15,8 @@ struct RecommendationListeningEvent {
     let startedAt: Date
     let completionOutcome: ListeningHistoryCompletionOutcome?
     let confirmedPlay: Bool
+    var signalHygiene: ListeningHistorySignalHygiene = []
+    var source: ListeningHistoryPlaybackSource? = nil
 }
 
 struct RecommendationPersonalizationAdjustment: Equatable {
@@ -70,7 +72,14 @@ struct RecommendationPersonalizationProfile: Equatable {
             case .neutral:
                 signalValue = 0
             case .earlySkip:
-                signalValue = -0.8 * recency
+                // A skip after a fault, interruption or rapid tapping is not a judgement.
+                // In a library or playlist, skipping is often mood or order, not dislike.
+                if !event.signalHygiene.isEmpty {
+                    signalValue = 0
+                } else {
+                    let isRadio = event.source == nil || event.source == .recommendations
+                    signalValue = -0.8 * recency * (isRadio ? 1 : 0.25)
+                }
             case .meaningful:
                 signalValue = 0.35 * recency
             case .strong:

@@ -81,14 +81,28 @@ final class MusicBrainzRecommendationServiceTests: XCTestCase {
         let lowMatch = try await lowService.recording(artist: "Lil Uzi Vert", title: "Silly Watch")
         XCTAssertNil(lowMatch)
 
-        let second = recording(
+        // Two different artists with the same exact name remain genuinely ambiguous.
+        let impostor = recording(
             id: "5bd60198-2cfa-4c6a-9343-1d676023ccef",
             title: "Silly Watch", score: "99"
-        )
-        let ambiguous = response(recordings: [recording(title: "Silly Watch", score: "100"), second])
+        ).replacingOccurrences(of: artistID, with: "11111111-2222-4333-8444-555555555555")
+        let ambiguous = response(recordings: [recording(title: "Silly Watch", score: "100"), impostor])
         let (ambiguousService, _) = makeService(data: Data(ambiguous.utf8))
         let ambiguousMatch = try await ambiguousService.recording(artist: "Lil Uzi Vert", title: "Silly Watch")
         XCTAssertNil(ambiguousMatch)
+    }
+
+    func testSeveralRecordingsByOneArtistResolveToTheOriginal() async throws {
+        // Studio, video and regional re-releases share one artist; refusing them all
+        // blacked out Radio for popular songs. The earliest release wins, then score.
+        let reissue = recording(
+            id: "5bd60198-2cfa-4c6a-9343-1d676023ccef", title: "Silly Watch", score: "100"
+        ).replacingOccurrences(of: "\"title\":", with: "\"first-release-date\":\"2020-03-01\",\"title\":")
+        let original = recording(title: "Silly Watch", score: "99")
+            .replacingOccurrences(of: "\"title\":", with: "\"first-release-date\":\"2018-03-01\",\"title\":")
+        let (service, _) = makeService(data: Data(response(recordings: [reissue, original]).utf8))
+        let match = try await service.recording(artist: "Lil Uzi Vert", title: "Silly Watch")
+        XCTAssertEqual(match?.recordingMBID.uuidString.lowercased(), self.original)
     }
 
     func testNoResultAndMalformedResponse() async throws {

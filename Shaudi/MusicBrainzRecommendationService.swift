@@ -1,6 +1,6 @@
 import Foundation
 
-struct MusicBrainzRecordingIdentity: Codable, Equatable {
+nonisolated struct MusicBrainzRecordingIdentity: Codable, Equatable, Sendable {
     let recordingMBID: UUID
     let artistMBID: UUID
     let searchScore: Int
@@ -64,8 +64,7 @@ actor MusicBrainzRecordingCache {
     }
 }
 
-@MainActor
-struct MusicBrainzRecommendationService {
+nonisolated struct MusicBrainzRecommendationService {
     private struct SearchResponse: Decodable {
         let recordings: [Recording]
     }
@@ -75,10 +74,12 @@ struct MusicBrainzRecommendationService {
         let score: Int
         let title: String
         let video: Bool?
+        let firstReleaseDate: String?
         let artistCredit: [ArtistCredit]
 
         enum CodingKeys: String, CodingKey {
             case id, score, title, video
+            case firstReleaseDate = "first-release-date"
             case artistCredit = "artist-credit"
         }
 
@@ -87,6 +88,7 @@ struct MusicBrainzRecommendationService {
             id = try values.decode(UUID.self, forKey: .id)
             title = try values.decode(String.self, forKey: .title)
             video = try values.decodeIfPresent(Bool.self, forKey: .video)
+            firstReleaseDate = try values.decodeIfPresent(String.self, forKey: .firstReleaseDate)
             artistCredit = try values.decode([ArtistCredit].self, forKey: .artistCredit)
             if let numeric = try? values.decode(Int.self, forKey: .score) {
                 score = numeric
@@ -229,6 +231,51 @@ struct MusicBrainzRecommendationService {
         return nil
     }
 
+    // One artist search gives the MBID, every alias (so an Arabic or Cyrillic name reaches
+    // services that only know the Latin one), the country and the community tags.
+    func artistProfile(named name: String) async throws -> MusicBrainzArtistProfile? {
+        try Task.checkCancellation()
+        let cleaned = SongNormalization.artist(name)
+        guard !cleaned.isEmpty else { return nil }
+        var components = URLComponents(string: "https://musicbrainz.org/ws/2/artist/")!
+        components.queryItems = [
+            URLQueryItem(name: "query", value: "artist:\"\(Self.luceneQuoted(cleaned))\""),
+            URLQueryItem(name: "fmt", value: "json"),
+            URLQueryItem(name: "limit", value: "5")
+        ]
+        var request = URLRequest(url: components.url!)
+        request.timeoutInterval = 8
+        request.setValue(RecommendationProviderUserAgent.value, forHTTPHeaderField: "User-Agent")
+        for attempt in 1...2 {
+            do {
+                try await rateLimiter?.waitForPermit()
+                let (data, response) = try await session.data(for: request)
+                try Task.checkCancellation()
+                guard let http = response as? HTTPURLResponse else { throw LookupError.invalidResponse }
+                guard http.statusCode == 200 else { throw LookupError.httpStatus(http.statusCode) }
+                guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    throw LookupError.malformedResponse
+                }
+                return MusicBrainzArtistProfile.best(
+                    from: object["artists"] as? [[String: Any]] ?? [],
+                    matching: cleaned
+                )
+            } catch let error as URLError {
+                try Task.checkCancellation()
+                if error.code == .cancelled { throw CancellationError() }
+                guard attempt == 1, Self.isTransient(LookupError.transport(error.code)) else {
+                    throw LookupError.transport(error.code)
+                }
+                try await Task.sleep(nanoseconds: retryDelayNanoseconds)
+            } catch {
+                try Task.checkCancellation()
+                guard attempt == 1, Self.isTransient(error) else { throw error }
+                try await Task.sleep(nanoseconds: retryDelayNanoseconds)
+            }
+        }
+        return nil
+    }
+
     private func fetch(_ request: URLRequest) async throws -> SearchResponse {
         do {
             try await rateLimiter?.waitForPermit()
@@ -302,8 +349,18 @@ struct MusicBrainzRecommendationService {
             guard creditedNameMatches else { return nil }
             return (recording, matchedArtist)
         }
-        // Separate MBIDs with equally strong exact metadata are ambiguous.
-        guard matches.count == 1, let (recording, artist) = matches.first else { return nil }
+        // Different artists with the same exact name are genuinely ambiguous. Several
+        // recordings by one artist (studio, live, video re-uploads, regional releases)
+        // are not: take the earliest release, which is the original, and break ties by
+        // score and then MBID so the choice is stable between launches.
+        guard Set(matches.map(\.1.id)).count == 1 else { return nil }
+        guard let (recording, artist) = matches.min(by: { lhs, rhs in
+            let left = lhs.0.firstReleaseDate.flatMap { $0.isEmpty ? nil : $0 } ?? "9999"
+            let right = rhs.0.firstReleaseDate.flatMap { $0.isEmpty ? nil : $0 } ?? "9999"
+            if left != right { return left < right }
+            if lhs.0.score != rhs.0.score { return lhs.0.score > rhs.0.score }
+            return lhs.0.id.uuidString < rhs.0.id.uuidString
+        }) else { return nil }
         return MusicBrainzRecordingIdentity(
             recordingMBID: recording.id,
             artistMBID: artist.id,
@@ -336,9 +393,46 @@ actor MusicBrainzRequestRateLimiter {
     }
 }
 
-enum RecommendationProviderUserAgent {
+nonisolated enum RecommendationProviderUserAgent {
     static let value: String = {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
         return "Shaudi/\(version) (https://github.com/Ali-Al-Anbari/Shaudi/issues)"
     }()
+}
+
+
+nonisolated struct MusicBrainzArtistProfile: Codable, Equatable, Sendable {
+    let mbid: UUID
+    let name: String
+    let aliases: [String]
+    let country: String?
+    let tags: [String]
+
+    // Accepts a result only when the query is the artist's name or one of its aliases;
+    // a fuzzy search hit for a different artist would send Radio to the wrong scene.
+    nonisolated static func best(from artists: [[String: Any]], matching query: String) -> MusicBrainzArtistProfile? {
+        let key = SongNormalization.text(query)
+        for artist in artists {
+            let score = (artist["score"] as? Int) ?? Int(artist["score"] as? String ?? "") ?? 0
+            guard
+                score >= 90,
+                let id = (artist["id"] as? String).flatMap(UUID.init(uuidString:)),
+                let name = artist["name"] as? String
+            else { continue }
+            let aliasNames = (artist["aliases"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+            guard ([name] + aliasNames).contains(where: { SongNormalization.text($0) == key }) else { continue }
+            var seen = Set<String>()
+            let names = ([name] + aliasNames).filter { seen.insert(SongNormalization.text($0)).inserted }
+            let tags = (artist["tags"] as? [[String: Any]] ?? [])
+                .sorted { ($0["count"] as? Int ?? 0) > ($1["count"] as? Int ?? 0) }
+                .compactMap { $0["name"] as? String }
+            let area = artist["area"] as? [String: Any]
+            return MusicBrainzArtistProfile(
+                mbid: id, name: name, aliases: names,
+                country: (artist["country"] as? String) ?? (area?["name"] as? String),
+                tags: tags
+            )
+        }
+        return nil
+    }
 }

@@ -1,0 +1,181 @@
+import Foundation
+
+// Recommendation lookups are speculative: they must never compete with the track the user
+// is hearing. They get their own small connection pool, never use Low Data Mode, and run
+// at utility priority.
+nonisolated enum RecommendationNetwork {
+    static let speculativeSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpMaximumConnectionsPerHost = 2
+        configuration.allowsConstrainedNetworkAccess = false
+        configuration.waitsForConnectivity = false
+        configuration.timeoutIntervalForRequest = 8
+        configuration.timeoutIntervalForResource = 20
+        return URLSession(configuration: configuration)
+    }()
+}
+
+// One place decides how much optional work a device may do right now. Radio uses it to trim
+// optional channels; the later embedding and acoustic stages must pass the same gate and
+// additionally stay off cellular and off live playback.
+nonisolated struct RecommendationResourcePolicy: Equatable, Sendable {
+    var isLowPowerMode: Bool
+    var thermalState: ProcessInfo.ThermalState
+
+    static var current: RecommendationResourcePolicy {
+        RecommendationResourcePolicy(
+            isLowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
+            thermalState: ProcessInfo.processInfo.thermalState
+        )
+    }
+
+    var isConstrained: Bool {
+        isLowPowerMode || thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+    }
+
+    // Core channels always run: they are a few small requests. Optional ones (related-artist
+    // fan-out, metadata enrichment) wait until the device is comfortable.
+    var allowsOptionalChannels: Bool { !isConstrained }
+    var allowsMicroRefresh: Bool { thermalState.rawValue < ProcessInfo.ThermalState.critical.rawValue }
+
+    // For future on-device models: heavy work needs a comfortable device and an unmetered
+    // connection if it fetches anything.
+    func allowsHeavyAnalysis(onUnmeteredNetwork: Bool, isPlaying: Bool) -> Bool {
+        !isConstrained && onUnmeteredNetwork && !isPlaying
+    }
+}
+
+// Cross-session memory of what Radio already served, so the same ten songs do not return
+// every morning. Song fatigue fades over about ten days, artist fatigue over a day.
+actor RecommendationCooldownStore {
+    static let shared = RecommendationCooldownStore()
+
+    private struct Snapshot: Codable {
+        var songs: [String: Date] = [:]
+        var artists: [String: Date] = [:]
+    }
+
+    private let fileURL: URL
+    private let songTimeConstant: TimeInterval
+    private let artistTimeConstant: TimeInterval
+    private let entryLimit = 2_000
+    private var snapshot: Snapshot?
+
+    init(
+        fileURL: URL? = nil,
+        songTimeConstant: TimeInterval = 10 * 86_400,
+        artistTimeConstant: TimeInterval = 86_400
+    ) {
+        if let fileURL {
+            self.fileURL = fileURL
+        } else {
+            let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+                ?? FileManager.default.temporaryDirectory
+            self.fileURL = base.appendingPathComponent("Shaudi/Recommendations/cooldown.json")
+        }
+        self.songTimeConstant = songTimeConstant
+        self.artistTimeConstant = artistTimeConstant
+    }
+
+    // 0 means no recent exposure; values approach 1 right after a song or artist was played.
+    func fatigue(artistKey: String, songKey: String, now: Date = .now) -> (song: Double, artist: Double) {
+        load()
+        func decay(_ date: Date?, _ constant: TimeInterval) -> Double {
+            guard let date else { return 0 }
+            return exp(-max(0, now.timeIntervalSince(date)) / constant)
+        }
+        return (decay(snapshot?.songs[songKey], songTimeConstant), decay(snapshot?.artists[artistKey], artistTimeConstant))
+    }
+
+    func record(artistKey: String, songKey: String, now: Date = .now) {
+        load()
+        snapshot?.songs[songKey] = now
+        snapshot?.artists[artistKey] = now
+        prune(now: now)
+        persist()
+    }
+
+    private func prune(now: Date) {
+        guard var current = snapshot else { return }
+        let horizon = now.addingTimeInterval(-30 * 86_400)
+        current.songs = current.songs.filter { $0.value > horizon }
+        current.artists = current.artists.filter { $0.value > horizon }
+        if current.songs.count > entryLimit {
+            let keep = current.songs.sorted { $0.value > $1.value }.prefix(entryLimit)
+            current.songs = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
+        }
+        snapshot = current
+    }
+
+    private func load() {
+        guard snapshot == nil else { return }
+        snapshot = (try? Data(contentsOf: fileURL)).flatMap { try? JSONDecoder().decode(Snapshot.self, from: $0) } ?? Snapshot()
+    }
+
+    private func persist() {
+        guard let snapshot else { return }
+        do {
+            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(snapshot).write(to: fileURL, options: .atomic)
+        } catch {
+#if DEBUG
+            print("[Recommendations] cooldown write failed reason=\(error.localizedDescription)")
+#endif
+        }
+    }
+}
+
+// Channel results for a seed are small and stable for hours. Keeping them lets a repeated
+// seed, a micro-refresh after skips, and a flaky connection all answer without the network.
+actor RecommendationChannelCache {
+    static let shared = RecommendationChannelCache()
+
+    private struct Entry: Codable {
+        var storedAt: Date
+        var payload: Data
+    }
+
+    private let fileURL: URL
+    private let timeToLive: TimeInterval
+    private let entryLimit = 120
+    private var entries: [String: Entry]?
+
+    init(fileURL: URL? = nil, timeToLive: TimeInterval = 6 * 3_600) {
+        if let fileURL {
+            self.fileURL = fileURL
+        } else {
+            let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+                ?? FileManager.default.temporaryDirectory
+            self.fileURL = base.appendingPathComponent("Shaudi/Recommendations/channel-cache.json")
+        }
+        self.timeToLive = timeToLive
+    }
+
+    func value(for key: String, now: Date = .now, allowStale: Bool = false) -> Data? {
+        load()
+        guard let entry = entries?[key] else { return nil }
+        return allowStale || now.timeIntervalSince(entry.storedAt) < timeToLive ? entry.payload : nil
+    }
+
+    func store(_ payload: Data, for key: String, now: Date = .now) {
+        load()
+        entries?[key] = Entry(storedAt: now, payload: payload)
+        if let count = entries?.count, count > entryLimit,
+           let oldest = entries?.min(by: { $0.value.storedAt < $1.value.storedAt })?.key {
+            entries?.removeValue(forKey: oldest)
+        }
+        do {
+            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(entries).write(to: fileURL, options: .atomic)
+        } catch {
+#if DEBUG
+            print("[Recommendations] channel cache write failed reason=\(error.localizedDescription)")
+#endif
+        }
+    }
+
+    private func load() {
+        guard entries == nil else { return }
+        entries = (try? Data(contentsOf: fileURL)).flatMap { try? JSONDecoder().decode([String: Entry].self, from: $0) } ?? [:]
+    }
+}

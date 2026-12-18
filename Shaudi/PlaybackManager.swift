@@ -487,6 +487,7 @@ final class PlaybackManager: ObservableObject {
     private var activeListeningPeriod: ActiveListeningPeriod?
     private var listeningHistoryRecorder: ListeningHistoryRecorder?
     private var pendingListeningHistoryOutcome: ListeningHistoryCompletionOutcome?
+    private var recentManualNextTimes: [Date] = []
     /// Only a request started by natural completion, until it plays, may skip itself.
     private var unattendedRequestID: UUID?
     private var unattendedSkipCount = 0
@@ -1446,6 +1447,61 @@ final class PlaybackManager: ObservableObject {
         return recommendationTransportMetadata[videoID]?.canonicalIdentity
     }
 
+    // Faults, interruptions and rapid tapping keep a skip from counting as dislike, in
+    // both history and Radio's live steering.
+    private func noteSignalHygiene(_ flag: ListeningHistorySignalHygiene) {
+        guard let activeRequestID else { return }
+        listeningHistoryRecorder?.noteSignalHygiene(flag, requestID: activeRequestID)
+    }
+
+    /// Turns a finished Radio play into a steering signal. Only clean, genuine outcomes
+    /// count: anything affected by a fault, interruption or rapid tapping is ignored.
+    private func steerRadio(afterPlay play: ListeningHistoryRecorder.FinalizedPlay) {
+        guard
+            play.source == .recommendations,
+            play.signalHygiene.isEmpty,
+            recommendationRadioSession != nil
+        else { return }
+        let listened = play.listenedDuration
+        let ratio = play.authoritativeDuration.flatMap { $0 > 0 ? listened / $0 : nil }
+        let outcome: RecommendationSessionSteering.Outcome?
+        if play.outcome == .manualNext {
+            if listened < 3 {
+                outcome = nil
+            } else if listened < 20 || (ratio ?? 1) < 0.12 {
+                outcome = .genuineEarlySkip
+            } else if (ratio ?? 1) < 0.45 {
+                outcome = .softSkip
+            } else if (ratio ?? 0) < 0.80 {
+                outcome = .meaningfulListen
+            } else {
+                outcome = .strongListen
+            }
+        } else {
+            outcome = (ratio ?? 0) >= 0.80 || play.outcome == .naturalCompletion ? .strongListen : .meaningfulListen
+        }
+        guard let outcome else { return }
+        applyRadioSteering(outcome, for: play.identity)
+    }
+
+    private func applyRadioSteering(_ outcome: RecommendationSessionSteering.Outcome, for identity: SongIdentity) {
+        guard recommendationRadioSession?.recordSteering(outcome, for: identity) == true else { return }
+        microRefreshRadioQueue()
+    }
+
+    /// After two clear early skips: drop queued automatic songs that now look wrong and let
+    /// the re-ranked reservoir refill them. The song prepared to play next stays untouched.
+    private func microRefreshRadioQueue() {
+        guard
+            RecommendationResourcePolicy.current.allowsMicroRefresh,
+            let session = recommendationRadioSession
+        else { return }
+        recommendationRadioSession?.acknowledgeMicroRefresh()
+        removeUpcomingAutomaticRecommendations(preservingNext: true) {
+            session.steeringAdjustment(for: $0) <= -0.15
+        }
+    }
+
     func recordRecommendationFeedback(
         _ action: RecommendationFeedbackAction,
         for identity: SongIdentity
@@ -1454,8 +1510,9 @@ final class PlaybackManager: ObservableObject {
 
         switch action {
         case .moreLikeThis:
-            return
+            applyRadioSteering(.moreLikeThis, for: identity)
         case .lessLikeThis:
+            applyRadioSteering(.lessLikeThis, for: identity)
             removeUpcomingAutomaticRecommendations { $0 == identity }
         case .dontRecommendArtist:
             removeUpcomingAutomaticRecommendations {
@@ -1516,6 +1573,14 @@ final class PlaybackManager: ObservableObject {
         self.currentIndex = nextIndex
         queueLog("manualQueueCount remaining=\(manualQueueCount)")
         pendingListeningHistoryOutcome = reason.historyOutcome
+        if reason == .manualNext {
+            // Three or more Next taps within twelve seconds is browsing, not rejecting.
+            let now = Date()
+            recentManualNextTimes = recentManualNextTimes.filter { now.timeIntervalSince($0) < 12 } + [now]
+            if recentManualNextTimes.count >= 3 {
+                noteSignalHygiene(.wasRapidNavigationBurst)
+            }
+        }
 #if os(iOS)
         updateRemoteQueueCommands()
 #endif
@@ -2548,6 +2613,7 @@ final class PlaybackManager: ObservableObject {
               hasNextTrack
         else { return false }
         unattendedSkipCount += 1
+        noteSignalHygiene(.wasUnattendedUnplayableSkip)
         Self.failureLogger.notice("skipping unplayable videoID=\(videoID, privacy: .public) consecutiveSkips=\(self.unattendedSkipCount)")
         advanceLog("skipping unplayable \(videoID) reached by natural completion (\(unattendedSkipCount)/\(Self.unattendedSkipLimit))")
         advanceToNextTrack(reason: .naturalCompletion)
@@ -4405,6 +4471,7 @@ final class PlaybackManager: ObservableObject {
             resumeAt: retryPosition,
             shouldPlay: shouldPlay
         )
+        noteSignalHygiene(isStartup || kind == .m4aFallback ? .hadPlaybackError : .hadStallRecovery)
         recoveryLog("\(isStartup ? "startup recovery" : "midtrack recovery") requestID=\(requestID) videoID=\(videoID) kind=\(kind.rawValue) resumeAt=\(String(format: "%.2f", retryPosition))s shouldPlay=\(shouldPlay)")
         removeCachedStream(for: videoID)
         recoveryLog("evicted cached URL requestID=\(requestID) videoID=\(videoID) reason=\(kind.rawValue)")
@@ -6013,6 +6080,9 @@ final class PlaybackManager: ObservableObject {
         )
         recommendationSeenSongIdentities.insert(seed.songIdentity)
         radioSession.recordSeen(seed.songIdentity)
+        // Remember it across sessions so tomorrow's Radio is not today's.
+        let (artistKey, songKey) = RecommendationPoolEntry.cooldownKeys(artist: seed.cleanedArtist, title: seed.cleanedTitle)
+        Task(priority: .utility) { await RecommendationCooldownStore.shared.record(artistKey: artistKey, songKey: songKey) }
 
         if origin == .search {
             recommendationRadioSession = radioSession
@@ -6116,6 +6186,7 @@ final class PlaybackManager: ObservableObject {
             }
         )
         let service = recommendationService
+        let steering = recommendationRadioSession?.steering ?? .init()
 
         recommendationLog(
             "epoch request anchor=\(anchor.cleanedArtist) - \(anchor.cleanedTitle)"
@@ -6126,7 +6197,8 @@ final class PlaybackManager: ObservableObject {
                     for: anchor,
                     excludingVideoIDs: excludedVideoIDs,
                     excludingSongIdentities: excludedSongIdentities,
-                    context: resolutionContext
+                    context: resolutionContext,
+                    steering: steering
                 )
                 guard let self else {
                     return
@@ -6433,6 +6505,7 @@ final class PlaybackManager: ObservableObject {
     }
 
     private func removeUpcomingAutomaticRecommendations(
+        preservingNext: Bool = false,
         where shouldRemove: (SongIdentity) -> Bool
     ) {
         guard let currentIndex, queue.indices.contains(currentIndex) else {
@@ -6443,11 +6516,15 @@ final class PlaybackManager: ObservableObject {
         let upcoming = currentIndex + 1 < queueEntries.endIndex
             ? Array(queueEntries[(currentIndex + 1)...])
             : []
+        let nextVideoID = preservingNext
+            ? (preparedNextVideoID ?? upcoming.first.map { normalizedVideoID($0.track.youtubeVideoID) })
+            : nil
         let retainedUpcoming = upcoming.compactMap { entry -> QueueEntry? in
             guard entry.provenance == .automatic else {
                 return entry
             }
             let videoID = normalizedVideoID(entry.track.youtubeVideoID)
+            if videoID == nextVideoID { return entry }
             guard let identity = recommendationTransportMetadata[videoID]?.canonicalIdentity else {
                 return entry
             }
@@ -6756,6 +6833,7 @@ final class PlaybackManager: ObservableObject {
                 activeInterruptionContext = nil
             }
 
+            noteSignalHygiene(.hadAudioInterruption)
             finishActiveListeningPeriod()
             state = .paused
 #if os(iOS)
@@ -6865,6 +6943,9 @@ final class PlaybackManager: ObservableObject {
                 outcome: pendingListeningHistoryOutcome
             ) == true {
                 personalizationProfileNeedsRefresh = true
+                if let play = listeningHistoryRecorder?.lastFinalized {
+                    steerRadio(afterPlay: play)
+                }
             }
             pendingListeningHistoryOutcome = nil
         }

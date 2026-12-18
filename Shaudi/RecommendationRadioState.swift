@@ -5,7 +5,7 @@
 
 import Foundation
 
-enum RecommendationRadioPolicy {
+nonisolated enum RecommendationRadioPolicy {
     nonisolated static let epochLength = 24
     nonisolated static let candidatePoolSize = 50
     nonisolated static let targetUpcomingCount = 3
@@ -105,6 +105,8 @@ struct RecommendationRadioSession {
     let id: UUID
     private(set) var epoch: RecommendationRadioEpoch
     private(set) var globalPlayedSongIdentities: Set<SongIdentity>
+    private(set) var steering = RecommendationSessionSteering()
+    private var featuresByIdentity: [SongIdentity: RecommendationCandidateFeatures] = [:]
     private var playedIdentityOrder: [SongIdentity]
     private var consumedVideoIDs: Set<String>
     private var consumedVideoIDOrder: [String]
@@ -131,7 +133,7 @@ struct RecommendationRadioSession {
         recordPlayed(seed.songIdentity)
 
         epoch.consumeRecommendation()
-        guard epoch.consumedRecommendationCount >= RecommendationRadioPolicy.epochLength else {
+        guard epoch.consumedRecommendationCount >= steering.epochLength else {
             return .replenish(epochID: epoch.id)
         }
 
@@ -160,13 +162,53 @@ struct RecommendationRadioSession {
         guard epoch.id == epochID else {
             return false
         }
+        rememberFeatures(of: candidates)
         epoch.candidateReservoir.reset()
         epoch.candidateReservoir.store(
             candidates,
             excluding: globalPlayedSongIdentities,
             limit: RecommendationRadioPolicy.candidatePoolSize
         )
+        epoch.candidateReservoir.rerank(by: steering)
         return true
+    }
+
+    /// Records how the user reacted to a Radio song and re-ranks what has not played yet.
+    /// Returns true when two clear early skips in a row mean the queue should be revisited.
+    mutating func recordSteering(_ outcome: RecommendationSessionSteering.Outcome, for identity: SongIdentity) -> Bool {
+        steering.record(
+            outcome,
+            features: featuresByIdentity[identity],
+            artistKey: SongNormalization.text(identity.artist)
+        )
+        epoch.candidateReservoir.rerank(by: steering)
+        return steering.needsMicroRefresh
+    }
+
+    /// Steering weight of a song already in the queue, for pruning after a change of taste.
+    func steeringAdjustment(for identity: SongIdentity) -> Double {
+        steering.adjustment(
+            for: featuresByIdentity[identity],
+            artistKey: SongNormalization.text(identity.artist)
+        )
+    }
+
+    mutating func acknowledgeMicroRefresh() {
+        steering.acknowledgeRefresh()
+    }
+
+    private mutating func rememberFeatures(of candidates: [LastFMSimilarTrack]) {
+        for candidate in candidates {
+            guard let features = candidate.features else { continue }
+            featuresByIdentity[SongIdentity(artist: candidate.artist, title: candidate.title)] = features
+        }
+        if featuresByIdentity.count > 2 * RecommendationRadioPolicy.sessionIdentityLimit {
+            featuresByIdentity.removeAll(keepingCapacity: true)
+            for candidate in epoch.candidateReservoir.candidates + candidates {
+                guard let features = candidate.features else { continue }
+                featuresByIdentity[SongIdentity(artist: candidate.artist, title: candidate.title)] = features
+            }
+        }
     }
 
     mutating func markEpochCandidateRequestStarted(epochID: UUID) -> Bool {
