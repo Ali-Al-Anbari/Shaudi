@@ -8,6 +8,10 @@ import Foundation
 struct GenreTag: Hashable, Sendable {
     let name: String
     let weight: Int
+    /// True when the source marks the tag as an entry of MusicBrainz's curated genre list
+    /// (ListenBrainz sends a genre_mbid for those). Free-form tags such as "seen live" or
+    /// "american" are not genres and only count when they match a known genre name.
+    var isCurated = false
 }
 
 enum GenreStatsPolicy {
@@ -55,11 +59,39 @@ enum GenreTagNormalizer {
         "funk": "Funk",
         "emo": "Emo",
         "grunge": "Grunge",
-        "k pop": "K-Pop"
+        "k pop": "K-Pop",
+        // MusicBrainz files Arabic music under region/language tags more often than under a genre.
+        "arabic": "Arabic",
+        "arabic music": "Arabic"
     ]
 
-    nonisolated static func normalizedGenre(for tag: String) -> String? {
-        aliases[normalizedKey(for: tag)]
+    // Words that make a "... rock" or "... pop" a regional genre in its own right, not a kind of rock or pop.
+    private nonisolated static let regionalModifiers: Set<String> = [
+        "arabic", "arab", "turkish", "egyptian", "lebanese", "khaleeji", "persian", "iranian", "indian",
+        "korean", "japanese", "j", "c", "latin", "african", "afro", "spanish", "french", "german",
+        "brazilian", "greek", "russian", "israeli", "syrian", "moroccan", "algerian", "iraqi", "kurdish", "anatolian"
+    ]
+    private nonisolated static let families: [(suffix: String, genre: String)] = [
+        ("rock", "Rock"), ("metal", "Metal"), ("pop", "Pop"), ("hip hop", "Hip-Hop"),
+        ("rap", "Hip-Hop"), ("house", "House"), ("jazz", "Jazz"), ("r and b", "R&B")
+    ]
+
+    /// Known genres map to a clean name. A curated MusicBrainz genre that is not in the table keeps
+    /// its own name in its own script, and a sub-genre of a major family (glam rock, acid jazz)
+    /// folds into the family unless a regional word makes it a genre of its own.
+    nonisolated static func normalizedGenre(for tag: String, isCurated: Bool = false) -> String? {
+        let key = normalizedKey(for: tag)
+        if let genre = aliases[key] { return genre }
+        guard isCurated, !key.isEmpty, key.count <= 40 else { return nil }
+        let words = key.split(separator: " ").map(String.init)
+        for family in families where key.hasSuffix(" " + family.suffix) {
+            let modifiers = words.dropLast(family.suffix.split(separator: " ").count)
+            if !modifiers.contains(where: regionalModifiers.contains) { return family.genre }
+        }
+        // Shown as written (accents and script intact), capitalised word by word.
+        return MusicMetadataText.decoded(tag).lowercased().split(whereSeparator: \.isWhitespace)
+            .map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+            .replacingOccurrences(of: "&b", with: "&B")
     }
 
     nonisolated static func normalizedGenres(
@@ -73,7 +105,7 @@ enum GenreTagNormalizer {
         var weights: [String: Int] = [:]
         var firstPositions: [String: Int] = [:]
         for (index, tag) in tags.enumerated() {
-            guard let genre = normalizedGenre(for: tag.name) else {
+            guard let genre = normalizedGenre(for: tag.name, isCurated: tag.isCurated) else {
                 continue
             }
 
@@ -95,10 +127,11 @@ enum GenreTagNormalizer {
 
     private nonisolated static func normalizedKey(for value: String) -> String {
         MusicMetadataText.decoded(value)
-            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
             .lowercased()
             .replacingOccurrences(of: "&", with: " and ")
-            .replacingOccurrences(of: #"[^a-z0-9]+"#, with: " ", options: .regularExpression)
+            // Letters and digits of every script survive, so Arabic or Turkish genre names are not erased.
+            .replacingOccurrences(of: #"[^\p{L}\p{N}]+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
     }

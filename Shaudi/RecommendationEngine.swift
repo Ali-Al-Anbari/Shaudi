@@ -494,19 +494,25 @@ nonisolated struct RecommendationEngine: Sendable {
     }
 
     private func findRecordings(names: [String], title: String) async throws -> [ListenBrainzSimilarRecording] {
-        let titleKey = SongNormalization.text(SongNormalization.displayTitle(title))
-        let artistKeys = Set(names.map { SongNormalization.text($0) })
         var matches: [ListenBrainzSimilarRecording] = []
         for name in names.prefix(2) {
-            let rows = try await services.recordingSearch("\(name) \(title)")
-            matches = rows.filter { row in
-                SongNormalization.text(SongNormalization.displayTitle(row.title ?? "")) == titleKey
-                    && artistKeys.contains(SongNormalization.text(Self.leadArtist(row.artist ?? "")))
-            }
+            matches = Self.matching(try await services.recordingSearch("\(name) \(title)"), artists: names, title: title)
             if !matches.isEmpty { break }
         }
+        return matches
+    }
+
+    /// Search rows that really are this song by this artist, deduplicated by recording.
+    static func matching(_ rows: [ListenBrainzSimilarRecording], artists names: [String], title: String) -> [ListenBrainzSimilarRecording] {
+        let titleKey = SongNormalization.text(SongNormalization.displayTitle(title))
+        let artistKeys = Set(names.map { SongNormalization.text($0) })
         var seen = Set<UUID>()
-        return matches.filter { $0.recordingMBID.map { seen.insert($0).inserted } ?? false }.prefix(3).map { $0 }
+        return rows.filter { row in
+            SongNormalization.text(SongNormalization.displayTitle(row.title ?? "")) == titleKey
+                && artistKeys.contains(SongNormalization.text(leadArtist(row.artist ?? "")))
+        }
+        .filter { $0.recordingMBID.map { seen.insert($0).inserted } ?? false }
+        .prefix(3).map { $0 }
     }
 
     // MARK: Channels (failures degrade to an empty channel, never to an error)
@@ -667,7 +673,7 @@ nonisolated struct RecommendationEngine: Sendable {
         }
     }
 
-    private static func leadArtist(_ artist: String) -> String {
+    static func leadArtist(_ artist: String) -> String {
         artist.replacingOccurrences(
             of: #"(?i)(?:\s+(?:feat\.?|ft\.?|featuring|x)\s+|\s*[,&]\s*).*$"#,
             with: "", options: .regularExpression

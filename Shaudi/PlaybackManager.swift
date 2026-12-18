@@ -192,7 +192,7 @@ final class PlaybackManager: ObservableObject {
     private let recommendationFeedbackStore = RecommendationFeedbackStore.shared
     private let recommendationPersonalizationStore = RecommendationPersonalizationStore.shared
     private let metadataClient = YouTubeMetadataClient()
-    private let genreTagService = LastFMRecommendationService()
+    private let genreTagService = OpenGenreTagService()
     private let genreLookupCoordinator = GenreLookupCoordinator()
 
     enum PlaybackState: Equatable {

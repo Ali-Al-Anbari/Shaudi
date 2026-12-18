@@ -146,6 +146,7 @@ struct ListeningStatsView: View {
         .background(ShaudiTheme.dashboardBackground)
         .navigationBarTitleDisplayMode(.inline)
         .tint(appearanceSettings.primaryColor)
+        .task { await GenreBackfill.run(tracks: tracks) }
         .fullScreenCover(isPresented: $isShowingWrapped) {
             ShaudiWrappedView(entries: listeningHistory, tracks: tracks)
         }

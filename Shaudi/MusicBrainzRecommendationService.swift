@@ -276,6 +276,29 @@ nonisolated struct MusicBrainzRecommendationService {
         return nil
     }
 
+    /// MusicBrainz's curated genres for an artist, strongest first. One attempt: callers are
+    /// background enrichment that simply asks again later.
+    func artistGenres(mbid: UUID) async throws -> [GenreTag] {
+        try Task.checkCancellation()
+        var components = URLComponents(string: "https://musicbrainz.org/ws/2/artist/\(mbid.uuidString.lowercased())")!
+        components.queryItems = [URLQueryItem(name: "inc", value: "genres"), URLQueryItem(name: "fmt", value: "json")]
+        var request = URLRequest(url: components.url!)
+        request.timeoutInterval = 8
+        request.setValue(RecommendationProviderUserAgent.value, forHTTPHeaderField: "User-Agent")
+        try await rateLimiter?.waitForPermit()
+        let (data, response) = try await session.data(for: request)
+        try Task.checkCancellation()
+        guard let http = response as? HTTPURLResponse else { throw LookupError.invalidResponse }
+        guard http.statusCode == 200 else { throw LookupError.httpStatus(http.statusCode) }
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw LookupError.malformedResponse
+        }
+        return (object["genres"] as? [[String: Any]] ?? []).compactMap { row in
+            (row["name"] as? String).map { GenreTag(name: $0, weight: row["count"] as? Int ?? 0, isCurated: true) }
+        }
+        .sorted { $0.weight > $1.weight }
+    }
+
     private func fetch(_ request: URLRequest) async throws -> SearchResponse {
         do {
             try await rateLimiter?.waitForPermit()
@@ -384,12 +407,19 @@ actor MusicBrainzRequestRateLimiter {
     func waitForPermit() async throws {
         let now = Date()
         let reserved = max(now, nextAllowed)
-        nextAllowed = reserved.addingTimeInterval(1)
+        let slotEnd = reserved.addingTimeInterval(1)
+        nextAllowed = slotEnd
         let delay = reserved.timeIntervalSince(now)
-        if delay > 0 {
-            try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+        do {
+            if delay > 0 {
+                try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            }
+            try Task.checkCancellation()
+        } catch {
+            // A request that never goes out gives its slot back if nobody queued behind it.
+            if nextAllowed == slotEnd { nextAllowed = reserved }
+            throw error
         }
-        try Task.checkCancellation()
     }
 }
 

@@ -442,6 +442,8 @@ nonisolated struct ListenBrainzRecordingMetadata: Equatable, Sendable {
     let country: String?
     let beginYear: Int?
     let tags: [String]
+    /// Artist tags that MusicBrainz lists as genres, strongest first.
+    let genres: [GenreTag]
 
     nonisolated init?(json: [String: Any]) {
         guard
@@ -462,5 +464,10 @@ nonisolated struct ListenBrainzRecordingMetadata: Equatable, Sendable {
             + (tagObject?["artist"] as? [[String: Any]] ?? [])
         tags = rows.sorted { ($0["count"] as? Int ?? 0) > ($1["count"] as? Int ?? 0) }
             .compactMap { $0["tag"] as? String }
+        genres = rows.compactMap { row in
+            guard let name = row["tag"] as? String, row["genre_mbid"] != nil else { return nil }
+            return GenreTag(name: name, weight: row["count"] as? Int ?? 0, isCurated: true)
+        }
+        .sorted { $0.weight > $1.weight }
     }
 }
