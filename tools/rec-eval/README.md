@@ -37,3 +37,22 @@ At least 27 of 30 seeds return 10 or more candidates; at least 5 of 6 Arabic and
 none twice within six songs; at least 90% of seeds yield 3 playable videos. Relevance to a
 listener's taste and 7-day repetition cannot be machine-checked in one run: judge the first
 by blind listening and the second from real use.
+
+## Playlists and genres (Phase 2)
+
+`testLivePlaylistBenchmark` builds nine playlists (five eclectic, three coherent, one with
+repeated artists) in an in-memory store, runs the real playlist pipeline on the shared
+engine, resolves the cards on YouTube and attaches `playlist-bench.json`.
+`SHAUDI_LIVE_BENCH_PLAYLISTS_ONLY="4,8"` limits it to those playlists.
+
+```sh
+python3 evaluate_playlists.py playlist-bench.json
+```
+
+Gates: every playlist shows 5 cards, from at least 4 artists, at most one by an artist
+already in the playlist, and eclectic playlists are split into at least 2 vibes. Whether the
+cards suit the playlist is for a listener to judge; the script prints them with the vibes
+found.
+
+`testLiveGenreEnrichment` looks up genres for 24 songs through ListenBrainz and MusicBrainz
+and requires at least 80% to get one (`genre-bench.json` lists them).
