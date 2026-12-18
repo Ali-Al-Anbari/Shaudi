@@ -389,8 +389,8 @@ final class PlaybackManager: ObservableObject {
     @Published private var queueEntries: [QueueEntry] = []
     @Published private(set) var currentIndex: Int?
     @Published private(set) var playbackStartEvent: PlaybackStartEvent?
-    @Published private(set) var isShuffleEnabled = false
-    @Published private(set) var repeatMode: RepeatMode = .off
+    @Published private(set) var isShuffleEnabled: Bool
+    @Published private(set) var repeatMode: RepeatMode
     @Published private(set) var isTrimPreviewActive = false
     @Published private(set) var trimPreviewTime: TimeInterval?
 
@@ -475,6 +475,7 @@ final class PlaybackManager: ObservableObject {
     private var personalizationProfileNeedsRefresh = true
     private var preparedNextVideoID: String?
     private var preparedNextPlayback: PreparedNextPlayback?
+    private let appearanceSettings: AppearanceSettings
 
     struct InterruptionContext: Equatable {
         let requestID: UUID
@@ -573,12 +574,17 @@ final class PlaybackManager: ObservableObject {
     private var audioSessionLostObserver: NSObjectProtocol?
 #endif
 
-    init() {
+    init(appearanceSettings: AppearanceSettings? = nil) {
+        let appearanceSettings = appearanceSettings ?? .playback
+        self.appearanceSettings = appearanceSettings
+        isShuffleEnabled = appearanceSettings.shuffleEnabled
+        repeatMode = RepeatMode(rawValue: appearanceSettings.repeatMode) ?? .off
 #if os(iOS)
         configureNetworkPathMonitoring()
         configureRemoteCommands()
         configureAudioSessionDiagnostics()
 #endif
+        queueLog("restored shuffle=\(isShuffleEnabled) repeatMode=\(repeatMode.rawValue)")
     }
 
     deinit {
@@ -1145,6 +1151,7 @@ final class PlaybackManager: ObservableObject {
 
     func toggleShuffle() {
         isShuffleEnabled.toggle()
+        appearanceSettings.shuffleEnabled = isShuffleEnabled
 
         guard
             case .playlist = playbackOrigin,
@@ -1158,13 +1165,15 @@ final class PlaybackManager: ObservableObject {
         }
 
         let currentTrack = queue[currentIndex]
+        // Play Next / Add to Queue songs are not in the playlist order; keep them next.
+        let manualUpcoming = queueEntries[(currentIndex + 1)...].filter { $0.provenance == .manual }
         if isShuffleEnabled {
             let history = Array(queueEntries[queueEntries.startIndex...currentIndex])
             let consumedIdentities = Set(history.map { queueIdentity(for: $0.track) })
             let remainingTracks = playlistQueueInNormalOrder.filter {
                 !consumedIdentities.contains(queueIdentity(for: $0))
             }
-            queueEntries = history + automaticQueueEntries(remainingTracks.shuffled())
+            queueEntries = history + manualUpcoming + automaticQueueEntries(remainingTracks.shuffled())
             self.currentIndex = history.count - 1
             if case let .playlist(playlistID) = playbackOrigin {
                 shuffledPlaylistID = playlistID
@@ -1186,6 +1195,7 @@ final class PlaybackManager: ObservableObject {
                 )
                 self.currentIndex = queue.count - 1
             }
+            queueEntries.insert(contentsOf: manualUpcoming, at: (self.currentIndex ?? 0) + 1)
             shuffledPlaylistID = nil
             shuffledPlaylistOrder = []
             queueLog("shuffle disabled")
@@ -1203,6 +1213,7 @@ final class PlaybackManager: ObservableObject {
         case .one:
             repeatMode = .off
         }
+        appearanceSettings.repeatMode = repeatMode.rawValue
         queueLog("repeatMode=\(repeatMode.rawValue)")
 
         guard case .playlist = playbackOrigin else {

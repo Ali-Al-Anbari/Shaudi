@@ -44,6 +44,19 @@ final class AppearanceSettings: ObservableObject {
 
     static let shared = AppearanceSettings()
 
+    /// Where PlaybackManager keeps shuffle and repeat. Hosted test runs get a clean,
+    /// separate domain so they never read or change the user's saved choices.
+    static var playback: AppearanceSettings {
+#if DEBUG
+        if NSClassFromString("XCTestCase") != nil {
+            let suite = "ShaudiTests.playback"
+            UserDefaults.standard.removePersistentDomain(forName: suite)
+            return AppearanceSettings(defaults: UserDefaults(suiteName: suite)!)
+        }
+#endif
+        return shared
+    }
+
     static let defaultPrimaryColor = Color(red: 0.62, green: 0.34, blue: 0.48)
     static let defaultSecondaryColor = Color(red: 0.58, green: 0.51, blue: 0.72)
 
@@ -77,6 +90,14 @@ final class AppearanceSettings: ObservableObject {
         }
     }
 
+    @Published var shuffleEnabled: Bool {
+        didSet { defaults.set(shuffleEnabled, forKey: Keys.shuffleEnabled) }
+    }
+
+    @Published var repeatMode = "off" {
+        didSet { defaults.set(repeatMode, forKey: Keys.repeatMode) }
+    }
+
     @Published private(set) var bannerRevision = UUID()
 
     private let defaults: UserDefaults
@@ -100,6 +121,8 @@ final class AppearanceSettings: ObservableObject {
             defaults: defaults
         )
         loveLettersEnabled = defaults.object(forKey: Keys.loveLettersEnabled) as? Bool ?? true
+        shuffleEnabled = defaults.object(forKey: Keys.shuffleEnabled) as? Bool ?? false
+        repeatMode = defaults.string(forKey: Keys.repeatMode) ?? "off"
     }
 
     func restoreDefaults() {
@@ -119,6 +142,8 @@ final class AppearanceSettings: ObservableObject {
         static let primaryColor = "shaudi.appearance.primaryColor"
         static let secondaryColor = "shaudi.appearance.secondaryColor"
         static let loveLettersEnabled = "shaudi.appearance.loveLettersEnabled"
+        static let shuffleEnabled = "shaudi.playback.shuffleEnabled"
+        static let repeatMode = "shaudi.playback.repeatMode"
     }
 
     private struct ColorComponents: Codable {
