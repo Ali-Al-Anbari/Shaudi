@@ -1,0 +1,287 @@
+{
+  "seeds": [
+    {
+      "cohort": "mainstream_western",
+      "artist": "Lil Uzi Vert",
+      "title": "Silly Watch"
+    },
+    {
+      "cohort": "mainstream_western",
+      "artist": "Playboi Carti",
+      "title": "R.I.P."
+    },
+    {
+      "cohort": "mainstream_western",
+      "artist": "Queen",
+      "title": "Bohemian Rhapsody"
+    },
+    {
+      "cohort": "mainstream_western",
+      "artist": "Radiohead",
+      "title": "True Love Waits"
+    },
+    {
+      "cohort": "mainstream_western",
+      "artist": "Frank Ocean",
+      "title": "Nights"
+    },
+    {
+      "cohort": "mainstream_western",
+      "artist": "The Weeknd",
+      "title": "After Hours"
+    },
+    {
+      "cohort": "arabic_mena",
+      "artist": "Fairuz",
+      "title": "Kifak Inta"
+    },
+    {
+      "cohort": "arabic_mena",
+      "artist": "فيروز",
+      "title": "سألوني الناس"
+    },
+    {
+      "cohort": "arabic_mena",
+      "artist": "Amr Diab",
+      "title": "Tamally Maak"
+    },
+    {
+      "cohort": "arabic_mena",
+      "artist": "Mashrou' Leila",
+      "title": "Shim El Yasmine"
+    },
+    {
+      "cohort": "arabic_mena",
+      "artist": "Cairokee",
+      "title": "Ya El Midan"
+    },
+    {
+      "cohort": "arabic_mena",
+      "artist": "Wegz",
+      "title": "El Bakht"
+    },
+    {
+      "cohort": "international",
+      "artist": "Hikaru Utada",
+      "title": "First Love"
+    },
+    {
+      "cohort": "international",
+      "artist": "Lamp",
+      "title": "Yume Utsutsu"
+    },
+    {
+      "cohort": "international",
+      "artist": "Burna Boy",
+      "title": "Last Last"
+    },
+    {
+      "cohort": "international",
+      "artist": "Bad Bunny",
+      "title": "Tití Me Preguntó"
+    },
+    {
+      "cohort": "international",
+      "artist": "Altın Gün",
+      "title": "Goca Dünya"
+    },
+    {
+      "cohort": "international",
+      "artist": "Stromae",
+      "title": "Alors on danse"
+    },
+    {
+      "cohort": "recent_2024_2026",
+      "artist": "Kendrick Lamar",
+      "title": "Not Like Us"
+    },
+    {
+      "cohort": "recent_2024_2026",
+      "artist": "Charli XCX",
+      "title": "360"
+    },
+    {
+      "cohort": "recent_2024_2026",
+      "artist": "Billie Eilish",
+      "title": "BIRDS OF A FEATHER"
+    },
+    {
+      "cohort": "recent_2024_2026",
+      "artist": "Chappell Roan",
+      "title": "Good Luck, Babe!"
+    },
+    {
+      "cohort": "recent_2024_2026",
+      "artist": "Bad Bunny",
+      "title": "DtMF"
+    },
+    {
+      "cohort": "recent_2024_2026",
+      "artist": "Playboi Carti",
+      "title": "EVILJ0RDAN"
+    },
+    {
+      "cohort": "niche_underground",
+      "artist": "Shabjdeed",
+      "title": "Inn Ann"
+    },
+    {
+      "cohort": "niche_underground",
+      "artist": "Saint Levant",
+      "title": "Very Few Friends"
+    },
+    {
+      "cohort": "niche_underground",
+      "artist": "Oklou",
+      "title": "family and friends"
+    },
+    {
+      "cohort": "niche_underground",
+      "artist": "Mk.gee",
+      "title": "Alesis"
+    },
+    {
+      "cohort": "niche_underground",
+      "artist": "Khruangbin",
+      "title": "Time (You and I)"
+    },
+    {
+      "cohort": "niche_underground",
+      "artist": "Omar Souleyman",
+      "title": "Warni Warni"
+    }
+  ],
+  "playlists": {
+    "late_night_drive": [
+      {
+        "artist": "Frank Ocean",
+        "title": "Nights"
+      },
+      {
+        "artist": "The Weeknd",
+        "title": "After Hours"
+      },
+      {
+        "artist": "Radiohead",
+        "title": "True Love Waits"
+      },
+      {
+        "artist": "Oklou",
+        "title": "family and friends"
+      },
+      {
+        "artist": "Mk.gee",
+        "title": "Alesis"
+      },
+      {
+        "artist": "Khruangbin",
+        "title": "Time (You and I)"
+      }
+    ],
+    "levant_and_beyond": [
+      {
+        "artist": "Fairuz",
+        "title": "Kifak Inta"
+      },
+      {
+        "artist": "Mashrou' Leila",
+        "title": "Shim El Yasmine"
+      },
+      {
+        "artist": "Saint Levant",
+        "title": "Very Few Friends"
+      },
+      {
+        "artist": "Shabjdeed",
+        "title": "Inn Ann"
+      },
+      {
+        "artist": "Omar Souleyman",
+        "title": "Warni Warni"
+      },
+      {
+        "artist": "Altın Gün",
+        "title": "Goca Dünya"
+      }
+    ],
+    "gym_and_rage": [
+      {
+        "artist": "Playboi Carti",
+        "title": "R.I.P."
+      },
+      {
+        "artist": "Lil Uzi Vert",
+        "title": "Silly Watch"
+      },
+      {
+        "artist": "Kendrick Lamar",
+        "title": "Not Like Us"
+      },
+      {
+        "artist": "Burna Boy",
+        "title": "Last Last"
+      },
+      {
+        "artist": "Bad Bunny",
+        "title": "DtMF"
+      },
+      {
+        "artist": "Wegz",
+        "title": "El Bakht"
+      }
+    ],
+    "pop_now": [
+      {
+        "artist": "Charli XCX",
+        "title": "360"
+      },
+      {
+        "artist": "Billie Eilish",
+        "title": "BIRDS OF A FEATHER"
+      },
+      {
+        "artist": "Chappell Roan",
+        "title": "Good Luck, Babe!"
+      },
+      {
+        "artist": "Hikaru Utada",
+        "title": "First Love"
+      },
+      {
+        "artist": "Stromae",
+        "title": "Alors on danse"
+      },
+      {
+        "artist": "Queen",
+        "title": "Bohemian Rhapsody"
+      }
+    ],
+    "arabic_classics_and_pop": [
+      {
+        "artist": "فيروز",
+        "title": "سألوني الناس"
+      },
+      {
+        "artist": "Amr Diab",
+        "title": "Tamally Maak"
+      },
+      {
+        "artist": "Cairokee",
+        "title": "Ya El Midan"
+      },
+      {
+        "artist": "Wegz",
+        "title": "El Bakht"
+      },
+      {
+        "artist": "Fairuz",
+        "title": "Kifak Inta"
+      },
+      {
+        "artist": "Mashrou' Leila",
+        "title": "Shim El Yasmine"
+      }
+    ]
+  },
+  "note": "Seeds are Gemini's 30-seed fixture (exp1_live_api_baseline.py). Playlists are Shaudi-side multi-vibe fixtures composed from the same seeds. Keep ShaudiTests/RecommendationLiveBenchmarkTests.swift in sync."
+}

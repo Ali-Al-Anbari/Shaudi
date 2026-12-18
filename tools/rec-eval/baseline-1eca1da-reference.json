@@ -1,0 +1,1979 @@
+{
+  "summary": {
+    "arabic_mena": {
+      "n": 6,
+      "baseline_hit_ge3": 0,
+      "baseline_hit_ge10": 0,
+      "baseline_avg_cands": 0.0,
+      "baseline_avg_unique_artists": 0.0,
+      "baseline_avg_same_artist_ratio": 0.0,
+      "baseline_avg_latency_ms": 1520.3,
+      "lb_lookup_hit": 0,
+      "lb_mlhd_hit": 0,
+      "lb_radio_artist_hit": 2,
+      "lb_radio_tags_hit": 0,
+      "deezer_radio_hit": 5,
+      "open_lb_mb_combined_hit_ge10": 2,
+      "open_lb_mb_dz_combined_hit_ge10": 5
+    },
+    "international": {
+      "n": 6,
+      "baseline_hit_ge3": 2,
+      "baseline_hit_ge10": 2,
+      "baseline_avg_cands": 19.2,
+      "baseline_avg_unique_artists": 16.5,
+      "baseline_avg_same_artist_ratio": 0.0,
+      "baseline_avg_latency_ms": 1629.8,
+      "lb_lookup_hit": 0,
+      "lb_mlhd_hit": 0,
+      "lb_radio_artist_hit": 3,
+      "lb_radio_tags_hit": 2,
+      "deezer_radio_hit": 6,
+      "open_lb_mb_combined_hit_ge10": 3,
+      "open_lb_mb_dz_combined_hit_ge10": 6
+    },
+    "mainstream_western": {
+      "n": 6,
+      "baseline_hit_ge3": 6,
+      "baseline_hit_ge10": 6,
+      "baseline_avg_cands": 91.7,
+      "baseline_avg_unique_artists": 48.0,
+      "baseline_avg_same_artist_ratio": 0.0,
+      "baseline_avg_latency_ms": 1736.6,
+      "lb_lookup_hit": 0,
+      "lb_mlhd_hit": 0,
+      "lb_radio_artist_hit": 3,
+      "lb_radio_tags_hit": 3,
+      "deezer_radio_hit": 6,
+      "open_lb_mb_combined_hit_ge10": 6,
+      "open_lb_mb_dz_combined_hit_ge10": 6
+    },
+    "niche_underground": {
+      "n": 6,
+      "baseline_hit_ge3": 2,
+      "baseline_hit_ge10": 1,
+      "baseline_avg_cands": 7.0,
+      "baseline_avg_unique_artists": 5.8,
+      "baseline_avg_same_artist_ratio": 0.0,
+      "baseline_avg_latency_ms": 1544.6,
+      "lb_lookup_hit": 0,
+      "lb_mlhd_hit": 0,
+      "lb_radio_artist_hit": 3,
+      "lb_radio_tags_hit": 3,
+      "deezer_radio_hit": 6,
+      "open_lb_mb_combined_hit_ge10": 4,
+      "open_lb_mb_dz_combined_hit_ge10": 6
+    },
+    "recent_2024_2026": {
+      "n": 6,
+      "baseline_hit_ge3": 0,
+      "baseline_hit_ge10": 0,
+      "baseline_avg_cands": 0.0,
+      "baseline_avg_unique_artists": 0.0,
+      "baseline_avg_same_artist_ratio": 0.0,
+      "baseline_avg_latency_ms": 2457.9,
+      "lb_lookup_hit": 0,
+      "lb_mlhd_hit": 0,
+      "lb_radio_artist_hit": 1,
+      "lb_radio_tags_hit": 1,
+      "deezer_radio_hit": 6,
+      "open_lb_mb_combined_hit_ge10": 1,
+      "open_lb_mb_dz_combined_hit_ge10": 6
+    },
+    "ALL": {
+      "n": 30,
+      "baseline_hit_ge3": 10,
+      "baseline_hit_ge10": 9,
+      "baseline_avg_cands": 23.6,
+      "baseline_avg_unique_artists": 14.1,
+      "baseline_avg_same_artist_ratio": 0.0,
+      "baseline_avg_latency_ms": 1777.8,
+      "lb_lookup_hit": 0,
+      "lb_mlhd_hit": 0,
+      "lb_radio_artist_hit": 12,
+      "lb_radio_tags_hit": 9,
+      "deezer_radio_hit": 29,
+      "open_lb_mb_combined_hit_ge10": 16,
+      "open_lb_mb_dz_combined_hit_ge10": 29
+    }
+  },
+  "results": [
+    {
+      "cohort": "mainstream_western",
+      "artist": "Lil Uzi Vert",
+      "title": "Silly Watch",
+      "baseline_1eca1da": {
+        "source": "labs_recording_search",
+        "count": 51,
+        "unique_artists": 26,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 2,
+        "latency_ms": 1583.4,
+        "top5": [
+          "Playboi Carti - R.I.P.",
+          "Playboi Carti - Long Time (intro)",
+          "Playboi Carti - Magnolia",
+          "Playboi Carti - New Tank",
+          "Playboi Carti - Location"
+        ]
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 509.2
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": null,
+          "area": null,
+          "tags": []
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 0,
+          "unique_artists": 0,
+          "sample_artists": []
+        },
+        "lb_radio_tags": {
+          "tag_used": null,
+          "count": 0
+        },
+        "deezer": {
+          "artist_id": 7101343,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 18,
+          "latency_ms": 2055.6,
+          "top5": [
+            "Lil Uzi Vert - Aye (feat. Travis Scott)",
+            "Metro Boomin - Walk Em Down (Don't Kill Civilians)",
+            "Lil Uzi Vert - Ps & Qs",
+            "21 Savage - red sky",
+            "Lil Uzi Vert - Baby Pluto"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "mainstream_western",
+      "artist": "Playboi Carti",
+      "title": "R.I.P.",
+      "baseline_1eca1da": {
+        "source": "labs_recording_search",
+        "count": 100,
+        "unique_artists": 46,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 2,
+        "latency_ms": 1781.5,
+        "top5": [
+          "Lil Uzi Vert - XO TOUR Llif3",
+          "Tyler, The Creator - EARFQUAKE",
+          "Lil Uzi Vert - 20 Min",
+          "JPEGMAFIA - 1539 N. Calvert",
+          "A$AP Rocky feat. Skepta - Praise the Lord (Da Shine)"
+        ]
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 525.1
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": "2baf3276-ed6a-4349-8d2e-f4601e7b2167",
+          "area": "United States",
+          "tags": [
+            "rock",
+            "electronic",
+            "rap",
+            "hip hop",
+            "southern hip hop",
+            "uk garage"
+          ]
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 90,
+          "unique_artists": 9,
+          "sample_artists": [
+            "A$AP Rocky",
+            "SZA",
+            "Playboi Carti",
+            "Vince Staples",
+            "Young Thug"
+          ]
+        },
+        "lb_radio_tags": {
+          "tag_used": "rock",
+          "count": 25
+        },
+        "deezer": {
+          "artist_id": 10002824,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 16,
+          "latency_ms": 1854.6,
+          "top5": [
+            "Playboi Carti - POP OUT",
+            "Don Toliver - FWU",
+            "Playboi Carti - Flex",
+            "Chief Keef - Uh Uh",
+            "Playboi Carti - Top"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "mainstream_western",
+      "artist": "Queen",
+      "title": "Bohemian Rhapsody",
+      "baseline_1eca1da": {
+        "source": "labs_recording_search",
+        "count": 100,
+        "unique_artists": 63,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 2,
+        "latency_ms": 1809.8,
+        "top5": [
+          "Led Zeppelin - Stairway to Heaven",
+          "Eagles - Hotel California",
+          "Dire Straits - Sultans of Swing",
+          "Guns N’ Roses - Sweet Child o’ Mine",
+          "Lynyrd Skynyrd - Sweet Home Alabama"
+        ]
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 1325.9
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": null,
+          "area": null,
+          "tags": []
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 0,
+          "unique_artists": 0,
+          "sample_artists": []
+        },
+        "lb_radio_tags": {
+          "tag_used": null,
+          "count": 0
+        },
+        "deezer": {
+          "artist_id": 412,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 23,
+          "latency_ms": 1322.5,
+          "top5": [
+            "Queen - Too Much Love Will Kill You",
+            "Status Quo - Whatever You Want",
+            "Queen - Hammer To Fall (Live Aid)",
+            "Peter Gabriel - Sledgehammer (2012 Remaster)",
+            "Queen - Princes Of The Universe"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "mainstream_western",
+      "artist": "Radiohead",
+      "title": "True Love Waits",
+      "baseline_1eca1da": {
+        "source": "labs_recording_search",
+        "count": 100,
+        "unique_artists": 42,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 2,
+        "latency_ms": 1826.9,
+        "top5": [
+          "Pixies - Where Is My Mind?",
+          "The Smiths - There Is a Light That Never Goes Out",
+          "Pink Floyd - Wish You Were Here",
+          "R.E.M. - Losing My Religion",
+          "Coldplay - The Scientist"
+        ]
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 599.1
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": "a74b1b7f-71a5-4011-9441-d0b5e4122711",
+          "area": "United Kingdom",
+          "tags": [
+            "rock",
+            "electronic",
+            "post-rock",
+            "alternative rock",
+            "experimental",
+            "british"
+          ]
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 80,
+          "unique_artists": 8,
+          "sample_artists": [
+            "Green Day",
+            "Pearl Jam",
+            "U2",
+            "Radiohead",
+            "Franz Ferdinand"
+          ]
+        },
+        "lb_radio_tags": {
+          "tag_used": "rock",
+          "count": 25
+        },
+        "deezer": {
+          "artist_id": 399,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 20,
+          "latency_ms": 1516.8,
+          "top5": [
+            "Radiohead - Just",
+            "Slowdive - kisses",
+            "Radiohead - Tinker Tailor Soldier Sailor Rich Man Poor Man Beggar Man Thief",
+            "The Strokes - Eternal Summer",
+            "Radiohead - Give Up The Ghost"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "mainstream_western",
+      "artist": "Frank Ocean",
+      "title": "Nights",
+      "baseline_1eca1da": {
+        "source": "labs_recording_search",
+        "count": 100,
+        "unique_artists": 46,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 2,
+        "latency_ms": 1667.1,
+        "top5": [
+          "Childish Gambino - Redbone",
+          "Tyler, The Creator - EARFQUAKE",
+          "Tyler, The Creator feat. Kali Uchis - See You Again",
+          "Kanye West - Father Stretch My Hands, Pt. 1",
+          "BROCKHAMPTON - BLEACH"
+        ]
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 519.8
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": null,
+          "area": null,
+          "tags": []
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 0,
+          "unique_artists": 0,
+          "sample_artists": []
+        },
+        "lb_radio_tags": {
+          "tag_used": null,
+          "count": 0
+        },
+        "deezer": {
+          "artist_id": 1350335,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 18,
+          "latency_ms": 2261.2,
+          "top5": [
+            "Frank Ocean - Sweet Life",
+            "SZA - Pretty Little Birds (feat. Isaiah Rashad)",
+            "Frank Ocean - Solo",
+            "Kanye West - Ghost Town",
+            "Frank Ocean - Pretty Sweet"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "mainstream_western",
+      "artist": "The Weeknd",
+      "title": "After Hours",
+      "baseline_1eca1da": {
+        "source": "labs_recording_search",
+        "count": 99,
+        "unique_artists": 65,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 2,
+        "latency_ms": 1751.0,
+        "top5": [
+          "Dua Lipa - Physical",
+          "Dua Lipa - Don’t Start Now",
+          "Dua Lipa - Break My Heart",
+          "Harry Styles - Adore You",
+          "Roddy Ricch - The Box"
+        ]
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 504.1
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": "c8b03190-306c-4120-bb0b-6f2ebfc06ea9",
+          "area": "Canada",
+          "tags": [
+            "electronic",
+            "pop",
+            "dubstep",
+            "dance",
+            "hip hop",
+            "soul"
+          ]
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 90,
+          "unique_artists": 9,
+          "sample_artists": [
+            "Nicki Minaj",
+            "SZA",
+            "Khalid",
+            "Future",
+            "Ty Dolla $ign"
+          ]
+        },
+        "lb_radio_tags": {
+          "tag_used": "electronic",
+          "count": 25
+        },
+        "deezer": {
+          "artist_id": 4050205,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 24,
+          "latency_ms": 1732.8,
+          "top5": [
+            "The Weeknd - Wanderlust",
+            "Rihanna - Te Amo (Album Version)",
+            "The Weeknd - In Your Eyes",
+            "Khalid - Love Lies",
+            "The Weeknd - Die For You"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "arabic_mena",
+      "artist": "Fairuz",
+      "title": "Kifak Inta",
+      "baseline_1eca1da": {
+        "source": "none",
+        "count": 0,
+        "unique_artists": 0,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 3,
+        "latency_ms": 1776.2,
+        "top5": [],
+        "mb_exact_matches": 0
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 514.9
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": "d85f7e28-c2f5-4f30-a512-e85d9f4aced0",
+          "area": null,
+          "tags": []
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 0,
+          "unique_artists": 0,
+          "sample_artists": []
+        },
+        "lb_radio_tags": {
+          "tag_used": null,
+          "count": 0
+        },
+        "deezer": {
+          "artist_id": 211187,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 25,
+          "latency_ms": 1220.9,
+          "top5": [
+            "Fairuz - Ahwak",
+            "Mohamed Monier - علي صوتك",
+            "Fairuz - Nehna We El Kamar Geeran",
+            "Ziad Rahbani - Ana Moush Kafer (2008 Remastered)",
+            "Fairuz - Beiny We Beinak (Live)"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "arabic_mena",
+      "artist": "فيروز",
+      "title": "سألوني الناس",
+      "baseline_1eca1da": {
+        "source": "none",
+        "count": 0,
+        "unique_artists": 0,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 3,
+        "latency_ms": 2490.0,
+        "top5": [],
+        "mb_exact_matches": 2
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 480.2
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": null,
+          "area": null,
+          "tags": []
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 0,
+          "unique_artists": 0,
+          "sample_artists": []
+        },
+        "lb_radio_tags": {
+          "tag_used": null,
+          "count": 0
+        },
+        "deezer": {
+          "artist_id": 202925167,
+          "related_artists": 0,
+          "radio_tracks": 0,
+          "radio_unique_artists": 0,
+          "latency_ms": 1075.0,
+          "top5": []
+        }
+      }
+    },
+    {
+      "cohort": "arabic_mena",
+      "artist": "Amr Diab",
+      "title": "Tamally Maak",
+      "baseline_1eca1da": {
+        "source": "none",
+        "count": 0,
+        "unique_artists": 0,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 2,
+        "latency_ms": 1023.5,
+        "top5": [],
+        "mb_exact_matches": 0
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 714.8
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": null,
+          "area": null,
+          "tags": []
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 0,
+          "unique_artists": 0,
+          "sample_artists": []
+        },
+        "lb_radio_tags": {
+          "tag_used": null,
+          "count": 0
+        },
+        "deezer": {
+          "artist_id": 99345,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 22,
+          "latency_ms": 1088.8,
+          "top5": [
+            "Amr Diab - Wayah",
+            "Bader Alshuaibi - Mertah",
+            "Amr Diab - وغلاوتك",
+            "Hussein Al Deek - Mahlaki",
+            "Amr Diab - We Maloh"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "arabic_mena",
+      "artist": "Mashrou' Leila",
+      "title": "Shim El Yasmine",
+      "baseline_1eca1da": {
+        "source": "none",
+        "count": 0,
+        "unique_artists": 0,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 2,
+        "latency_ms": 1007.4,
+        "top5": [],
+        "mb_exact_matches": 0
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 724.7
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": null,
+          "area": null,
+          "tags": []
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 0,
+          "unique_artists": 0,
+          "sample_artists": []
+        },
+        "lb_radio_tags": {
+          "tag_used": null,
+          "count": 0
+        },
+        "deezer": {
+          "artist_id": 997154,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 26,
+          "latency_ms": 2023.3,
+          "top5": [
+            "Mashrou' Leila - Roman",
+            "Shkoon - Roots (Prologue)",
+            "Mashrou' Leila - Imm El Jacket",
+            "Natacha Atlas - Ya Weledi",
+            "Mashrou' Leila - Sadalsuud"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "arabic_mena",
+      "artist": "Cairokee",
+      "title": "Ya El Midan",
+      "baseline_1eca1da": {
+        "source": "none",
+        "count": 0,
+        "unique_artists": 0,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 2,
+        "latency_ms": 1480.5,
+        "top5": [],
+        "mb_exact_matches": 0
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 528.2
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": "9cb65ed2-eedb-4d83-85c1-453a08c972c9",
+          "area": "Egypt",
+          "tags": []
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 50,
+          "unique_artists": 5,
+          "sample_artists": [
+            "فيروز",
+            "Wegz",
+            "Hello Psychaleppo",
+            "Cairokee",
+            "Le Trio Joubran"
+          ]
+        },
+        "lb_radio_tags": {
+          "tag_used": null,
+          "count": 0
+        },
+        "deezer": {
+          "artist_id": 4409439,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 26,
+          "latency_ms": 2473.7,
+          "top5": [
+            "Cairokee - Zaman El Kalam",
+            "Oumaima Khalil - Asfour",
+            "Cairokee - Sout El Horeya",
+            "Amir Eid - El Donia Hoss",
+            "Cairokee - Roma"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "arabic_mena",
+      "artist": "Wegz",
+      "title": "El Bakht",
+      "baseline_1eca1da": {
+        "source": "none",
+        "count": 0,
+        "unique_artists": 0,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 2,
+        "latency_ms": 1344.4,
+        "top5": [],
+        "mb_exact_matches": 0
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 508.3
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": "459d9d06-5d9b-4bc1-a619-91e4e06160d1",
+          "area": "Egypt",
+          "tags": []
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 10,
+          "unique_artists": 1,
+          "sample_artists": [
+            "Wegz"
+          ]
+        },
+        "lb_radio_tags": {
+          "tag_used": null,
+          "count": 0
+        },
+        "deezer": {
+          "artist_id": 5198024,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 24,
+          "latency_ms": 1493.1,
+          "top5": [
+            "Sadat - Seen 2Alskena",
+            "Fayrouz Arkan - Matestghrabsh",
+            "Sadat - Kharban",
+            "Fouad Abdulwahed - Al Oyoun Al Sod",
+            "Sadat - Darebha Tabanja"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "international",
+      "artist": "Hikaru Utada",
+      "title": "First Love",
+      "baseline_1eca1da": {
+        "source": "none",
+        "count": 0,
+        "unique_artists": 0,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 3,
+        "latency_ms": 1789.3,
+        "top5": [],
+        "mb_exact_matches": 1
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 478.5
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": "a15dd07b-0112-44e8-9904-592e57dfd069",
+          "area": null,
+          "tags": []
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 3,
+          "unique_artists": 1,
+          "sample_artists": [
+            "[Hikaru Utada’s son]"
+          ]
+        },
+        "lb_radio_tags": {
+          "tag_used": null,
+          "count": 0
+        },
+        "deezer": {
+          "artist_id": 211217,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 24,
+          "latency_ms": 1123.7,
+          "top5": [
+            "Hikaru Utada - Hikari",
+            "天門 - Beginning(动画《时光代理人》配乐)",
+            "Hikaru Utada - Beautiful World",
+            "BUMP OF CHICKEN - SOUVENIR",
+            "Hikaru Utada - Blue"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "international",
+      "artist": "Lamp",
+      "title": "Yume Utsutsu",
+      "baseline_1eca1da": {
+        "source": "none",
+        "count": 0,
+        "unique_artists": 0,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 2,
+        "latency_ms": 1016.7,
+        "top5": [],
+        "mb_exact_matches": 0
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 558.4
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": null,
+          "area": null,
+          "tags": []
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 0,
+          "unique_artists": 0,
+          "sample_artists": []
+        },
+        "lb_radio_tags": {
+          "tag_used": null,
+          "count": 0
+        },
+        "deezer": {
+          "artist_id": 81875,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 19,
+          "latency_ms": 1301.8,
+          "top5": [
+            "Lamp - Moon Ride",
+            "Ichiko Aoba - The Rain From Light And Shadow - \"gift\" live ver.",
+            "Lamp - Daki Yosetai",
+            "Serani Poji - The Body of Earthling",
+            "Lamp - Hisoyakani"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "international",
+      "artist": "Burna Boy",
+      "title": "Last Last",
+      "baseline_1eca1da": {
+        "source": "none",
+        "count": 0,
+        "unique_artists": 0,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 3,
+        "latency_ms": 2174.3,
+        "top5": [],
+        "mb_exact_matches": 0
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 700.1
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": null,
+          "area": null,
+          "tags": []
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 0,
+          "unique_artists": 0,
+          "sample_artists": []
+        },
+        "lb_radio_tags": {
+          "tag_used": null,
+          "count": 0
+        },
+        "deezer": {
+          "artist_id": 4338602,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 25,
+          "latency_ms": 2493.8,
+          "top5": [
+            "Burna Boy - Bank On It",
+            "Omah Lay - bend you",
+            "Burna Boy - Dem Dey",
+            "Camidoh - Sugarcane (Remix)",
+            "Burna Boy - Jagele"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "international",
+      "artist": "Bad Bunny",
+      "title": "Tití Me Preguntó",
+      "baseline_1eca1da": {
+        "source": "labs_recording_search",
+        "count": 56,
+        "unique_artists": 48,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 2,
+        "latency_ms": 1543.6,
+        "top5": [
+          "ROSALÍA - DESPECHÁ",
+          "Harry Styles - As It Was",
+          "Bizarrap & Quevedo - Quevedo: Bzrp Music Sessions, Vol. 52",
+          "OneRepublic - I Ain’t Worried",
+          "Manuel Turizo - La bachata"
+        ]
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 671.8
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": "89aa5ecb-59ad-46f5-b3eb-2d424e941f19",
+          "area": "Puerto Rico",
+          "tags": [
+            "pop",
+            "hip hop",
+            "spanish",
+            "latin",
+            "english",
+            "reggaeton"
+          ]
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 90,
+          "unique_artists": 9,
+          "sample_artists": [
+            "JHAYCO",
+            "Cardi B",
+            "Daddy Yankee",
+            "Harry Styles",
+            "Bad Bunny"
+          ]
+        },
+        "lb_radio_tags": {
+          "tag_used": "pop",
+          "count": 25
+        },
+        "deezer": {
+          "artist_id": 10583405,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 21,
+          "latency_ms": 1902.2,
+          "top5": [
+            "Bad Bunny - NI BIEN NI MAL",
+            "Rauw Alejandro - Desesperados",
+            "Bad Bunny - BABY NUEVA",
+            "Polima WestCoast - ULTRA SOLO REMIX",
+            "Bad Bunny - BAILE INoLVIDABLE"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "international",
+      "artist": "Altın Gün",
+      "title": "Goca Dünya",
+      "baseline_1eca1da": {
+        "source": "none",
+        "count": 0,
+        "unique_artists": 0,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 3,
+        "latency_ms": 1723.4,
+        "top5": [],
+        "mb_exact_matches": 0
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 1277.1
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": "cd5799f6-e6cf-4322-a659-96f5de4a2f6c",
+          "area": "Netherlands",
+          "tags": [
+            "turkish",
+            "pop",
+            "indie rock",
+            "funk",
+            "world",
+            "alternative"
+          ]
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 90,
+          "unique_artists": 9,
+          "sample_artists": [
+            "Vanishing Twin",
+            "Los Bitchos",
+            "Baba Zula",
+            "Altın Gün",
+            "Beach House"
+          ]
+        },
+        "lb_radio_tags": {
+          "tag_used": "turkish",
+          "count": 25
+        },
+        "deezer": {
+          "artist_id": 12494758,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 23,
+          "latency_ms": 1304.7,
+          "top5": [
+            "Altin Gün - BadI Sabah Olmadan",
+            "Sault - Don't Shoot Guns Down",
+            "Altin Gün - Kısasa Kısas",
+            "Sababa 5 - Hadebil",
+            "Altin Gün - Yüce Dag Basinda"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "international",
+      "artist": "Stromae",
+      "title": "Alors on danse",
+      "baseline_1eca1da": {
+        "source": "labs_recording_search",
+        "count": 59,
+        "unique_artists": 51,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 2,
+        "latency_ms": 1531.5,
+        "top5": [
+          "Lady Gaga - Poker Face",
+          "Indila - Dernière Danse",
+          "Alexandra Stan - Mr. Saxobeat",
+          "twenty one pilots - Stressed Out",
+          "Lady Gaga - Bad Romance"
+        ]
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 492.6
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": null,
+          "area": null,
+          "tags": []
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 0,
+          "unique_artists": 0,
+          "sample_artists": []
+        },
+        "lb_radio_tags": {
+          "tag_used": null,
+          "count": 0
+        },
+        "deezer": {
+          "artist_id": 310260,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 21,
+          "latency_ms": 1145.5,
+          "top5": [
+            "Stromae - Peace Or Violence",
+            "FAUVE - RUB A DUB",
+            "Stromae - Ta fête",
+            "Fréro Delavega - Autour de moi",
+            "Stromae - Formidable"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "recent_2024_2026",
+      "artist": "Kendrick Lamar",
+      "title": "Not Like Us",
+      "baseline_1eca1da": {
+        "source": "none",
+        "count": 0,
+        "unique_artists": 0,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 4,
+        "latency_ms": 2526.8,
+        "top5": [],
+        "mb_exact_matches": 0
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 609.0
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": null,
+          "area": null,
+          "tags": []
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 0,
+          "unique_artists": 0,
+          "sample_artists": []
+        },
+        "lb_radio_tags": {
+          "tag_used": null,
+          "count": 0
+        },
+        "deezer": {
+          "artist_id": 525046,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 18,
+          "latency_ms": 2950.0,
+          "top5": [
+            "Kendrick Lamar - King Kunta",
+            "Mac Miller - Weekend (feat. Miguel)",
+            "Kendrick Lamar - LOVE.",
+            "Drake - Sandra’s Rose",
+            "Kendrick Lamar - gloria"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "recent_2024_2026",
+      "artist": "Charli XCX",
+      "title": "360",
+      "baseline_1eca1da": {
+        "source": "none",
+        "count": 0,
+        "unique_artists": 0,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 4,
+        "latency_ms": 3808.6,
+        "top5": [],
+        "mb_exact_matches": 8
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 512.8
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": null,
+          "area": null,
+          "tags": []
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 0,
+          "unique_artists": 0,
+          "sample_artists": []
+        },
+        "lb_radio_tags": {
+          "tag_used": null,
+          "count": 0
+        },
+        "deezer": {
+          "artist_id": 1462230,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 21,
+          "latency_ms": 1740.9,
+          "top5": [
+            "Charli xcx - party 4 u",
+            "Sabrina Carpenter - Go Go Juice",
+            "Charli xcx - Club classics",
+            "Sabrina Carpenter - bet u wanna",
+            "Charli xcx - anthems"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "recent_2024_2026",
+      "artist": "Billie Eilish",
+      "title": "BIRDS OF A FEATHER",
+      "baseline_1eca1da": {
+        "source": "none",
+        "count": 0,
+        "unique_artists": 0,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 4,
+        "latency_ms": 2749.4,
+        "top5": [],
+        "mb_exact_matches": 0
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 15538.2
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": null,
+          "area": null,
+          "tags": []
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 0,
+          "unique_artists": 0,
+          "sample_artists": []
+        },
+        "lb_radio_tags": {
+          "tag_used": null,
+          "count": 0
+        },
+        "deezer": {
+          "artist_id": 9635624,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 21,
+          "latency_ms": 1482.5,
+          "top5": [
+            "Billie Eilish - COPYCAT",
+            "Gracie Abrams - 21",
+            "Billie Eilish - when the party's over",
+            "Lana Del Rey - 13 Beaches",
+            "Billie Eilish - TV"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "recent_2024_2026",
+      "artist": "Chappell Roan",
+      "title": "Good Luck, Babe!",
+      "baseline_1eca1da": {
+        "source": "none",
+        "count": 0,
+        "unique_artists": 0,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 3,
+        "latency_ms": 2120.1,
+        "top5": [],
+        "mb_exact_matches": 0
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 522.4
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": null,
+          "area": null,
+          "tags": []
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 0,
+          "unique_artists": 0,
+          "sample_artists": []
+        },
+        "lb_radio_tags": {
+          "tag_used": null,
+          "count": 0
+        },
+        "deezer": {
+          "artist_id": 12945219,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 18,
+          "latency_ms": 1670.8,
+          "top5": [
+            "Chappell Roan - Coffee",
+            "Audrey Hobert - Thirst Trap",
+            "Chappell Roan - Pink Pony Club",
+            "girl in red - I'll Call You Mine",
+            "Lorde - Clearblue"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "recent_2024_2026",
+      "artist": "Bad Bunny",
+      "title": "DtMF",
+      "baseline_1eca1da": {
+        "source": "none",
+        "count": 0,
+        "unique_artists": 0,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 3,
+        "latency_ms": 1766.5,
+        "top5": [],
+        "mb_exact_matches": 0
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 526.3
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": "89aa5ecb-59ad-46f5-b3eb-2d424e941f19",
+          "area": "Puerto Rico",
+          "tags": [
+            "pop",
+            "hip hop",
+            "spanish",
+            "latin",
+            "english",
+            "reggaeton"
+          ]
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 90,
+          "unique_artists": 9,
+          "sample_artists": [
+            "Rauw Alejandro",
+            "ROSALÍA",
+            "Anuel AA",
+            "Bad Bunny",
+            "Ñengo Flow"
+          ]
+        },
+        "lb_radio_tags": {
+          "tag_used": "pop",
+          "count": 25
+        },
+        "deezer": {
+          "artist_id": 10583405,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 22,
+          "latency_ms": 1757.6,
+          "top5": [
+            "Bad Bunny - BABY NUEVA",
+            "C. Tangana - No Te Debí Besar",
+            "Bad Bunny - Un Ratito",
+            "KAROL G - LATINA FOREVA",
+            "Bad Bunny - Otra Noche en Miami"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "recent_2024_2026",
+      "artist": "Playboi Carti",
+      "title": "EVILJ0RDAN",
+      "baseline_1eca1da": {
+        "source": "none",
+        "count": 0,
+        "unique_artists": 0,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 3,
+        "latency_ms": 1775.9,
+        "top5": [],
+        "mb_exact_matches": 1
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 597.9
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": null,
+          "area": null,
+          "tags": []
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 0,
+          "unique_artists": 0,
+          "sample_artists": []
+        },
+        "lb_radio_tags": {
+          "tag_used": null,
+          "count": 0
+        },
+        "deezer": {
+          "artist_id": 10002824,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 18,
+          "latency_ms": 1431.6,
+          "top5": [
+            "Playboi Carti - BACKR00MS",
+            "void - WHAT U NEED",
+            "Playboi Carti - BACKD00R",
+            "Yeat - Wat it feel lykë",
+            "Playboi Carti - GOOD CREDIT"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "niche_underground",
+      "artist": "Shabjdeed",
+      "title": "Inn Ann",
+      "baseline_1eca1da": {
+        "source": "none",
+        "count": 0,
+        "unique_artists": 0,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 2,
+        "latency_ms": 943.2,
+        "top5": [],
+        "mb_exact_matches": 0
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 891.3
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": null,
+          "area": null,
+          "tags": []
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 0,
+          "unique_artists": 0,
+          "sample_artists": []
+        },
+        "lb_radio_tags": {
+          "tag_used": null,
+          "count": 0
+        },
+        "deezer": {
+          "artist_id": 130467252,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 25,
+          "latency_ms": 1832.2,
+          "top5": [
+            "Daboor - Fi Ta5",
+            "fakahany - Yaertny (feat. Mohammed Abdel Wahab)",
+            "Daboor - Amina",
+            "TUL8TE - نفس الكلام اللي بغنيه",
+            "Daboor - Inn Ann (feat. Shabjdeed & Al Nather)"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "niche_underground",
+      "artist": "Saint Levant",
+      "title": "Very Few Friends",
+      "baseline_1eca1da": {
+        "source": "labs_recording_search",
+        "count": 3,
+        "unique_artists": 3,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 2,
+        "latency_ms": 1473.2,
+        "top5": [
+          "Taylor Swift - Anti‐Hero",
+          "Drake & 21 Savage - Rich Flex",
+          "Metro Boomin feat. The Weeknd & 21 Savage - Creepin’"
+        ]
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 549.7
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": "015c8b7d-015b-4603-9792-18bb440178ac",
+          "area": "California",
+          "tags": [
+            "hip hop",
+            "r&b",
+            "arabesk rap"
+          ]
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 80,
+          "unique_artists": 9,
+          "sample_artists": [
+            "Saint Levant",
+            "Charli xcx",
+            "Kendrick Lamar",
+            "Playyard",
+            "Dua Lipa"
+          ]
+        },
+        "lb_radio_tags": {
+          "tag_used": "hip hop",
+          "count": 25
+        },
+        "deezer": {
+          "artist_id": 148852642,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 21,
+          "latency_ms": 1548.1,
+          "top5": [
+            "Saint Levant - Jon Carlow Freestyle",
+            "Felukah - Ra2i2a",
+            "Saint Levant - WAIN MAADY WAIN / وين معدي وين",
+            "Masri - North African Prince",
+            "Saint Levant - Haifa in a Tesla"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "niche_underground",
+      "artist": "Oklou",
+      "title": "family and friends",
+      "baseline_1eca1da": {
+        "source": "none",
+        "count": 0,
+        "unique_artists": 0,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 3,
+        "latency_ms": 2160.7,
+        "top5": [],
+        "mb_exact_matches": 2
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 1244.9
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": "13e2db47-3010-48b8-a8b9-667551f37119",
+          "area": "Paris",
+          "tags": [
+            "electronic",
+            "ambient",
+            "experimental",
+            "lo-fi",
+            "ambient trance",
+            "dream pop"
+          ]
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 90,
+          "unique_artists": 9,
+          "sample_artists": [
+            "Oklou",
+            "FKA twigs",
+            "yeule",
+            "Lady Gaga",
+            "Magdalena Bay"
+          ]
+        },
+        "lb_radio_tags": {
+          "tag_used": "electronic",
+          "count": 25
+        },
+        "deezer": {
+          "artist_id": 11060562,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 22,
+          "latency_ms": 1106.4,
+          "top5": [
+            "Oklou - dance 2",
+            "Sophia Stel - Burn",
+            "Oklou - endless",
+            "Oklou - Lurk (Mixed)",
+            "Oklou - plague dogs"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "niche_underground",
+      "artist": "Mk.gee",
+      "title": "Alesis",
+      "baseline_1eca1da": {
+        "source": "none",
+        "count": 0,
+        "unique_artists": 0,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 3,
+        "latency_ms": 1801.7,
+        "top5": [],
+        "mb_exact_matches": 0
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 526.1
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": "262cf0ce-2af2-4686-a8cc-d6b33e97336d",
+          "area": "Los Angeles",
+          "tags": [
+            "neo-psychedelia",
+            "dream pop",
+            "indietronica",
+            "ambient pop",
+            "r&b",
+            "alternative r&b"
+          ]
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 80,
+          "unique_artists": 8,
+          "sample_artists": [
+            "Mk.gee",
+            "SZA",
+            "Goth Babe",
+            "Nilüfer Yanya",
+            "The Marías"
+          ]
+        },
+        "lb_radio_tags": {
+          "tag_used": "neo-psychedelia",
+          "count": 25
+        },
+        "deezer": {
+          "artist_id": 10522875,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 22,
+          "latency_ms": 1431.0,
+          "top5": [
+            "Mk.gee - Overtime (pt 1)",
+            "Men I Trust - Eris (Wait)",
+            "Mk.gee - How many miles",
+            "Tame Impala - The Boat I Row",
+            "Mk.gee - Lonely Fight"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "niche_underground",
+      "artist": "Khruangbin",
+      "title": "Time (You and I)",
+      "baseline_1eca1da": {
+        "source": "labs_recording_search",
+        "count": 38,
+        "unique_artists": 31,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 2,
+        "latency_ms": 1401.8,
+        "top5": [
+          "SAULT - Wildfires",
+          "Caribou - Home",
+          "Phoebe Bridgers - Kyoto",
+          "KOKOROKO - Abusey Junction",
+          "Skinshape - I Won’t Be There"
+        ]
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 827.9
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": null,
+          "area": null,
+          "tags": []
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 0,
+          "unique_artists": 0,
+          "sample_artists": []
+        },
+        "lb_radio_tags": {
+          "tag_used": null,
+          "count": 0
+        },
+        "deezer": {
+          "artist_id": 5328540,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 25,
+          "latency_ms": 1489.6,
+          "top5": [
+            "Khruangbin - The Man Who Took My Sunglasses",
+            "Say She She - Forget Me Not",
+            "Khruangbin - Zionsville",
+            "Skinshape - Take My Time",
+            "Khruangbin - The Infamous Bill"
+          ]
+        }
+      }
+    },
+    {
+      "cohort": "niche_underground",
+      "artist": "Omar Souleyman",
+      "title": "Warni Warni",
+      "baseline_1eca1da": {
+        "source": "labs_recording_search",
+        "count": 1,
+        "unique_artists": 1,
+        "same_artist_count": 0,
+        "same_artist_ratio": 0.0,
+        "calls": 2,
+        "latency_ms": 1486.9,
+        "top5": [
+          "Björk - Crystalline (Omar Souleyman version)"
+        ]
+      },
+      "expanded": {
+        "lb_lookup": {
+          "hit": false,
+          "rec_mbid": null,
+          "artist_mbid": null,
+          "tags": [],
+          "latency_ms": 535.2
+        },
+        "mb_artist_fallback": {
+          "artist_mbid": null,
+          "area": null,
+          "tags": []
+        },
+        "lb_mlhd_similar": {
+          "count": 0,
+          "top3": []
+        },
+        "lb_radio_artist": {
+          "count": 0,
+          "unique_artists": 0,
+          "sample_artists": []
+        },
+        "lb_radio_tags": {
+          "tag_used": null,
+          "count": 0
+        },
+        "deezer": {
+          "artist_id": 397079,
+          "related_artists": 20,
+          "radio_tracks": 30,
+          "radio_unique_artists": 26,
+          "latency_ms": 2165.5,
+          "top5": [
+            "Omar Souleyman - Ma Andi Gherak Mahbuub",
+            "Neta Elkayam - Hak A Mama",
+            "Omar Souleyman - Rahat Al Chant Ymme",
+            "Jowan Safadi - البوليس مش بوليسنا",
+            "Omar Souleyman - Shi Tridin"
+          ]
+        }
+      }
+    }
+  ]
+}
