@@ -1,0 +1,1108 @@
+{
+  "model_params": {
+    "factors": 64,
+    "iterations": 20,
+    "regularization": 0.02,
+    "bm25_k1": 1.2,
+    "bm25_b": 0.75,
+    "feedback_love_boost": 0.5,
+    "ridge_alpha": 3.0,
+    "rel_blend_weight": 0.55,
+    "random_seed": 42,
+    "n_prod_users": 51022,
+    "nnz_prod_interactions": 6134559,
+    "bm25_avg_user_weight": 297.866974
+  },
+  "catalog_stats": {
+    "total_mb_matched_active_artists": 386339,
+    "artists_ge_min_users": 180560,
+    "catalog_total": 150000,
+    "collab_core_count": 138000,
+    "projected_tail_count": 12000
+  },
+  "eval_a_full_temporal_holdout": {
+    "train_days": [
+      "20261209",
+      "20261210",
+      "20261211",
+      "20261212",
+      "20261213",
+      "20261214",
+      "20261215",
+      "20261216"
+    ],
+    "test_days": [
+      "20261217",
+      "20261218"
+    ],
+    "n_train_users": 49353,
+    "n_collab_artists": 138000,
+    "n_eligible_users": 26962,
+    "n_eval_users": 2000,
+    "avg_unseen_future_artists": 18.96,
+    "selected_regularization": 0.02,
+    "als_train_s": 43.38,
+    "regularization_sweep_500u": {
+      "0.02": {
+        "recall@10": 0.0534,
+        "recall@20": 0.0902,
+        "ndcg@10": 0.0884,
+        "ndcg@20": 0.0921,
+        "hitrate@10": 0.46,
+        "coverage@20": 0.0174,
+        "novelty@10_bits": 12.31,
+        "ild@10": 0.2374,
+        "train_s": 41.98
+      },
+      "0.05": {
+        "recall@10": 0.0534,
+        "recall@20": 0.0902,
+        "ndcg@10": 0.0884,
+        "ndcg@20": 0.0921,
+        "hitrate@10": 0.46,
+        "coverage@20": 0.0174,
+        "novelty@10_bits": 12.311,
+        "ild@10": 0.2481,
+        "train_s": 42.61
+      },
+      "0.1": {
+        "recall@10": 0.0534,
+        "recall@20": 0.0902,
+        "ndcg@10": 0.0884,
+        "ndcg@20": 0.0921,
+        "hitrate@10": 0.46,
+        "coverage@20": 0.0174,
+        "novelty@10_bits": 12.311,
+        "ild@10": 0.2647,
+        "train_s": 50.32
+      }
+    },
+    "models": {
+      "popularity": {
+        "recall@10": 0.0184,
+        "recall@20": 0.0328,
+        "ndcg@10": 0.0281,
+        "ndcg@20": 0.031,
+        "hitrate@10": 0.165,
+        "coverage@20": 0.0009,
+        "novelty@10_bits": 10.141,
+        "ild@10": 0.158,
+        "ms_per_user_python": 0.017
+      },
+      "naive_unit_centroid": {
+        "recall@10": 0.0377,
+        "recall@20": 0.0625,
+        "ndcg@10": 0.0503,
+        "ndcg@20": 0.0565,
+        "hitrate@10": 0.267,
+        "coverage@20": 0.1008,
+        "novelty@10_bits": 14.268,
+        "ild@10": 0.1617,
+        "ms_per_user_python": 1.397
+      },
+      "server_als_f32": {
+        "recall@10": 0.0595,
+        "recall@20": 0.0959,
+        "ndcg@10": 0.0804,
+        "ndcg@20": 0.0874,
+        "hitrate@10": 0.3865,
+        "coverage@20": 0.0235,
+        "novelty@10_bits": 12.144,
+        "ild@10": 0.218,
+        "ms_per_user_python": 1.173
+      },
+      "foldin_f32_exact": {
+        "recall@10": 0.0593,
+        "recall@20": 0.097,
+        "ndcg@10": 0.0806,
+        "ndcg@20": 0.0881,
+        "hitrate@10": 0.3875,
+        "coverage@20": 0.0233,
+        "novelty@10_bits": 12.11,
+        "ild@10": 0.2193,
+        "ms_per_user_python": 2.24
+      },
+      "foldin_int8_l2_exact": {
+        "recall@10": 0.0592,
+        "recall@20": 0.0962,
+        "ndcg@10": 0.0806,
+        "ndcg@20": 0.0877,
+        "hitrate@10": 0.387,
+        "coverage@20": 0.0233,
+        "novelty@10_bits": 12.111,
+        "ild@10": 0.2191,
+        "ms_per_user_python": 2.27
+      },
+      "foldin_int8_maxabs_exact": {
+        "recall@10": 0.0592,
+        "recall@20": 0.096,
+        "ndcg@10": 0.0806,
+        "ndcg@20": 0.0877,
+        "hitrate@10": 0.388,
+        "coverage@20": 0.0233,
+        "novelty@10_bits": 12.112,
+        "ild@10": 0.2193,
+        "ms_per_user_python": 2.524
+      },
+      "foldin_int8_l2_ondevice_bm25": {
+        "recall@10": 0.0592,
+        "recall@20": 0.0962,
+        "ndcg@10": 0.0806,
+        "ndcg@20": 0.0877,
+        "hitrate@10": 0.387,
+        "coverage@20": 0.0233,
+        "novelty@10_bits": 12.111,
+        "ild@10": 0.2191,
+        "ms_per_user_python": 2.121
+      }
+    },
+    "retention_and_lift": {
+      "int8_exact_vs_server_recall20_pct": 100.31,
+      "int8_exact_vs_server_ndcg10_pct": 100.25,
+      "int8_ondevice_bm25_vs_server_recall20_pct": 100.31,
+      "int8_ondevice_bm25_vs_server_ndcg10_pct": 100.25,
+      "foldin_lift_over_naive_ndcg10_pct": 60.24
+    }
+  },
+  "eval_b_6k_baseline_comparison": {
+    "n_items": 6000,
+    "n_eval_users": 1500,
+    "avg_unseen_future_artists": 8.94,
+    "server_als_f32": {
+      "recall@10": 0.1103,
+      "recall@20": 0.1761,
+      "ndcg@10": 0.1036,
+      "ndcg@20": 0.1218,
+      "hitrate@10": 0.408,
+      "coverage@20": 0.4228,
+      "novelty@10_bits": 11.029,
+      "ild@10": 0.5081
+    },
+    "naive_unit_centroid": {
+      "recall@10": 0.0693,
+      "recall@20": 0.108,
+      "ndcg@10": 0.0585,
+      "ndcg@20": 0.0706,
+      "hitrate@10": 0.2647,
+      "coverage@20": 0.8697,
+      "novelty@10_bits": 12.661,
+      "ild@10": 0.3321
+    },
+    "on_device_foldin_int8_l2": {
+      "recall@10": 0.1104,
+      "recall@20": 0.1758,
+      "ndcg@10": 0.1034,
+      "ndcg@20": 0.1219,
+      "hitrate@10": 0.404,
+      "coverage@20": 0.4153,
+      "novelty@10_bits": 10.99,
+      "ild@10": 0.5142
+    },
+    "prior_1day_exp3_als64_reference": {
+      "recall@10": 0.1169,
+      "recall@20": 0.1846,
+      "ndcg@10": 0.0898,
+      "hitrate@10": 0.3213
+    },
+    "prior_1day_exp6_foldin_i8_reference": {
+      "recall@10": 0.1052,
+      "recall@20": 0.1699,
+      "ndcg@10": 0.0834
+    }
+  },
+  "eval_c_quantization_validation": {
+    "n_vectors": 150000,
+    "l2_int8_f16norm": {
+      "cosine_mean": 0.999837,
+      "cosine_p05": 0.999806,
+      "cosine_p01": 0.999793,
+      "cosine_min": 0.999755,
+      "norm_rel_err_mean": 0.001845,
+      "norm_rel_err_p99": 0.005811,
+      "knn_overlap_overall_top10": 0.9557,
+      "knn_overlap_overall_top20": 0.9631,
+      "knn_overlap_by_stratum": {
+        "head_top5k": {
+          "top10_overlap": 0.9655,
+          "top20_overlap": 0.9735
+        },
+        "mid_5k_50k": {
+          "top10_overlap": 0.96,
+          "top20_overlap": 0.9675
+        },
+        "tail_50k_end": {
+          "top10_overlap": 0.9415,
+          "top20_overlap": 0.9482
+        }
+      }
+    },
+    "maxabs_int8_reference": {
+      "cosine_mean": 0.999984,
+      "cosine_p01": 0.999968
+    }
+  },
+  "eval_d_coldstart_projector_validation": {
+    "vocab_size": 3072,
+    "vocab_breakdown": {
+      "genres": 932,
+      "tags": 1986,
+      "countries": 135,
+      "eras": 13,
+      "types": 6
+    },
+    "collab_artists_with_features": 130436,
+    "collab_feature_coverage_pct": 94.52,
+    "val_heldout_artists": 13043,
+    "ridge_alpha_sweep_cos": {
+      "1.0": 0.6187,
+      "3.0": 0.6189,
+      "5.0": 0.6186,
+      "10.0": 0.6174,
+      "25.0": 0.6138
+    },
+    "selected_ridge_alpha": 3.0,
+    "val_semantic_only_mean_cos": 0.6189,
+    "val_semantic_only_median_cos": 0.6276,
+    "val_random_pair_baseline_cos": 0.3471,
+    "val_semantic_top50_neighbor_recall": 0.0772,
+    "val_artists_with_core_rels": 2282,
+    "val_rel_subset_semantic_only_cos": 0.6796,
+    "val_rel_subset_rel_only_cos": 0.6888,
+    "val_rel_subset_blended_cos": 0.7463,
+    "tail_artists_embedded": 12000,
+    "tail_artists_with_rel_bridge": 3173,
+    "tail_target_norm": 0.0219
+  },
+  "eval_e_global_coverage_audit": {
+    "total_artists": 150000,
+    "unique_countries": 210,
+    "artists_with_country": 123570,
+    "artists_with_curated_genres": 70052,
+    "artists_with_aliases": 52296,
+    "top_25_countries": [
+      [
+        "US",
+        40011
+      ],
+      [
+        "GB",
+        14940
+      ],
+      [
+        "JP",
+        7794
+      ],
+      [
+        "DE",
+        7416
+      ],
+      [
+        "FR",
+        5567
+      ],
+      [
+        "CA",
+        4130
+      ],
+      [
+        "SE",
+        3216
+      ],
+      [
+        "AU",
+        3183
+      ],
+      [
+        "IT",
+        2837
+      ],
+      [
+        "NL",
+        2564
+      ],
+      [
+        "RU",
+        2339
+      ],
+      [
+        "ES",
+        2297
+      ],
+      [
+        "BR",
+        2130
+      ],
+      [
+        "KR",
+        1718
+      ],
+      [
+        "BE",
+        1436
+      ],
+      [
+        "FI",
+        1300
+      ],
+      [
+        "NO",
+        1180
+      ],
+      [
+        "PL",
+        1168
+      ],
+      [
+        "DK",
+        950
+      ],
+      [
+        "MX",
+        892
+      ],
+      [
+        "IN",
+        885
+      ],
+      [
+        "AR",
+        830
+      ],
+      [
+        "AT",
+        771
+      ],
+      [
+        "TR",
+        721
+      ],
+      [
+        "CH",
+        719
+      ]
+    ],
+    "top_30_genres": [
+      [
+        "electronic",
+        5205
+      ],
+      [
+        "hip hop",
+        5049
+      ],
+      [
+        "downtempo",
+        4697
+      ],
+      [
+        "pop",
+        4537
+      ],
+      [
+        "boom bap",
+        4289
+      ],
+      [
+        "chillwave",
+        4228
+      ],
+      [
+        "rock",
+        4204
+      ],
+      [
+        "jazz",
+        4168
+      ],
+      [
+        "alternative rock",
+        2986
+      ],
+      [
+        "indie rock",
+        2464
+      ],
+      [
+        "ambient",
+        2069
+      ],
+      [
+        "folk",
+        2031
+      ],
+      [
+        "metal",
+        1822
+      ],
+      [
+        "indie pop",
+        1679
+      ],
+      [
+        "punk",
+        1535
+      ],
+      [
+        "classical",
+        1505
+      ],
+      [
+        "death metal",
+        1483
+      ],
+      [
+        "black metal",
+        1428
+      ],
+      [
+        "singer songwriter",
+        1325
+      ],
+      [
+        "hard rock",
+        1320
+      ],
+      [
+        "pop rock",
+        1273
+      ],
+      [
+        "dance",
+        1269
+      ],
+      [
+        "experimental",
+        1136
+      ],
+      [
+        "drum and bass",
+        1126
+      ],
+      [
+        "house",
+        1116
+      ],
+      [
+        "soul",
+        1059
+      ],
+      [
+        "heavy metal",
+        1052
+      ],
+      [
+        "country",
+        1044
+      ],
+      [
+        "r b",
+        1036
+      ],
+      [
+        "j pop",
+        985
+      ]
+    ],
+    "era_distribution": [
+      [
+        "1600s",
+        1
+      ],
+      [
+        "1610s",
+        4
+      ],
+      [
+        "1620s",
+        4
+      ],
+      [
+        "1630s",
+        3
+      ],
+      [
+        "1640s",
+        3
+      ],
+      [
+        "1650s",
+        5
+      ],
+      [
+        "1660s",
+        4
+      ],
+      [
+        "1670s",
+        8
+      ],
+      [
+        "1680s",
+        4
+      ],
+      [
+        "1690s",
+        4
+      ],
+      [
+        "1700s",
+        8
+      ],
+      [
+        "1710s",
+        2
+      ],
+      [
+        "1720s",
+        1
+      ],
+      [
+        "1730s",
+        5
+      ],
+      [
+        "1740s",
+        2
+      ],
+      [
+        "1750s",
+        5
+      ],
+      [
+        "1760s",
+        3
+      ],
+      [
+        "1770s",
+        5
+      ],
+      [
+        "1780s",
+        5
+      ],
+      [
+        "1790s",
+        4
+      ],
+      [
+        "1800s",
+        10
+      ],
+      [
+        "1810s",
+        12
+      ],
+      [
+        "1820s",
+        12
+      ],
+      [
+        "1830s",
+        11
+      ],
+      [
+        "1840s",
+        24
+      ],
+      [
+        "1850s",
+        19
+      ],
+      [
+        "1860s",
+        24
+      ],
+      [
+        "1870s",
+        25
+      ],
+      [
+        "1880s",
+        49
+      ],
+      [
+        "1890s",
+        66
+      ],
+      [
+        "1900s",
+        94
+      ],
+      [
+        "1910s",
+        177
+      ],
+      [
+        "1920s",
+        341
+      ],
+      [
+        "1930s",
+        526
+      ],
+      [
+        "1940s",
+        955
+      ],
+      [
+        "1950s",
+        1628
+      ],
+      [
+        "1960s",
+        4104
+      ],
+      [
+        "1970s",
+        5393
+      ],
+      [
+        "1980s",
+        7966
+      ],
+      [
+        "1990s",
+        14103
+      ],
+      [
+        "2000s",
+        18379
+      ],
+      [
+        "2010s",
+        18794
+      ],
+      [
+        "2020s",
+        6317
+      ]
+    ],
+    "non_latin_script_presence": {
+      "cjk_hangul_kana": 8335,
+      "cyrillic": 2321,
+      "arabic_script": 329
+    },
+    "nearest_neighbor_sanity_probes": {
+      "Radiohead": [
+        {
+          "name": "Nirvana",
+          "country": "US",
+          "cos": 0.9242
+        },
+        {
+          "name": "Gorillaz",
+          "country": "GB",
+          "cos": 0.9095
+        },
+        {
+          "name": "Arctic Monkeys",
+          "country": "GB",
+          "cos": 0.9074
+        },
+        {
+          "name": "The Strokes",
+          "country": "US",
+          "cos": 0.8958
+        },
+        {
+          "name": "Pixies",
+          "country": "US",
+          "cos": 0.8923
+        },
+        {
+          "name": "The Smiths",
+          "country": "GB",
+          "cos": 0.8922
+        },
+        {
+          "name": "The Smashing Pumpkins",
+          "country": "US",
+          "cos": 0.8883
+        },
+        {
+          "name": "Oasis",
+          "country": "GB",
+          "cos": 0.8878
+        }
+      ],
+      "Kendrick Lamar": [
+        {
+          "name": "Ye",
+          "country": "US",
+          "cos": 0.9582
+        },
+        {
+          "name": "Tyler, The Creator",
+          "country": "US",
+          "cos": 0.9464
+        },
+        {
+          "name": "Childish Gambino",
+          "country": "US",
+          "cos": 0.9358
+        },
+        {
+          "name": "J. Cole",
+          "country": "US",
+          "cos": 0.9289
+        },
+        {
+          "name": "Drake",
+          "country": "CA",
+          "cos": 0.9187
+        },
+        {
+          "name": "Mac Miller",
+          "country": "US",
+          "cos": 0.9187
+        },
+        {
+          "name": "The Weeknd",
+          "country": "CA",
+          "cos": 0.9109
+        },
+        {
+          "name": "A$AP Rocky",
+          "country": "US",
+          "cos": 0.9108
+        }
+      ],
+      "Miles Davis": [
+        {
+          "name": "John Coltrane",
+          "country": "US",
+          "cos": 0.9767
+        },
+        {
+          "name": "Herbie Hancock",
+          "country": "US",
+          "cos": 0.9661
+        },
+        {
+          "name": "Miles Davis Quintet",
+          "country": "US",
+          "cos": 0.9601
+        },
+        {
+          "name": "Charles Mingus",
+          "country": "US",
+          "cos": 0.9552
+        },
+        {
+          "name": "The Dave Brubeck Quartet",
+          "country": "US",
+          "cos": 0.9507
+        },
+        {
+          "name": "Thelonious Monk",
+          "country": "US",
+          "cos": 0.9442
+        },
+        {
+          "name": "Art Blakey & The Jazz Messengers",
+          "country": "US",
+          "cos": 0.9415
+        },
+        {
+          "name": "Stan Getz",
+          "country": "US",
+          "cos": 0.9388
+        }
+      ],
+      "Daft Punk": [
+        {
+          "name": "Gorillaz",
+          "country": "GB",
+          "cos": 0.9414
+        },
+        {
+          "name": "Justice",
+          "country": "FR",
+          "cos": 0.8966
+        },
+        {
+          "name": "MGMT",
+          "country": "US",
+          "cos": 0.8873
+        },
+        {
+          "name": "Tame Impala",
+          "country": "AU",
+          "cos": 0.8681
+        },
+        {
+          "name": "Michael Jackson",
+          "country": "US",
+          "cos": 0.8636
+        },
+        {
+          "name": "Radiohead",
+          "country": "GB",
+          "cos": 0.8604
+        },
+        {
+          "name": "Kavinsky",
+          "country": "FR",
+          "cos": 0.8575
+        },
+        {
+          "name": "M83",
+          "country": "FR",
+          "cos": 0.8529
+        }
+      ],
+      "Taylor Swift": [
+        {
+          "name": "Sabrina Carpenter",
+          "country": "US",
+          "cos": 0.9329
+        },
+        {
+          "name": "Katy Perry",
+          "country": "US",
+          "cos": 0.9327
+        },
+        {
+          "name": "MILEY",
+          "country": "US",
+          "cos": 0.931
+        },
+        {
+          "name": "Ariana Grande",
+          "country": "US",
+          "cos": 0.9243
+        },
+        {
+          "name": "Lady Gaga",
+          "country": "US",
+          "cos": 0.9185
+        },
+        {
+          "name": "Olivia Rodrigo",
+          "country": "US",
+          "cos": 0.9118
+        },
+        {
+          "name": "Dua Lipa",
+          "country": "GB",
+          "cos": 0.9113
+        },
+        {
+          "name": "Billie Eilish",
+          "country": "US",
+          "cos": 0.8997
+        }
+      ],
+      "Metallica": [
+        {
+          "name": "Iron Maiden",
+          "country": "GB",
+          "cos": 0.9431
+        },
+        {
+          "name": "Black Sabbath",
+          "country": "GB",
+          "cos": 0.9424
+        },
+        {
+          "name": "Ozzy Osbourne",
+          "country": "GB",
+          "cos": 0.9405
+        },
+        {
+          "name": "Megadeth",
+          "country": "US",
+          "cos": 0.9345
+        },
+        {
+          "name": "Rage Against the Machine",
+          "country": "US",
+          "cos": 0.9278
+        },
+        {
+          "name": "Guns N’ Roses",
+          "country": "US",
+          "cos": 0.924
+        },
+        {
+          "name": "Nirvana",
+          "country": "US",
+          "cos": 0.9228
+        },
+        {
+          "name": "AC/DC",
+          "country": "AU",
+          "cos": 0.9212
+        }
+      ],
+      "Bad Bunny": [
+        {
+          "name": "KAROL G",
+          "country": "CO",
+          "cos": 0.931
+        },
+        {
+          "name": "J Balvin",
+          "country": "CO",
+          "cos": 0.8914
+        },
+        {
+          "name": "ROSALÍA",
+          "country": "ES",
+          "cos": 0.8888
+        },
+        {
+          "name": "Rauw Alejandro",
+          "country": "PR",
+          "cos": 0.8718
+        },
+        {
+          "name": "Kio DJ",
+          "country": "AE",
+          "cos": 0.8656
+        },
+        {
+          "name": "Daddy Yankee",
+          "country": "PR",
+          "cos": 0.8546
+        },
+        {
+          "name": "Tainy",
+          "country": "PR",
+          "cos": 0.8373
+        },
+        {
+          "name": "Bizarrap",
+          "country": "AR",
+          "cos": 0.829
+        }
+      ],
+      "Burna Boy": [
+        {
+          "name": "Fireboy DML",
+          "country": "NG",
+          "cos": 0.9263
+        },
+        {
+          "name": "Rema",
+          "country": "NG",
+          "cos": 0.9232
+        },
+        {
+          "name": "Omah Lay",
+          "country": "NG",
+          "cos": 0.9161
+        },
+        {
+          "name": "Wizkid",
+          "country": "NG",
+          "cos": 0.9112
+        },
+        {
+          "name": "Ayra Starr",
+          "country": "NG",
+          "cos": 0.9099
+        },
+        {
+          "name": "Asake",
+          "country": "NG",
+          "cos": 0.9003
+        },
+        {
+          "name": "Mr Jayvic",
+          "country": "GB",
+          "cos": 0.8998
+        },
+        {
+          "name": "Komo",
+          "country": "GB",
+          "cos": 0.8989
+        }
+      ],
+      "Johann Sebastian Bach": [
+        {
+          "name": "Johann Georg Albrechtsberger",
+          "country": "AT",
+          "cos": 0.975
+        },
+        {
+          "name": "Carl Czerny",
+          "country": "AT",
+          "cos": 0.9684
+        },
+        {
+          "name": "Alexandre Guilmant",
+          "country": "FR",
+          "cos": 0.9619
+        },
+        {
+          "name": "Iwan Knorr",
+          "country": "DE",
+          "cos": 0.9614
+        },
+        {
+          "name": "Antoine François Marmontel",
+          "country": "FR",
+          "cos": 0.96
+        },
+        {
+          "name": "Erkki Melartin",
+          "country": "FI",
+          "cos": 0.9588
+        },
+        {
+          "name": "Ludwig van Beethoven",
+          "country": "DE",
+          "cos": 0.9578
+        },
+        {
+          "name": "Antonio Salieri",
+          "country": "IT",
+          "cos": 0.9571
+        }
+      ],
+      "Khruangbin": [
+        {
+          "name": "SAULT",
+          "country": "GB",
+          "cos": 0.9108
+        },
+        {
+          "name": "Menahan Street Band",
+          "country": "US",
+          "cos": 0.9097
+        },
+        {
+          "name": "Tom Misch",
+          "country": "GB",
+          "cos": 0.9028
+        },
+        {
+          "name": "Dope Lemon",
+          "country": "AU",
+          "cos": 0.889
+        },
+        {
+          "name": "El Michels Affair",
+          "country": "US",
+          "cos": 0.8876
+        },
+        {
+          "name": "Skinshape",
+          "country": "GB",
+          "cos": 0.8854
+        },
+        {
+          "name": "Hermanos Gutiérrez",
+          "country": "CH",
+          "cos": 0.8852
+        },
+        {
+          "name": "Durand Jones & The Indications",
+          "country": "US",
+          "cos": 0.8834
+        }
+      ]
+    }
+  }
+}

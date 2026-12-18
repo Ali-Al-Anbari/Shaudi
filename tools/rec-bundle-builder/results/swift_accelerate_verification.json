@@ -1,0 +1,12 @@
+{
+  "bundle_version" : "1.0.0",
+  "chunked_int8_amx_scan_ms" : 2.6890000000000001,
+  "factors" : 64,
+  "lapack_dposv_foldin_ms" : 0.19500000000000001,
+  "n_artists" : 150000,
+  "projector_vocab_size" : 3072,
+  "scratch_ram_kb" : 1024,
+  "swift_accelerate_verified" : true,
+  "top_row_id" : 0,
+  "top_score" : 0.71260000000000001
+}

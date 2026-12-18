@@ -1,0 +1,34 @@
+{
+  "ok": true,
+  "archive_verified": "shaudi-rec-bundle-v1-1.0.0.tar.zst",
+  "archive_sha256": "8d72075ad47a9103e271ff2de7ef2b1ee24afa33e7c52c586b3ff06778496d57",
+  "payload_files_verified": 6,
+  "yty_symmetry_err": 0.0,
+  "yty_min_eigenvalue_with_reg": 17.287857,
+  "sqlite_integrity": "ok",
+  "smoke_foldin_seeds": [
+    "Radiohead",
+    "Portishead",
+    "Massive Attack"
+  ],
+  "smoke_foldin_top5": [
+    "Pink Floyd",
+    "Gorillaz",
+    "Björk",
+    "Nirvana",
+    "The Smashing Pumpkins"
+  ],
+  "smoke_coldstart_tokens": [
+    "g:dream pop",
+    "g:shoegaze",
+    "a:GB",
+    "e:2020"
+  ],
+  "smoke_coldstart_top5": [
+    "Lilies on Mars",
+    "Soot Sprite",
+    "Даша и Серёжа",
+    "Eya Patterns",
+    "Charm"
+  ]
+}

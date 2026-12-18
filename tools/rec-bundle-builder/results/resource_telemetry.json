@@ -1,0 +1,408 @@
+{
+  "host": {
+    "ram_gb": 8.0,
+    "cpu_logical": 8,
+    "cpu_physical": 8
+  },
+  "stages": [
+    {
+      "stage": "ingest_mb_areas",
+      "duration_s": 6.1,
+      "peak_rss_mb": 281.1,
+      "end_rss_mb": 281.1,
+      "peak_sys_mem_used_pct": 85.6,
+      "peak_cpu_pct": 97.1,
+      "avg_cpu_pct": 78.7,
+      "peak_work_dir_mb": 131.1,
+      "end_work_dir_mb": 96.1,
+      "min_disk_free_gb": 40.81,
+      "extra": {
+        "total_areas": 120214,
+        "resolved_iso_country": 120187
+      }
+    },
+    {
+      "stage": "ingest_mb_artists",
+      "duration_s": 1106.95,
+      "peak_rss_mb": 793.9,
+      "end_rss_mb": 660.7,
+      "peak_sys_mem_used_pct": 87.9,
+      "peak_cpu_pct": 308.7,
+      "avg_cpu_pct": 28.6,
+      "peak_work_dir_mb": 2064.3,
+      "end_work_dir_mb": 250.9,
+      "min_disk_free_gb": 38.94,
+      "extra": {
+        "mb_dump_version": "20261216-001001",
+        "total_artists": 3071975,
+        "with_genres": 224089,
+        "with_tags": 276951,
+        "with_country": 1568370,
+        "with_relations": 742201,
+        "with_aliases": 307702
+      }
+    },
+    {
+      "stage": "ingest_spark_incrementals",
+      "duration_s": 2143.56,
+      "peak_rss_mb": 1561.4,
+      "end_rss_mb": 1360.4,
+      "peak_sys_mem_used_pct": 87.5,
+      "peak_cpu_pct": 402.2,
+      "avg_cpu_pct": 8.6,
+      "peak_work_dir_mb": 1902.3,
+      "end_work_dir_mb": 1017.8,
+      "min_disk_free_gb": 38.88,
+      "extra": {
+        "days_ingested": 10,
+        "total_mbid_plays": 106198150,
+        "unique_users": 51146,
+        "unique_mbid_artists": 386682,
+        "recording_to_artist_rows": 4765595,
+        "user_name_to_id_rows": 0,
+        "daily_dumps": [
+          {
+            "day": "20261209",
+            "filename": "listenbrainz-spark-dump-2837-20261209-000003-incremental.tar",
+            "sha256": "46200ed528f3d6d3ceaab3f6d8d59e8c30ce913b69c1bc8a5bc1b80e38231137",
+            "raw_listens": 17973473,
+            "mbid_plays": 15321667,
+            "pairs": 950517,
+            "users": 32329,
+            "artists": 165149,
+            "columns": [
+              "listened_at",
+              "created",
+              "user_id",
+              "recording_msid",
+              "artist_name",
+              "artist_credit_id",
+              "release_name",
+              "release_mbid",
+              "recording_name",
+              "recording_mbid",
+              "artist_credit_mbids"
+            ]
+          },
+          {
+            "day": "20261210",
+            "filename": "listenbrainz-spark-dump-2839-20261210-000002-incremental.tar",
+            "sha256": "fcc2ea86f208775669a07ba82ebe7fd49686c83d9563f6bae70dd0e9b6838231",
+            "raw_listens": 13725692,
+            "mbid_plays": 11392983,
+            "pairs": 917774,
+            "users": 33051,
+            "artists": 157537,
+            "columns": [
+              "listened_at",
+              "created",
+              "user_id",
+              "recording_msid",
+              "artist_name",
+              "artist_credit_id",
+              "release_name",
+              "release_mbid",
+              "recording_name",
+              "recording_mbid",
+              "artist_credit_mbids"
+            ]
+          },
+          {
+            "day": "20261211",
+            "filename": "listenbrainz-spark-dump-2841-20261211-000002-incremental.tar",
+            "sha256": "3950e4327fd0488f613963530c6060fd48695c6603cceb44ce7391924f409b0e",
+            "raw_listens": 14518223,
+            "mbid_plays": 12185793,
+            "pairs": 957812,
+            "users": 33949,
+            "artists": 155232,
+            "columns": [
+              "listened_at",
+              "created",
+              "user_id",
+              "recording_msid",
+              "artist_name",
+              "artist_credit_id",
+              "release_name",
+              "release_mbid",
+              "recording_name",
+              "recording_mbid",
+              "artist_credit_mbids"
+            ]
+          },
+          {
+            "day": "20261212",
+            "filename": "listenbrainz-spark-dump-2843-20261212-000002-incremental.tar",
+            "sha256": "35a5b3c791fb1eec0ba8d263377b07399ea9bead272570dc58a7f532a7d35120",
+            "raw_listens": 10036972,
+            "mbid_plays": 8117912,
+            "pairs": 758626,
+            "users": 33565,
+            "artists": 129267,
+            "columns": [
+              "listened_at",
+              "created",
+              "user_id",
+              "recording_msid",
+              "artist_name",
+              "artist_credit_id",
+              "release_name",
+              "release_mbid",
+              "recording_name",
+              "recording_mbid",
+              "artist_credit_mbids"
+            ]
+          },
+          {
+            "day": "20261213",
+            "filename": "listenbrainz-spark-dump-2845-20261213-000002-incremental.tar",
+            "sha256": "bd49855e7985f7cf9cf8a6dce42a91cf2f15c30ee86760880cc17ba442f6ac37",
+            "raw_listens": 12265557,
+            "mbid_plays": 10085101,
+            "pairs": 774544,
+            "users": 31925,
+            "artists": 141617,
+            "columns": [
+              "listened_at",
+              "created",
+              "user_id",
+              "recording_msid",
+              "artist_name",
+              "artist_credit_id",
+              "release_name",
+              "release_mbid",
+              "recording_name",
+              "recording_mbid",
+              "artist_credit_mbids"
+            ]
+          },
+          {
+            "day": "20261214",
+            "filename": "listenbrainz-spark-dump-2847-20261214-000002-incremental.tar",
+            "sha256": "c62c7dc1429a380a39abf24cb3040a45ec212893d75c14017180ca587db58771",
+            "raw_listens": 10921266,
+            "mbid_plays": 9019465,
+            "pairs": 721839,
+            "users": 31498,
+            "artists": 131322,
+            "columns": [
+              "listened_at",
+              "created",
+              "user_id",
+              "recording_msid",
+              "artist_name",
+              "artist_credit_id",
+              "release_name",
+              "release_mbid",
+              "recording_name",
+              "recording_mbid",
+              "artist_credit_mbids"
+            ]
+          },
+          {
+            "day": "20261215",
+            "filename": "listenbrainz-spark-dump-2849-20261215-000003-incremental.tar",
+            "sha256": "3ba5a32465a6481089b14df0369d22094c0de25267503a0ab3fd74a80971f242",
+            "raw_listens": 11340793,
+            "mbid_plays": 9248612,
+            "pairs": 834495,
+            "users": 33905,
+            "artists": 141504,
+            "columns": [
+              "listened_at",
+              "created",
+              "user_id",
+              "recording_msid",
+              "artist_name",
+              "artist_credit_id",
+              "release_name",
+              "release_mbid",
+              "recording_name",
+              "recording_mbid",
+              "artist_credit_mbids"
+            ]
+          },
+          {
+            "day": "20261216",
+            "filename": "listenbrainz-spark-dump-2853-20261216-000002-incremental.tar",
+            "sha256": "77442f6eb375e5ae8b0f7169e67701b5a0db0e7057ce74a9520324202ec43d61",
+            "raw_listens": 15096360,
+            "mbid_plays": 11898712,
+            "pairs": 927392,
+            "users": 34100,
+            "artists": 160238,
+            "columns": [
+              "listened_at",
+              "created",
+              "user_id",
+              "recording_msid",
+              "artist_name",
+              "artist_credit_id",
+              "release_name",
+              "release_mbid",
+              "recording_name",
+              "recording_mbid",
+              "artist_credit_mbids"
+            ]
+          },
+          {
+            "day": "20261217",
+            "filename": "listenbrainz-spark-dump-2855-20261217-000002-incremental.tar",
+            "sha256": "7a75da203d2e990b0e1e3479ab7b8774d7a5793ca01e055e7ed08ceb1f54fd53",
+            "raw_listens": 13464220,
+            "mbid_plays": 11066875,
+            "pairs": 846449,
+            "users": 33984,
+            "artists": 136460,
+            "columns": [
+              "listened_at",
+              "created",
+              "user_id",
+              "recording_msid",
+              "artist_name",
+              "artist_credit_id",
+              "release_name",
+              "release_mbid",
+              "recording_name",
+              "recording_mbid",
+              "artist_credit_mbids"
+            ]
+          },
+          {
+            "day": "20261218",
+            "filename": "listenbrainz-spark-dump-2857-20261218-000002-incremental.tar",
+            "sha256": "ed5f401f4ab0938bce9dcfcfbc8f1abe7db5553c3f8c34426357be58d67010dc",
+            "raw_listens": 9853429,
+            "mbid_plays": 7861030,
+            "pairs": 756524,
+            "users": 34008,
+            "artists": 127705,
+            "columns": [
+              "listened_at",
+              "created",
+              "user_id",
+              "recording_msid",
+              "artist_name",
+              "artist_credit_id",
+              "release_name",
+              "release_mbid",
+              "recording_name",
+              "recording_mbid",
+              "artist_credit_mbids"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "stage": "ingest_feedback",
+      "duration_s": 18.38,
+      "peak_rss_mb": 1591.7,
+      "end_rss_mb": 1591.7,
+      "peak_sys_mem_used_pct": 76.6,
+      "peak_cpu_pct": 110.2,
+      "avg_cpu_pct": 72.7,
+      "peak_work_dir_mb": 1017.8,
+      "end_work_dir_mb": 924.9,
+      "min_disk_free_gb": 38.99,
+      "extra": {
+        "feedback_version": "20261218-021503",
+        "total_feedback_records_scanned": 7518188,
+        "recording_mbid_feedback_records": 3838,
+        "matched_recording_mbid_records": 3461,
+        "artists_with_feedback": 1161,
+        "user_artist_love_pairs": 0
+      }
+    },
+    {
+      "stage": "select_catalog",
+      "duration_s": 5.29,
+      "peak_rss_mb": 1749.5,
+      "end_rss_mb": 1736.7,
+      "peak_sys_mem_used_pct": 79.4,
+      "peak_cpu_pct": 358.5,
+      "avg_cpu_pct": 213.8,
+      "peak_work_dir_mb": 924.9,
+      "end_work_dir_mb": 924.9,
+      "min_disk_free_gb": 39.08,
+      "extra": {
+        "total_mb_matched_active_artists": 386339,
+        "artists_ge_min_users": 180560,
+        "catalog_total": 150000,
+        "collab_core_count": 138000,
+        "projected_tail_count": 12000
+      }
+    },
+    {
+      "stage": "evaluate_temporal_holdout",
+      "duration_s": 243.88,
+      "peak_rss_mb": 1737.3,
+      "end_rss_mb": 682.0,
+      "peak_sys_mem_used_pct": 87.7,
+      "peak_cpu_pct": 260.5,
+      "avg_cpu_pct": 99.0,
+      "peak_work_dir_mb": 924.9,
+      "end_work_dir_mb": 924.9,
+      "min_disk_free_gb": 39.06,
+      "extra": {
+        "selected_reg": 0.02,
+        "full_catalog_foldin_i8_ndcg10": 0.0806,
+        "full_catalog_foldin_i8_recall20": 0.0962
+      }
+    },
+    {
+      "stage": "train_production_als",
+      "duration_s": 56.05,
+      "peak_rss_mb": 1511.2,
+      "end_rss_mb": 847.2,
+      "peak_sys_mem_used_pct": 86.4,
+      "peak_cpu_pct": 304.2,
+      "avg_cpu_pct": 102.7,
+      "peak_work_dir_mb": 924.9,
+      "end_work_dir_mb": 924.9,
+      "min_disk_free_gb": 39.06,
+      "extra": {
+        "n_prod_users": 51022,
+        "n_collab_artists": 138000,
+        "nnz_interactions": 6134559,
+        "regularization": 0.02,
+        "train_s": 46.82
+      }
+    },
+    {
+      "stage": "project_and_validate",
+      "duration_s": 12.44,
+      "peak_rss_mb": 1468.6,
+      "end_rss_mb": 910.7,
+      "peak_sys_mem_used_pct": 82.9,
+      "peak_cpu_pct": 101.6,
+      "avg_cpu_pct": 90.3,
+      "peak_work_dir_mb": 1000.3,
+      "end_work_dir_mb": 1000.3,
+      "min_disk_free_gb": 38.99,
+      "extra": {
+        "total_embedded_artists": 150000,
+        "quant_l2_cosine_mean": 0.999837,
+        "quant_l2_top10_overlap": 0.9557
+      }
+    },
+    {
+      "stage": "package_bundle",
+      "duration_s": 5.61,
+      "peak_rss_mb": 857.5,
+      "end_rss_mb": 597.0,
+      "peak_sys_mem_used_pct": 78.0,
+      "peak_cpu_pct": 103.4,
+      "avg_cpu_pct": 46.2,
+      "peak_work_dir_mb": 1000.3,
+      "end_work_dir_mb": 1000.3,
+      "min_disk_free_gb": 38.92,
+      "extra": {
+        "total_uncompressed_mb": 40.82,
+        "archive_mb": 23.38,
+        "sqlite_mb": 30.04,
+        "archive_sha256": "8d72075ad47a9103e271ff2de7ef2b1ee24afa33e7c52c586b3ff06778496d57"
+      }
+    }
+  ]
+}
