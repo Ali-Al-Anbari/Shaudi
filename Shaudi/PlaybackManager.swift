@@ -38,6 +38,9 @@ enum RecommendationSessionValidity {
 private final class WeakReference<Value: AnyObject>: @unchecked Sendable {
     weak var value: Value?
 
+    // Works around a Swift 6.3 optimiser crash (EarlyPerfInliner) that breaks Release builds.
+    @inline(never) deinit {}
+
     init(_ value: Value) {
         self.value = value
     }
