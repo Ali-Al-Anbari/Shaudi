@@ -65,6 +65,8 @@ final class ScreenSnapshotTests: XCTestCase {
 
     func testExistingScreens() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["SHAUDI_SNAPSHOT"] == "1", "Opt-in; set SHAUDI_SNAPSHOT=1")
+        await OfficialArtworkResolver.shared.clearCache()
+        OfficialArtworkService.shared.clearMemoryCaches()
         let container = try ScreenSnapshot.container()
         let playback = PlaybackManager()
         let size = CGSize(width: 430, height: 932)
@@ -76,6 +78,24 @@ final class ScreenSnapshotTests: XCTestCase {
         attach(try await ScreenSnapshot.render(wrap(SearchView()), size: size), "existing-search")
         attach(try await ScreenSnapshot.render(wrap(PlaylistsView()), size: size), "existing-playlists")
         attach(try await ScreenSnapshot.render(wrap(SettingsView()), size: size), "existing-settings")
+    }
+
+    func testNowPlayingAndQueueArtworkScreens() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["SHAUDI_SNAPSHOT"] == "1", "Opt-in; set SHAUDI_SNAPSHOT=1")
+        let container = try ScreenSnapshot.container()
+        let playback = PlaybackManager()
+        let sample = ScreenSnapshot.samples[0] // Queen - Bohemian Rhapsody
+        let thumb = URL(string: "https://i.ytimg.com/vi/\(sample.id)/hqdefault.jpg")
+        playback.seedManualSearchForTesting(
+            PlayableTrack(youtubeVideoID: sample.id, title: sample.title, channelTitle: sample.artist, thumbnailURL: thumb, duration: 354)
+        )
+        let size = CGSize(width: 430, height: 932)
+        func wrap<V: View>(_ view: V) -> some View {
+            view.environmentObject(playback).environmentObject(AppearanceSettings.shared).modelContainer(container)
+                .tint(AppearanceSettings.shared.primaryColor).background(ShaudiTheme.dashboardBackground)
+        }
+        attach(try await ScreenSnapshot.render(wrap(NowPlayingView(playbackManager: playback)), size: size, settle: 4), "artwork-now-playing")
+        attach(try await ScreenSnapshot.render(wrap(QueueView(playbackManager: playback)), size: size, settle: 4), "artwork-queue")
     }
 }
 
@@ -173,6 +193,8 @@ final class RadioSnapshotTests: XCTestCase {
     /// The playback bar with a station playing: short name, a long name, and the bar without Radio for comparison.
     func testPlaybackBar() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["SHAUDI_SNAPSHOT"] == "1", "Opt-in; set SHAUDI_SNAPSHOT=1")
+        await OfficialArtworkResolver.shared.clearCache()
+        OfficialArtworkService.shared.clearMemoryCaches()
         let container = try ScreenSnapshot.container()
         let (store, stations) = store(populated: true)
         let long = store.station(seededBy: SongIdentity(artist: "Fairuz", title: "Sa’alouni El Nas"), videoID: "x", artworkURL: nil)
