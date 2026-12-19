@@ -410,8 +410,18 @@ private struct StatsTrackRow: View {
                 .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .subheadline))
                 .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
                 .multilineTextAlignment(.trailing)
+
+            Menu {
+                RadioSongMenuItems { RadioSongRef(track: track) }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.headline)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Song actions")
         }
-        .padding(.vertical, 11)
+        .padding(.vertical, 4)
     }
 
     @ViewBuilder

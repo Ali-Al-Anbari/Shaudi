@@ -513,9 +513,14 @@ final class RadioStationStore: ObservableObject {
 
     func flush() {
         saveTask?.cancel()
-        guard let fileURL, let data = try? JSONEncoder().encode(Snapshot(stations: stations)) else { return }
-        try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        guard let fileURL else { return }
+        do {
+            let data = try JSONEncoder().encode(Snapshot(stations: stations))
+            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch {
+            notice = "Couldn’t save your stations. Free up some space and try again."
+        }
     }
 }
 

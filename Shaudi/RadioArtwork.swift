@@ -26,6 +26,19 @@ final class RadioPalette {
         return color
     }
 
+    /// The glow for what the station actually shows: the listener's own cover if it has one, else its song's artwork.
+    func color(for station: RadioStation) async -> Color? {
+        if let id = station.artworkID, let cover = ArtworkStorage.playlistCover(for: id) {
+            let image: UIImage
+            switch cover {
+            case .image(let value): image = value
+            case .animatedGIF(let value, _): image = value.images?.first ?? value
+            }
+            return await Task.detached(priority: .utility) { Self.dominant(of: image) }.value
+        }
+        return await color(videoID: station.seedVideoID, url: station.artworkURL)
+    }
+
     nonisolated static func dominant(of image: UIImage) -> Color? {
         guard let cgImage = image.cgImage else { return nil }
         let side = 12

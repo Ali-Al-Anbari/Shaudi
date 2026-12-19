@@ -108,9 +108,9 @@ struct RadioStationView: View {
         .sensoryFeedback(.success, trigger: launched)
         .sensoryFeedback(.impact(weight: .light), trigger: refreshed)
         .task { availability = await RadioAvailability.current() }
-        .task(id: store.station(stationID)?.seedVideoID) {
+        .task(id: "\(store.station(stationID)?.seedVideoID ?? "")|\(store.station(stationID)?.artworkID?.uuidString ?? "")|\(artworkVersion)") {
             guard let station = store.station(stationID) else { return }
-            if let color = await RadioPalette.shared.color(videoID: station.seedVideoID, url: station.artworkURL) { glow = color }
+            if let color = await RadioPalette.shared.color(for: station) { glow = color }
         }
     }
 
@@ -275,9 +275,17 @@ struct RadioStationView: View {
                                 Text(song.artist).font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote)).foregroundStyle(ShaudiTheme.dashboardSecondaryText).lineLimit(1)
                             }
                             Spacer(minLength: 0)
+                            Menu {
+                                RadioSongMenuItems(
+                                    resolve: { RadioSongRef(identity: SongIdentity(artist: song.artist, title: song.title), videoID: song.videoID, artworkURL: song.artworkURL) },
+                                    includesExclusions: true
+                                )
+                            } label: {
+                                Image(systemName: "ellipsis").font(.headline).frame(width: 44, height: 44).contentShape(Rectangle())
+                            }
+                            .accessibilityLabel("Actions for \(song.title)")
                         }
-                        .padding(.vertical, 8)
-                        .accessibilityElement(children: .combine)
+                        .padding(.vertical, 4)
                         if index < min(station.recent.count, 8) - 1 { Divider().overlay(.white.opacity(0.06)) }
                     }
                 }

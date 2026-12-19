@@ -471,8 +471,8 @@ struct RadioStationTile: View {
                     .lineLimit(1)
             }
         }
-        .task(id: station.seedVideoID) {
-            if let color = await RadioPalette.shared.color(videoID: station.seedVideoID, url: station.artworkURL) { glow = color }
+        .task(id: "\(station.seedVideoID)|\(station.artworkID?.uuidString ?? "")") {
+            if let color = await RadioPalette.shared.color(for: station) { glow = color }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(station.displayName) Radio, \(subtitle)")
