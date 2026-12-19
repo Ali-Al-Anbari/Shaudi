@@ -109,3 +109,32 @@ Settings → On-Device Model → **Use On-Device Model** (the section also shows
 
 `tools/rec-eval/README.md` describes `RecommendationHybridBenchmarkTests` (device performance and
 hybrid-versus-Phase-2 on identical live pools) and `compare_hybrid.py`, which also writes a blind A/B sheet.
+
+### Playback regression benchmark
+
+`PlaybackRegressionBenchmarkTests` plays real YouTube audio (muted) through the real `PlaybackManager`
+on a physical iPhone and compares model off against model on, alternating the order of the two
+(ABBA). Run it with `TEST_RUNNER_SHAUDI_LIVE_BENCH=1` (`SHAUDI_PLAYBACK_ROUNDS`, `SHAUDI_STRESS=1` for the
+ungated worst case, `SHAUDI_REBUFFER_ONLY=1` for the same-video buffering comparison).
+"On" means the shipped model is installed, hybrid mode is enabled, and a background loop runs the model's
+whole workload back to back (hybrid scoring on a 120-artist pool, fold-in, a 150,000-artist scan, taste
+rebuild), obeying the same playback gate as the app.
+
+iPhone 14 Pro Max, cellular only, nominal thermal state, 8 trials per condition (milliseconds):
+
+| Measure | Off, median (p95) | On, median (p95) | Paired difference |
+| --- | --- | --- | --- |
+| Fresh start, cellular (resolve and play) | 2740 (3082) / 2938 (3086) | 2792 (3554) / 2953 (3424) | +50 / +2 |
+| Cached replay | 617 (743) / 667 (765) | 592 (703) / 680 (706) | −66 / +13 |
+| Prepared next | 117 (124) / 122 (130) | 112 (118) / 122 (125) | −6 / −6 |
+| Seek within the buffer | 91 (93) / 108 (120) | 78 (91) / 81 (129) | −4 / −12 |
+| Far seek, same video, n = 10 | 194 | 200 | +6 (medians) |
+
+Two independent runs are shown for each row. Main-thread stall p99 was 1.5 ms off and 1.5 / 2.8 ms on;
+the worst single stall was 83–108 ms off and 89–185 ms on, with extraction work in both. CPU averaged
+0.07 core off and 0.16 core on, while the model loop was running whenever the gate allowed it.
+
+With the playback gate bypassed (`SHAUDI_STRESS=1`, a full core of model work during startup), fresh
+starts that overlapped the work were slower in 3 of 8 trials (up to 6 s versus 3 s), because signature
+extraction competes for the CPU. The shipped app does not do that: model work is refused from the moment
+a song starts, which is why the gated run shows no difference.
