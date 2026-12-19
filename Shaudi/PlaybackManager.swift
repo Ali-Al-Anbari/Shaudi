@@ -589,6 +589,10 @@ final class PlaybackManager: ObservableObject {
     private var speculativeStreamIDs: Set<String> = []
     private var preResolutionNetworkCost = (isExpensive: false, isConstrained: false)
     private var preResolutionMemoryObserver: NSObjectProtocol?
+#if DEBUG
+    /// Unit tests pin the conditions: the real ones include process-wide playback leases other tests may hold.
+    var testPreResolutionConditions: PreResolutionConditions?
+#endif
     private lazy var preResolver = PreResolutionScheduler(backend: .init(
         isReady: { [weak self] in self?.reusableCachedStream(for: $0) != nil },
         resolve: { [weak self] videoID in
@@ -1039,7 +1043,10 @@ final class PlaybackManager: ObservableObject {
 
     /// Conditions the scheduler is working under; screens use it to size their lists.
     var preResolutionConditions: PreResolutionConditions {
-        PreResolutionConditions.current(
+#if DEBUG
+        if let testPreResolutionConditions { return testPreResolutionConditions }
+#endif
+        return PreResolutionConditions.current(
             route: activeNetworkRoute ?? .wifi,
             isExpensive: preResolutionNetworkCost.isExpensive,
             isConstrained: preResolutionNetworkCost.isConstrained,

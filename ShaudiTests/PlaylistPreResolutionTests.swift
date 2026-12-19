@@ -33,6 +33,7 @@ final class PlaylistPreResolutionTests: XCTestCase {
         let tracks = (0..<8).map { track("song\($0)aaaaaa") }
         let recorder = Recorder()
         let manager = PlaybackManager()
+        manager.testPreResolutionConditions = PreResolutionConditions()
         manager.testStreamURLProvider = { [signed = signedURL()] id in recorder.ids.append(id); return signed }
         let other = ["x1", "x2", "x3"].map(track)
         manager.seedQueueForTesting(tracks: other, currentIndex: 1)
