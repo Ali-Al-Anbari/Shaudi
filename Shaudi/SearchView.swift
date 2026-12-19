@@ -602,6 +602,15 @@ struct SearchView: View {
                     Label("Add to Queue", systemImage: "text.badge.plus.fill")
                 }
             }
+
+            Divider()
+
+            RadioSongMenuItems {
+                let query = viewModel.trimmedQuery
+                let identity = await RadioLauncher.identity(for: result, query: query)
+                guard !identity.artist.isEmpty, !identity.title.isEmpty else { return nil }
+                return RadioSongRef(identity: identity, videoID: result.youtubeVideoID, artworkURL: result.thumbnailURL)
+            }
         } label: {
             Image(systemName: "ellipsis.circle")
                 .font(.title3)

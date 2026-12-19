@@ -182,6 +182,12 @@ struct PlaylistTrackRowView: View {
                     Label("Add to Queue", systemImage: "text.badge.plus.fill")
                 }
 
+                Divider()
+
+                RadioSongMenuItems { RadioSongRef(track: track) }
+
+                Divider()
+
                 Button(role: .destructive) {
                     onRemoveFromPlaylist()
                 } label: {
@@ -430,6 +436,18 @@ struct PlaylistRecommendationRowView: View {
                 } label: {
                     Label("Add to Playlist", systemImage: "text.badge.plus")
                 }
+
+                Divider()
+
+                RadioSongMenuItems {
+                    RadioSongRef(
+                        identity: item.songIdentity,
+                        videoID: item.youtubeResult.youtubeVideoID,
+                        artworkURL: item.youtubeResult.thumbnailURL
+                    )
+                }
+
+                Divider()
 
                 Button(role: .destructive) {
                     onReject()

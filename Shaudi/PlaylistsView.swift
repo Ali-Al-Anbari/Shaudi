@@ -468,6 +468,18 @@ struct PlaylistDetailView: View {
                 }
 
                 Button {
+                    if let station = RadioActions.station(for: playlist) {
+                        RadioLauncher.play(station, resume: false, store: .shared, playback: playbackManager)
+                        RadioStationStore.shared.notice = "Radio from \(playlist.name) is on"
+                    } else {
+                        RadioStationStore.shared.notice = "This playlist has no songs Radio can use yet"
+                    }
+                } label: {
+                    Label("Start Radio from Playlist", systemImage: "dot.radiowaves.left.and.right")
+                }
+                .disabled(playlist.tracks.isEmpty)
+
+                Button {
                     isShowingPhotoPicker = true
                 } label: {
                     Label("Change Playlist Photo", systemImage: "photo")
@@ -825,52 +837,14 @@ struct PlaylistDetailView: View {
 
         Task { @MainActor in
             defer { self.selectedPhoto = nil }
-
-            var gifData: Data?
-            if selectedPhoto.supportedContentTypes.contains(where: { $0.conforms(to: .gif) }) {
-                if let gifTransfer = try? await selectedPhoto.loadTransferable(type: GIFDataTransferable.self),
-                   ArtworkStorage.isGIFData(gifTransfer.data) {
-                    gifData = gifTransfer.data
-                }
-            }
-
-            let data: Data
-            if let gifData {
-                data = gifData
-            } else if let rawData = try? await selectedPhoto.loadTransferable(type: Data.self) {
-                data = rawData
-            } else {
-                artworkErrorMessage = "The selected image could not be loaded."
-                return
-            }
-
-            if ArtworkStorage.isGIFData(data) {
-                guard data.count <= ArtworkStorage.maximumPlaylistGIFSize else {
-                    artworkErrorMessage = ArtworkStorageError.gifTooLarge(
-                        maximumMegabytes: ArtworkStorage.maximumPlaylistGIFSize / 1_024 / 1_024
-                    ).localizedDescription
-                    return
-                }
-
-                guard let gifImage = ArtworkStorage.animatedGIFImage(from: data) else {
-                    artworkErrorMessage = ArtworkStorageError.invalidGIF.localizedDescription
-                    return
-                }
-
-                pendingGIFData = data
-                editingArtworkImage = gifImage
+            do {
+                let picked = try await PickedArtwork.load(selectedPhoto)
+                pendingGIFData = picked.gifData
+                editingArtworkImage = picked.image
                 isShowingArtworkCropper = true
-                return
+            } catch {
+                artworkErrorMessage = error.localizedDescription
             }
-
-            guard let image = UIImage(data: data) else {
-                artworkErrorMessage = "The selected image format is not supported."
-                return
-            }
-
-            pendingGIFData = nil
-            editingArtworkImage = image
-            isShowingArtworkCropper = true
         }
     }
 

@@ -11,6 +11,7 @@ struct PlaylistNameEditor: View {
 
     let title: String
     let actionTitle: String
+    var placeholder = "Playlist Name"
     let onSave: (String) -> Void
 
     @State private var name: String
@@ -19,10 +20,12 @@ struct PlaylistNameEditor: View {
         title: String,
         actionTitle: String,
         initialName: String = "",
+        placeholder: String = "Playlist Name",
         onSave: @escaping (String) -> Void
     ) {
         self.title = title
         self.actionTitle = actionTitle
+        self.placeholder = placeholder
         self.onSave = onSave
         _name = State(initialValue: initialName)
     }
@@ -34,7 +37,7 @@ struct PlaylistNameEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Playlist Name", text: $name)
+                TextField(placeholder, text: $name)
             }
             .scrollContentBackground(.hidden)
             .background(ShaudiTheme.canvas)

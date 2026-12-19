@@ -505,6 +505,25 @@ private struct ListeningHistoryRow: View {
                 .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .subheadline))
                 .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
             }
+
+            Spacer(minLength: 4)
+
+            if !entry.canonicalArtist.isEmpty, !entry.canonicalTitle.isEmpty {
+                Menu {
+                    RadioSongMenuItems {
+                        RadioSongRef(
+                            identity: SongIdentity(artist: entry.canonicalArtist, title: entry.canonicalTitle),
+                            videoID: entry.youtubeVideoID, artworkURL: entry.artworkURL
+                        )
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.headline)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Song actions")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 11)

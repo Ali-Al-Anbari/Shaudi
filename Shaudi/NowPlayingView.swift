@@ -54,6 +54,7 @@ struct NowPlayingView: View {
     @State private var isShowingCoverPicker = false
     @State private var isShowingPlaylistPicker = false
     @State private var selectedCover: PhotosPickerItem?
+    @State private var radioExplanation: RadioExplanation?
     @State private var customCoverMedia: TrackCoverMedia?
     @State private var previousPage: PageContent?
     @State private var nextPage: PageContent?
@@ -185,6 +186,7 @@ struct NowPlayingView: View {
         .onChange(of: selectedCover) { _, selection in
             saveSelectedCover(selection)
         }
+        .sheet(item: $radioExplanation) { RadioWhyView(explanation: $0) }
         .sheet(isPresented: $isShowingQueue) {
             QueueView(playbackManager: playbackManager)
         }
@@ -266,6 +268,18 @@ struct NowPlayingView: View {
                                     for: identity
                                 )
                             }
+
+                            Divider()
+                        }
+
+                        if let playable = playbackManager.currentPlayableTrack {
+                            if let why = playbackManager.radioExplanation(forVideoID: playable.youtubeVideoID) {
+                                Button { radioExplanation = why } label: { Label("Why This Song?", systemImage: "questionmark.circle") }
+                            }
+                            RadioSongMenuItems(
+                                resolve: { playbackManager.radioSong(for: playable, source: playbackManager.currentTrack) },
+                                includesExclusions: true
+                            )
 
                             Divider()
                         }

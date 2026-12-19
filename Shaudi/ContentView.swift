@@ -102,7 +102,11 @@ struct ContentView: View {
             if playbackManager.currentPlayableTrack != nil {
                 MiniPlayerView(
                     playbackManager: playbackManager,
-                    onOpen: { isShowingNowPlaying = true }
+                    onOpen: { isShowingNowPlaying = true },
+                    onOpenStation: { id in
+                        selectedTab = .radio
+                        RadioStationStore.shared.requestOpen(id)
+                    }
                 )
                 .padding(.horizontal, 8)
                 .padding(.top, 6)
@@ -118,6 +122,11 @@ struct ContentView: View {
                 isAppActive: scenePhase == .active,
                 accentColor: appearanceSettings.primaryColor
             )
+
+            // Confirmations for Radio actions taken from any song menu, just above the playback bar.
+            RadioNoticeToast()
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .padding(.bottom, 150)
         }
         .fullScreenCover(isPresented: $isShowingNowPlaying) {
             ZStack {
@@ -130,6 +139,7 @@ struct ContentView: View {
                     accentColor: appearanceSettings.primaryColor
                 )
             }
+            .overlay(alignment: .bottom) { RadioNoticeToast().padding(.bottom, 110) }
             .presentationBackground(.clear)
         }
         // This is the surface behind every tab and its NavigationStack.  Keeping it

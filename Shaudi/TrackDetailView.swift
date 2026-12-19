@@ -111,6 +111,10 @@ struct TrackDetailView: View {
                 } label: {
                     Label("Trim Song", systemImage: "scissors")
                 }
+
+                Divider()
+
+                RadioSongMenuItems { RadioSongRef(track: track) }
             } label: {
                 Label("Track Actions", systemImage: "ellipsis.circle")
             }

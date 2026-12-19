@@ -19,7 +19,22 @@ struct MiniPlayerView: View {
     }
 
     @ObservedObject var playbackManager: PlaybackManager
+    @ObservedObject private var radioStore: RadioStationStore
     let onOpen: () -> Void
+    /// Opens the Radio station that is playing; nil where the bar cannot navigate.
+    var onOpenStation: ((UUID) -> Void)?
+
+    init(
+        playbackManager: PlaybackManager,
+        radioStore: RadioStationStore = .shared,
+        onOpen: @escaping () -> Void,
+        onOpenStation: ((UUID) -> Void)? = nil
+    ) {
+        self.playbackManager = playbackManager
+        _radioStore = ObservedObject(wrappedValue: radioStore)
+        self.onOpen = onOpen
+        self.onOpenStation = onOpenStation
+    }
     @State private var dragAxis: DragAxis?
     @State private var horizontalOffset: CGFloat = 0
     @State private var isGestureSettling = false
@@ -45,7 +60,7 @@ struct MiniPlayerView: View {
                     }
 
                     if let currentPage {
-                        miniPlayerPage(currentPage, showsFailure: playbackManager.state.hasFailed)
+                        miniPlayerPage(currentPage, showsFailure: playbackManager.state.hasFailed, station: activeStation)
                             .offset(x: horizontalOffset)
                     }
                 }
@@ -64,6 +79,9 @@ struct MiniPlayerView: View {
             .accessibilityLabel("Open Now Playing")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { onOpen() }
+            .accessibilityAction(named: activeStation.map { "Open \($0.displayName) Radio" } ?? "Open station") {
+                if let station = activeStation { onOpenStation?(station.id) }
+            }
             .accessibilityAction(named: "Previous track") {
                 if playbackManager.hasPreviousTrack {
                     playbackManager.previousTrack()
@@ -138,6 +156,11 @@ struct MiniPlayerView: View {
         )
     }
 
+    /// The station that is playing, if any. Search-started Radio and everything else has none.
+    private var activeStation: RadioStation? {
+        playbackManager.activeRadioStationID.flatMap { radioStore.station($0) }
+    }
+
     private var previousPage: PageContent? {
         pageContent(for: playbackManager.previousQueueTrack)
     }
@@ -158,7 +181,7 @@ struct MiniPlayerView: View {
         )
     }
 
-    private func miniPlayerPage(_ content: PageContent, showsFailure: Bool = false) -> some View {
+    private func miniPlayerPage(_ content: PageContent, showsFailure: Bool = false, station: RadioStation? = nil) -> some View {
         HStack(spacing: 12) {
             artwork(videoID: content.videoID, thumbnailURL: content.thumbnailURL)
 
@@ -175,13 +198,21 @@ struct MiniPlayerView: View {
                         .foregroundStyle(.red)
                         .lineLimit(1)
                 } else if let artist = miniPlayerArtist(content.artist) {
-                    Text(artist)
-                        .font(ShaudiTheme.bodyFont(size: 12, relativeTo: .caption))
-                        .foregroundStyle(Color.white.opacity(0.84))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .minimumScaleFactor(0.85)
-                        .layoutPriority(1)
+                    HStack(spacing: 6) {
+                        Text(artist)
+                            .font(ShaudiTheme.bodyFont(size: 12, relativeTo: .caption))
+                            .foregroundStyle(Color.white.opacity(0.84))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .minimumScaleFactor(0.85)
+                            .frame(minWidth: 36, alignment: .leading)
+                        if let station, let onOpenStation {
+                            // The station's name yields first when it is long; the artist keeps at least a few letters.
+                            RadioStationChip(name: station.displayName) { onOpenStation(station.id) }
+                                .frame(maxWidth: 150)
+                                .layoutPriority(1)
+                        }
+                    }
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)

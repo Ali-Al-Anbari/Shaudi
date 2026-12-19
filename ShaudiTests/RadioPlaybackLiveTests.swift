@@ -112,6 +112,99 @@ final class RadioPlaybackLiveTests: XCTestCase {
         ], name: "radio-playback-live.json")
     }
 
+    /// A station of several songs, edited while it plays: nothing playing, prepared or queued by the listener moves.
+    func testStationEditsFollowWithoutInterruptingPlayback() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["SHAUDI_LIVE_BENCH"] == "1", "Opt-in live test; set SHAUDI_LIVE_BENCH=1")
+        let stations = store()
+        let manager = PlaybackManager()
+        stations.connect(to: manager)
+        let seeds = [
+            RadioSeed(artist: "Queen", title: "Bohemian Rhapsody", videoID: "fJ9rUzIMcZQ", artworkURL: nil),
+            RadioSeed(artist: "Adele", title: "Hello", videoID: "YQHsXMglC9A", artworkURL: nil),
+            RadioSeed(artist: "Linkin Park", title: "Numb", videoID: "kXYiU_JCYtU", artworkURL: nil)
+        ]
+        let station = try XCTUnwrap(stations.station(seededBy: seeds, name: "Live mix"))
+
+        let started = Date()
+        RadioLauncher.play(station, resume: false, store: stations, playback: manager)
+        let didStart = await waitUntil(30) { currentID(manager) == "fJ9rUzIMcZQ" && self.isPlaying(manager) }
+        XCTAssertTrue(didStart, "station did not start")
+        manager.currentPlayerForTesting?.isMuted = true
+        let startMs = Date().timeIntervalSince(started) * 1000
+        let filled = await waitUntil(75) { manager.upcomingQueueTracks.count >= 3 && manager.preparedNextVideoIDForTesting != nil }
+        XCTAssertTrue(filled, "a multi-song station did not queue and prepare songs in time")
+        let firstQueueMs = Date().timeIntervalSince(started) * 1000
+
+        // The listener's own queue entry.
+        let manual = Track(title: "Manual Pick", youtubeURL: URL(string: "https://www.youtube.com/watch?v=manualvid01")!, youtubeVideoID: "manualvid01")
+        manager.addToQueue(manual)
+        let manualCount = manager.manualQueueCount
+        XCTAssertEqual(manualCount, 1)
+
+        let current = currentID(manager)
+        let prepared = manager.preparedNextVideoIDForTesting
+        let firstUpcoming = manager.upcomingQueueTracks.first?.youtubeVideoID
+        func unchanged(_ label: String) {
+            XCTAssertEqual(currentID(manager), current, "the playing song changed: \(label)")
+            XCTAssertEqual(manager.preparedNextVideoIDForTesting, prepared, "the prepared-next song changed: \(label)")
+            XCTAssertEqual(manager.upcomingQueueTracks.first?.youtubeVideoID, firstUpcoming, "the next song changed: \(label)")
+            XCTAssertEqual(manager.manualQueueCount, manualCount, "the listener's queue changed: \(label)")
+            XCTAssertTrue(self.isPlaying(manager), "playback stopped: \(label)")
+            XCTAssertTrue(manager.upcomingQueueTracks.contains { $0.youtubeVideoID == "manualvid01" }, "the manual song left the queue: \(label)")
+        }
+        var log: [[String: Any]] = []
+
+        // 1. Add a seed.
+        let positionBefore = manager.currentPlayerForTesting?.currentTime().seconds ?? 0
+        XCTAssertTrue(stations.addSeed(RadioSeed(artist: "Radiohead", title: "Creep", videoID: "XFkzRNyygfk", artworkURL: nil), to: station.id))
+        for delay in [0.3, 2.0, 6.0] { try? await Task.sleep(for: .seconds(delay)); unchanged("seed added +\(delay)s") }
+        log.append(["step": "add seed", "queue": manager.upcomingQueueTracks.count])
+
+        // 2. Exclude an artist that Radio queued after the prepared-next song.
+        let tail = manager.upcomingQueueTracks.dropFirst(2).compactMap { $0.displayArtist }.first { !$0.isEmpty }
+        if let tail {
+            stations.exclude(artist: tail, from: station.id)
+            try? await Task.sleep(for: .seconds(1.5))
+            unchanged("artist excluded")
+            let key = RecommendationEngine.leadArtistKey(tail)
+            let leftovers = manager.upcomingQueueTracks.dropFirst(2).filter { RecommendationEngine.leadArtistKey($0.displayArtist ?? "") == key }
+            XCTAssertTrue(leftovers.isEmpty, "an excluded artist is still queued")
+            log.append(["step": "exclude artist", "artist": tail, "left_queued": leftovers.count])
+        }
+
+        // 3. Remove the seed again, then refresh.
+        XCTAssertTrue(stations.removeSeed(key: seeds[2].key, from: station.id))
+        try? await Task.sleep(for: .seconds(1.0)); unchanged("seed removed")
+        let before = manager.upcomingQueueTracks.map(\.youtubeVideoID)
+        XCTAssertTrue(manager.refreshRadioUpcoming())
+        for delay in [0.3, 2.0, 6.0] { try? await Task.sleep(for: .seconds(delay)); unchanged("refresh +\(delay)s") }
+        let refilled = await waitUntil(45) { manager.upcomingQueueTracks.count >= 3 }
+        XCTAssertTrue(refilled, "refresh did not refill the queue")
+        let after = manager.upcomingQueueTracks.map(\.youtubeVideoID)
+        log.append(["step": "refresh", "before": before.count, "after": after.count, "tail_changed": Set(before.dropFirst(2)).symmetricDifference(after.dropFirst(2)).count])
+        XCTAssertGreaterThan((manager.currentPlayerForTesting?.currentTime().seconds ?? 0), positionBefore + 8, "playback did not keep advancing through the edits")
+
+        // 4. Resume lands on the same song, at the second it was left.
+        manager.pause()
+        let position = try XCTUnwrap(manager.radioPositionSnapshot)
+        stations.recordPosition(stationID: station.id, videoID: position.videoID, seconds: position.seconds, duration: position.duration)
+        stations.flush()
+        XCTAssertEqual(stations.station(station.id)?.resumePoint?.videoID, position.videoID)
+        let saved = try XCTUnwrap(stations.station(station.id)?.resumeSeconds)
+        let second = PlaybackManager()
+        stations.connect(to: second)
+        RadioLauncher.play(try XCTUnwrap(stations.station(station.id)), resume: true, store: stations, playback: second)
+        let didResume = await waitUntil(40) { currentID(second) == position.videoID && self.isPlaying(second) }
+        XCTAssertTrue(didResume, "did not resume the same song")
+        second.currentPlayerForTesting?.isMuted = true
+        let resumedAt = second.currentPlayerForTesting?.currentTime().seconds ?? 0
+        second.pause()
+        XCTAssertEqual(resumedAt, saved, accuracy: 8, "resumed at \(resumedAt)s, saved \(saved)s")
+        log.append(["step": "resume", "saved_seconds": saved, "resumed_at": resumedAt])
+
+        try attach(["start_ms": startMs, "first_queue_ms": firstQueueMs, "steps": log], name: "radio-edit-live.json")
+    }
+
     /// Starting a station must cost no more than starting the same kind of song any other way.
     func testStationStartCostsNothingExtra() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["SHAUDI_LIVE_BENCH"] == "1", "Opt-in live test; set SHAUDI_LIVE_BENCH=1")

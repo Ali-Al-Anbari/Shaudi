@@ -5,6 +5,8 @@
 
 import CoreTransferable
 import Foundation
+import PhotosUI
+import SwiftUI
 import ImageIO
 import UIKit
 import UniformTypeIdentifiers
@@ -759,5 +761,52 @@ enum ArtworkStorage {
             in: .userDomainMask
         )[0]
         return baseURL.appendingPathComponent("Artwork", isDirectory: true)
+    }
+}
+
+
+/// What a listener picked in the photo picker, ready to be framed: a still, or an animated GIF with its original bytes.
+struct PickedArtwork {
+    let image: UIImage
+    let gifData: Data?
+
+    /// Reads the picked item, keeping a GIF as a GIF. Throws a message fit to show the listener.
+    static func load(_ item: PhotosPickerItem) async throws -> PickedArtwork {
+        var gifData: Data?
+        if item.supportedContentTypes.contains(where: { $0.conforms(to: .gif) }),
+           let transfer = try? await item.loadTransferable(type: GIFDataTransferable.self),
+           ArtworkStorage.isGIFData(transfer.data) {
+            gifData = transfer.data
+        }
+
+        let data: Data
+        if let gifData {
+            data = gifData
+        } else if let raw = try? await item.loadTransferable(type: Data.self) {
+            data = raw
+        } else {
+            throw PickedArtworkError.unreadable
+        }
+
+        if ArtworkStorage.isGIFData(data) {
+            guard data.count <= ArtworkStorage.maximumPlaylistGIFSize else {
+                throw ArtworkStorageError.gifTooLarge(maximumMegabytes: ArtworkStorage.maximumPlaylistGIFSize / 1_024 / 1_024)
+            }
+            guard let image = ArtworkStorage.animatedGIFImage(from: data) else { throw ArtworkStorageError.invalidGIF }
+            return PickedArtwork(image: image, gifData: data)
+        }
+        guard let image = UIImage(data: data) else { throw PickedArtworkError.unsupported }
+        return PickedArtwork(image: image, gifData: nil)
+    }
+}
+
+enum PickedArtworkError: LocalizedError {
+    case unreadable, unsupported
+
+    var errorDescription: String? {
+        switch self {
+        case .unreadable: "The selected image could not be loaded."
+        case .unsupported: "The selected image format is not supported."
+        }
     }
 }

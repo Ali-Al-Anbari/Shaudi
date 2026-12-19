@@ -5,6 +5,7 @@
 
 import Combine
 import Network
+import SwiftData
 import SwiftUI
 
 // MARK: - Starting stations
@@ -18,12 +19,16 @@ enum RadioLauncher {
         let identity = point?.identity ?? station.seedIdentity
         let videoID = point?.videoID ?? station.seedVideoID
         let artwork = point?.artworkURL ?? station.artworkURL
+        // Resume continues the same song at the same second; starting over forgets where it was.
+        let resumeAt = resume ? station.resumeSeconds : nil
+        if !resume { store.forgetPosition(for: station.id) }
         let track = PlayableTrack(youtubeVideoID: videoID, title: identity.title, channelTitle: identity.artist, thumbnailURL: artwork, duration: nil)
         playback.prepareForManualSearchPlayback()
         playback.playRadioStation(
             stationID: station.id, seed: station.seedIdentity, seedVideoID: station.seedVideoID,
             start: track, startIdentity: identity, tuning: store.tuning(for: station),
-            recentlyPlayed: station.recent.map(\.identity)
+            recentlyPlayed: station.recent.map(\.identity),
+            seeds: station.seeds, exclusions: station.exclusions, resumeAt: resumeAt
         )
     }
 
@@ -45,6 +50,10 @@ extension RadioStationStore {
             self?.recordPlayed(stationID: id, identity: identity, videoID: videoID, artworkURL: artwork)
         }
         tuningDidChange = { [weak playback] id, tuning in playback?.updateRadioTuning(tuning, for: id) }
+        contentDidChange = { [weak self, weak playback] id in
+            if let station = self?.station(id) { playback?.updateRadioStation(station) }
+        }
+        if positionTracker == nil { positionTracker = RadioPositionTracker(store: self, playback: playback) }
     }
 }
 
@@ -119,6 +128,9 @@ struct RadioView: View {
     @State private var startingID: String?
     @State private var startError: String?
     @State private var showsDefaults = false
+    @State private var showsPlaylistPicker = false
+    @State private var renaming: RadioStation?
+    @State private var deleting: RadioStation?
     @State private var launched = 0
     @FocusState private var searchFocused: Bool
 
@@ -150,6 +162,32 @@ struct RadioView: View {
         .sheet(isPresented: $showsDefaults) {
             RadioDefaultsView(store: store)
         }
+        .sheet(isPresented: $showsPlaylistPicker) {
+            RadioPlaylistPicker { playlist in
+                guard let station = RadioActions.station(for: playlist, store: store) else {
+                    store.notice = "That playlist has no songs Radio can use yet"
+                    return
+                }
+                launched += 1
+                RadioLauncher.play(station, resume: false, store: store, playback: playbackManager)
+                path = [station.id]
+            }
+        }
+        .sheet(item: $renaming) { station in
+            RadioRenameSheet(station: station, store: store)
+        }
+        .confirmationDialog("Delete this station?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible, presenting: deleting) { station in
+            Button("Delete \(station.displayName)", role: .destructive) { withAnimation { store.delete(station.id) } }
+        } message: { _ in
+            Text("Its settings and listening trail go with it. Your library and history are untouched.")
+        }
+        .onChange(of: store.openRequest?.token) { _, token in
+            if token != nil, let id = store.consumeOpenRequest() { path = [id] }
+        }
+        .onAppear {
+            if let id = store.consumeOpenRequest() { path = [id] }
+        }
         .sensoryFeedback(.success, trigger: launched)
         .onChange(of: search.query) { _, _ in search.queryChanged() }
         .task {
@@ -167,6 +205,17 @@ struct RadioView: View {
                 .foregroundStyle(ShaudiTheme.accent)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
+            Menu {
+                Button { searchFocused = true } label: { Label("From a Song", systemImage: "music.note") }
+                Button { showsPlaylistPicker = true } label: { Label("From a Playlist", systemImage: "music.note.list") }
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 19, weight: .medium))
+                    .foregroundStyle(ShaudiTheme.accent)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("New station")
             Button { showsDefaults = true } label: {
                 Image(systemName: "slider.horizontal.3")
                     .font(.system(size: 19, weight: .medium))
@@ -213,48 +262,8 @@ struct RadioView: View {
         } else if store.stations.isEmpty {
             emptyState
         } else {
-            if let active = activeStation { onAirCard(active) }
             stationsGrid
         }
-    }
-
-    private var activeStation: RadioStation? {
-        playbackManager.activeRadioStationID.flatMap { store.station($0) }
-    }
-
-    private func onAirCard(_ station: RadioStation) -> some View {
-        let playing = playbackManager.state == .playing
-        let track = playbackManager.currentPlayableTrack
-        return Button { path.append(station.id) } label: {
-            HStack(spacing: 14) {
-                RadioArtwork(videoID: track?.youtubeVideoID ?? station.seedVideoID, url: track?.thumbnailURL ?? station.artworkURL, cornerRadius: 14)
-                    .frame(width: 64, height: 64)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        RadioOnAirBars(isPlaying: playing)
-                        Text("On air · \(station.seedTitle) Radio")
-                            .font(ShaudiTheme.bodyFont(size: 13, relativeTo: .caption).weight(.semibold))
-                            .foregroundStyle(ShaudiTheme.accent)
-                            .lineLimit(2)
-                    }
-                    Text(track?.title ?? "Tuning in…")
-                        .font(ShaudiTheme.bodyFont(size: 18, relativeTo: .headline))
-                        .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
-                        .lineLimit(1)
-                    Text(track?.channelTitle ?? " ")
-                        .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
-                        .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
-            }
-            .padding(12)
-            .background(ShaudiTheme.dashboardCard, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(ShaudiTheme.accent.opacity(0.28), lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("On air, \(station.seedTitle) Radio. \(track?.title ?? "Tuning in"). Open station")
     }
 
     private var stationsGrid: some View {
@@ -273,7 +282,12 @@ struct RadioView: View {
                     .buttonStyle(RadioPressStyle())
                     .contextMenu {
                         Button { play(station) } label: { Label(station.resumePoint == nil ? "Play" : "Resume", systemImage: "play.fill") }
-                        Button(role: .destructive) { withAnimation { store.delete(station.id) } } label: { Label("Delete Station", systemImage: "trash") }
+                        Button { withAnimation { store.setPinned(!station.isPinned, for: station.id) } } label: {
+                            Label(station.isPinned ? "Unpin" : "Pin to Top", systemImage: station.isPinned ? "pin.slash" : "pin")
+                        }
+                        Button { renaming = station } label: { Label("Rename", systemImage: "pencil") }
+                        Button { withAnimation { _ = store.duplicate(station.id) } } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
+                        Button(role: .destructive) { deleting = station } label: { Label("Delete Station", systemImage: "trash") }
                     }
                 }
             }
@@ -433,12 +447,21 @@ struct RadioStationTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             ZStack(alignment: .topLeading) {
-                RadioArtwork(videoID: station.seedVideoID, url: station.artworkURL, cornerRadius: 22)
+                RadioStationArtwork(station: station, cornerRadius: 22)
                     .shadow(color: glow.opacity(0.38), radius: 14, y: 8)
                 badge.padding(8)
+                if station.isPinned {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 28, height: 28)
+                        .shaudiGlassSurface(in: Circle())
+                        .padding(8)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                }
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(station.seedTitle)
+                Text(station.displayName)
                     .font(ShaudiTheme.scriptFont(size: 21, relativeTo: .title3))
                     .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
                     .lineLimit(2).minimumScaleFactor(0.8)
@@ -452,13 +475,13 @@ struct RadioStationTile: View {
             if let color = await RadioPalette.shared.color(videoID: station.seedVideoID, url: station.artworkURL) { glow = color }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(station.seedTitle) Radio, \(station.seedArtist)")
-        .accessibilityValue("\(tuning.preset.title)\(isOnAir ? ", on air" : "")")
+        .accessibilityLabel("\(station.displayName) Radio, \(subtitle)")
+        .accessibilityValue("\(tuning.preset.title)\(isOnAir ? ", on air" : "")\(station.isPinned ? ", pinned" : "")")
         .accessibilityAddTraits(.isButton)
     }
 
     private var subtitle: String {
-        var parts = [station.seedArtist]
+        var parts = [station.seeds.count > 1 ? "\(station.seeds.count) songs" : station.seedArtist]
         if station.override != nil { parts.append("Customised") }
         return parts.joined(separator: " · ")
     }
@@ -474,6 +497,58 @@ struct RadioStationTile: View {
                     .shaudiGlassSurface(in: Capsule())
             }
         }
+    }
+}
+
+// MARK: - Renaming and choosing a playlist
+
+struct RadioRenameSheet: View {
+    let station: RadioStation
+    @ObservedObject var store: RadioStationStore
+
+    var body: some View {
+        PlaylistNameEditor(title: "Rename Station", actionTitle: "Save", initialName: station.name ?? station.displayName, placeholder: "Station Name") { name in
+            store.rename(station.id, to: name)
+        }
+        .presentationDetents([.medium])
+    }
+}
+
+struct RadioPlaylistPicker: View {
+    let onPick: (Playlist) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Query(sort: \Playlist.name) private var playlists: [Playlist]
+
+    var body: some View {
+        NavigationStack {
+            List(playlists.filter { !$0.tracks.isEmpty }) { playlist in
+                Button {
+                    dismiss()
+                    onPick(playlist)
+                } label: {
+                    HStack(spacing: 12) {
+                        PlaylistArtworkView(playlist: playlist)
+                            .frame(width: 48, height: 48)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(playlist.name).font(ShaudiTheme.bodyFont(size: 17, relativeTo: .body)).foregroundStyle(ShaudiTheme.dashboardPrimaryText)
+                            Text("\(playlist.tracks.count) songs").font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote)).foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                        }
+                        Spacer()
+                        RadioSignalMark(size: 22)
+                    }
+                    .frame(minHeight: 52)
+                }
+                .listRowBackground(ShaudiTheme.dashboardCard)
+            }
+            .overlay { if playlists.isEmpty { Text("No playlists yet").foregroundStyle(ShaudiTheme.dashboardSecondaryText) } }
+            .scrollContentBackground(.hidden)
+            .background(ShaudiTheme.dashboardBackground)
+            .navigationTitle("Radio from a playlist")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+        .presentationBackground(ShaudiTheme.dashboardBackground)
     }
 }
 

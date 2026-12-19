@@ -8,6 +8,7 @@ import SwiftUI
 struct QueueView: View {
     @ObservedObject var playbackManager: PlaybackManager
     @Environment(\.dismiss) private var dismiss
+    @State private var explanation: RadioExplanation?
 
     var body: some View {
         NavigationStack {
@@ -36,6 +37,7 @@ struct QueueView: View {
             }
         }
         .tint(ShaudiTheme.accent)
+        .sheet(item: $explanation) { RadioWhyView(explanation: $0) }
     }
 
     // MARK: - List
@@ -50,7 +52,9 @@ struct QueueView: View {
                         artist: current.channelTitle,
                         thumbnailURL: current.thumbnailURL,
                         isCurrentTrack: true,
-                        feedbackIdentity: playbackManager.currentRecommendationIdentity
+                        feedbackIdentity: playbackManager.currentRecommendationIdentity,
+                        videoID: current.youtubeVideoID,
+                        radioSong: playbackManager.radioSong(for: current, source: playbackManager.currentTrack)
                     )
                     .listRowBackground(ShaudiTheme.accent.opacity(0.14))
                 }
@@ -66,7 +70,11 @@ struct QueueView: View {
                             artist: track.displayArtist,
                             thumbnailURL: track.thumbnailURL,
                             isCurrentTrack: false,
-                            feedbackIdentity: playbackManager.recommendationIdentity(for: track)
+                            feedbackIdentity: playbackManager.recommendationIdentity(for: track),
+                            videoID: track.youtubeVideoID,
+                            radioSong: playbackManager.recommendationIdentity(for: track).map {
+                                RadioSongRef(identity: $0, videoID: track.youtubeVideoID, artworkURL: track.thumbnailURL)
+                            } ?? RadioSongRef(track: track)
                         )
                         .contentShape(Rectangle())
                         .onTapGesture {
@@ -106,7 +114,9 @@ struct QueueView: View {
         artist: String?,
         thumbnailURL: URL?,
         isCurrentTrack: Bool,
-        feedbackIdentity: SongIdentity?
+        feedbackIdentity: SongIdentity?,
+        videoID: String,
+        radioSong: RadioSongRef?
     ) -> some View {
         HStack(spacing: 12) {
             artwork(thumbnailURL: thumbnailURL)
@@ -137,13 +147,22 @@ struct QueueView: View {
                     .foregroundStyle(ShaudiTheme.accent)
             }
 
-            if let feedbackIdentity {
+            if feedbackIdentity != nil || radioSong != nil {
                 Menu {
-                    RecommendationFeedbackButtons(identity: feedbackIdentity) { action in
-                        playbackManager.recordRecommendationFeedback(
-                            action,
-                            for: feedbackIdentity
-                        )
+                    if let feedbackIdentity {
+                        RecommendationFeedbackButtons(identity: feedbackIdentity) { action in
+                            playbackManager.recordRecommendationFeedback(
+                                action,
+                                for: feedbackIdentity
+                            )
+                        }
+                    }
+                    if let why = playbackManager.radioExplanation(forVideoID: videoID) {
+                        Button { explanation = why } label: { Label("Why This Song?", systemImage: "questionmark.circle") }
+                    }
+                    if let radioSong {
+                        Divider()
+                        RadioSongMenuItems(resolve: { radioSong }, includesExclusions: true)
                     }
                 } label: {
                     Image(systemName: "ellipsis")
@@ -151,7 +170,7 @@ struct QueueView: View {
                         .frame(width: 36, height: 36)
                         .contentShape(Rectangle())
                 }
-                .accessibilityLabel("Recommendation feedback")
+                .accessibilityLabel("Song actions")
             }
         }
         .padding(.vertical, 4)

@@ -108,12 +108,15 @@ struct RadioArtwork: View {
     let videoID: String
     let url: URL?
     var cornerRadius: CGFloat = 22
+    /// False inside a collage, where the cell's own shape decides.
+    var isSquare = true
     @State private var image: UIImage?
 
     var body: some View {
         // The square is decided first; the picture fills it and is cropped, never the other way round.
+        // Only a lone artwork asks for a square; in a collage the cell decides (a nil ratio would still keep it 1:1).
         Color.clear
-            .aspectRatio(1, contentMode: .fit)
+            .modifier(SquareIfNeeded(isSquare: isSquare))
             .overlay {
                 ZStack {
                     ShaudiTheme.dashboardPlaceholder
@@ -136,6 +139,13 @@ struct RadioArtwork: View {
             .task(id: "\(videoID)|\(url?.absoluteString ?? "")") {
                 image = await RadioArtworkLoader.shared.image(videoID: videoID, url: url)
             }
+    }
+}
+
+private struct SquareIfNeeded: ViewModifier {
+    let isSquare: Bool
+    func body(content: Content) -> some View {
+        if isSquare { content.aspectRatio(1, contentMode: .fit) } else { content }
     }
 }
 
@@ -241,4 +251,100 @@ struct RadioDial: View {
 extension RadioTuning {
     /// Where the dial's needle sits: mostly discovery, a little how far the station may wander.
     var dialPosition: Double { min(1, max(0, 0.6 * discovery + 0.4 * (1 - closeness))) }
+}
+
+// MARK: - Station artwork
+
+/// A station's picture: the one the listener chose (a photo or an animated GIF, kept by the shared artwork storage),
+/// otherwise a collage of its songs' artwork, or the song's own artwork for a single-song station.
+struct RadioStationArtwork: View {
+    let station: RadioStation
+    var cornerRadius: CGFloat = 22
+
+    var body: some View {
+        if let artworkID = station.artworkID, let cover = ArtworkStorage.playlistCover(for: artworkID) {
+            RadioCustomCover(media: cover, cornerRadius: cornerRadius)
+        } else if station.seeds.count > 1 {
+            RadioCollage(seeds: Array(station.seeds.prefix(4)), cornerRadius: cornerRadius)
+        } else {
+            RadioArtwork(videoID: station.seedVideoID, url: station.artworkURL, cornerRadius: cornerRadius)
+        }
+    }
+}
+
+/// The listener's own photo or GIF, cropped the way they framed it, in the same square as every other artwork.
+struct RadioCustomCover: View {
+    let media: PlaylistCoverMedia
+    var cornerRadius: CGFloat = 22
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                GeometryReader { proxy in
+                    ZStack {
+                        ShaudiTheme.dashboardPlaceholder
+                        switch media {
+                        case .image(let image):
+                            Image(uiImage: image).resizable().scaledToFill()
+                        case .animatedGIF(let image, let crop):
+                            let base = ArtworkCrop.baseImageSize(for: image.size, in: proxy.size)
+                            let scale = max(1, crop.scale)
+                            let offset = crop.clampedOffset(scaledSize: CGSize(width: base.width * scale, height: base.height * scale), viewportSize: proxy.size)
+                            AnimatedPlaylistCoverImage(image: image, showsFirstFrameOnly: reduceMotion)
+                                .frame(width: base.width, height: base.height)
+                                .scaleEffect(scale)
+                                .offset(offset)
+                        }
+                    }
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .clipped()
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 1) }
+            .accessibilityHidden(true)
+    }
+}
+
+/// Up to four songs' artwork as one square: halves for two, a half and two quarters for three, quarters for four.
+struct RadioCollage: View {
+    let seeds: [RadioSeed]
+    var cornerRadius: CGFloat = 22
+
+    var body: some View {
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                GeometryReader { proxy in
+                    let w = proxy.size.width, h = proxy.size.height, gap: CGFloat = 1.5
+                    ZStack(alignment: .topLeading) {
+                        ShaudiTheme.dashboardPlaceholder
+                        ForEach(Array(frames(w: w, h: h, gap: gap).enumerated()), id: \.offset) { index, frame in
+                            RadioArtwork(videoID: seeds[index].videoID, url: seeds[index].artworkURL, cornerRadius: 0, isSquare: false)
+                                .frame(width: frame.width, height: frame.height)
+                                .clipped()
+                                .offset(x: frame.minX, y: frame.minY)
+                        }
+                    }
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 1) }
+            .accessibilityHidden(true)
+    }
+
+    private func frames(w: CGFloat, h: CGFloat, gap: CGFloat) -> [CGRect] {
+        let halfW = (w - gap) / 2, halfH = (h - gap) / 2
+        switch seeds.count {
+        case 0, 1: return [CGRect(x: 0, y: 0, width: w, height: h)]
+        case 2: return [CGRect(x: 0, y: 0, width: halfW, height: h), CGRect(x: halfW + gap, y: 0, width: halfW, height: h)]
+        case 3: return [CGRect(x: 0, y: 0, width: halfW, height: h),
+                        CGRect(x: halfW + gap, y: 0, width: halfW, height: halfH),
+                        CGRect(x: halfW + gap, y: halfH + gap, width: halfW, height: halfH)]
+        default: return [CGRect(x: 0, y: 0, width: halfW, height: halfH), CGRect(x: halfW + gap, y: 0, width: halfW, height: halfH),
+                         CGRect(x: 0, y: halfH + gap, width: halfW, height: halfH), CGRect(x: halfW + gap, y: halfH + gap, width: halfW, height: halfH)]
+        }
+    }
 }

@@ -92,6 +92,12 @@ struct LibraryTrackRow: View {
                         Label("Add to Queue", systemImage: "text.badge.plus.fill")
                     }
 
+                    Divider()
+
+                    RadioSongMenuItems { RadioSongRef(track: track) }
+
+                    Divider()
+
                     Button(role: .destructive) {
                         delete()
                     } label: {
