@@ -107,8 +107,7 @@ decaying over the run; a quiet device repeats 16–24 ms.
 
 ## Limitations
 
-* **Closeness saturates** above the midpoint: 1.0 is only slightly closer than 0.5 in the measured ordering; most of its
-  range is below the midpoint, where it frees the ranking toward taste and popularity.
+* *Fixed in Radio 2.0:* closeness used to saturate above the midpoint (see [phase-5.1](phase-5.1-radio-refinements.md)).
 * **Sound and feel** depends on ReccoBeats coverage (≈ 55–60 % of a pool has features after a few passes); with sparse
   coverage the control has less to work with. It is measured on 6 of the 8 enriched seeds (the rest had too little coverage).
 * The live sweep uses a synthetic listener and ALS-space proxies; it shows that controls move the ranking in the promised
@@ -116,5 +115,5 @@ decaying over the run; a quiet device repeats 16–24 ms.
 * The iPhone 16 was unavailable; its 393 × 852 layout was rendered on the 14 Pro Max, not on that device.
 * Screenshots are in-process renders of the real views (the CLI cannot capture a device screen); real artwork is fetched
   from the network, the library data is a synthetic sample.
-* Resuming a station restarts the last-heard song from its beginning (it does not restore the playback position).
+* *Fixed in Radio 2.0:* a station now resumes the last song at the second it was left.
 * Station artwork depends on the network the first time; stations keep the artwork URL, not the image.

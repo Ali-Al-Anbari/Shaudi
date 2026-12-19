@@ -87,20 +87,31 @@ final class RadioSnapshotTests: XCTestCase {
         add(attachment)
     }
 
+    private func art(_ id: String) -> URL? { URL(string: "https://i.ytimg.com/vi/\(id)/hqdefault.jpg") }
+
     private func store(populated: Bool) -> (RadioStationStore, [RadioStation]) {
         let store = RadioStationStore(fileURL: nil, userDefaults: UserDefaults(suiteName: "radio-snap-\(UUID())")!)
         var made: [RadioStation] = []
         if populated {
-            for sample in ScreenSnapshot.samples.prefix(5) {
-                let url = URL(string: "https://i.ytimg.com/vi/\(sample.id)/hqdefault.jpg")
-                made.append(store.station(seededBy: SongIdentity(artist: sample.artist, title: sample.title), videoID: sample.id, artworkURL: url))
-            }
-            for (i, sample) in ScreenSnapshot.samples.dropFirst().prefix(4).enumerated() {
-                store.recordPlayed(stationID: made[0].id, identity: SongIdentity(artist: sample.artist, title: sample.title), videoID: sample.id,
-                                   artworkURL: URL(string: "https://i.ytimg.com/vi/\(sample.id)/hqdefault.jpg"), at: Date().addingTimeInterval(Double(-i) * 600))
-            }
+            let s = ScreenSnapshot.samples
+            // 0: a mix of four songs, named, pinned, with a few songs and exclusions.
+            let mix = store.station(seededBy: s.prefix(4).map { RadioSeed(artist: $0.artist, title: $0.title, videoID: $0.id, artworkURL: art($0.id)) }, name: "Late Night Drives")!
+            store.setPinned(true, for: mix.id)
+            store.exclude(artist: "Katy Perry", from: mix.id)
+            store.exclude(song: SongIdentity(artist: "Ed Sheeran", title: "Perfect"), from: mix.id)
+            made.append(mix)
+            // 1: a single-song station with its own settings.
+            made.append(store.station(seededBy: SongIdentity(artist: s[4].artist, title: s[4].title), videoID: s[4].id, artworkURL: art(s[4].id)))
             var custom = RadioPreset.discovery.tuning; custom.variety = 0.85
             store.setOverride(custom, for: made[1].id)
+            // 2: two songs.  3, 4: single songs.
+            made.append(store.station(seededBy: [s[5], s[6]].map { RadioSeed(artist: $0.artist, title: $0.title, videoID: $0.id, artworkURL: art($0.id)) })!)
+            made.append(store.station(seededBy: SongIdentity(artist: s[7].artist, title: s[7].title), videoID: s[7].id, artworkURL: art(s[7].id)))
+            for (i, sample) in s.dropFirst().prefix(4).enumerated() {
+                store.recordPlayed(stationID: made[0].id, identity: SongIdentity(artist: sample.artist, title: sample.title), videoID: sample.id,
+                                   artworkURL: art(sample.id), at: Date().addingTimeInterval(Double(-i) * 600))
+            }
+            store.recordPlayed(stationID: made[3].id, identity: SongIdentity(artist: s[7].artist, title: s[7].title), videoID: s[7].id, artworkURL: art(s[7].id), at: Date().addingTimeInterval(-90))
         }
         return (store, made)
     }
@@ -116,18 +127,72 @@ final class RadioSnapshotTests: XCTestCase {
         }
         let (empty, _) = store(populated: false)
         let (full, stations) = store(populated: true)
+        // A station whose artwork the listener chose (a generated gradient, saved by the shared artwork storage).
+        let artworkID = UUID(); defer { ArtworkStorage.deletePlaylistImage(for: artworkID) }
+        let gradient = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 600)).image { ctx in
+            let colors = [UIColor(red: 0.95, green: 0.45, blue: 0.55, alpha: 1).cgColor, UIColor(red: 0.30, green: 0.18, blue: 0.55, alpha: 1).cgColor]
+            let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0, 1])!
+            ctx.cgContext.drawLinearGradient(g, start: .zero, end: CGPoint(x: 600, y: 600), options: [])
+        }
+        try ArtworkStorage.savePlaylistImage(gradient, for: artworkID)
+        full.setArtwork(artworkID, for: stations[3].id)
+        full.rename(stations[3].id, to: "Sunday Morning")
+
         for (label, size) in sizes {
             attach(try await ScreenSnapshot.render(wrap(RadioView(store: empty)), size: size), "radio-empty-\(label)")
-            playback.setActiveRadioStationForTesting(nil)
-            attach(try await ScreenSnapshot.render(wrap(RadioView(store: full)), size: size), "radio-home-\(label)")
             playback.setActiveRadioStationForTesting(stations[0].id)
-            attach(try await ScreenSnapshot.render(wrap(RadioView(store: full)), size: size), "radio-home-onair-\(label)")
+            attach(try await ScreenSnapshot.render(wrap(RadioView(store: full)), size: size), "radio-home-\(label)")
             playback.setActiveRadioStationForTesting(nil)
-            let tall = CGSize(width: size.width, height: 2300)
-            attach(try await ScreenSnapshot.render(wrap(NavigationStack { RadioStationView(stationID: stations[0].id, store: full) }), size: size), "radio-station-\(label)")
-            attach(try await ScreenSnapshot.render(wrap(NavigationStack { RadioStationView(stationID: stations[1].id, startsExpanded: true, store: full) }), size: tall), "radio-station-full-\(label)")
+            let tall = CGSize(width: size.width, height: 2700)
+            attach(try await ScreenSnapshot.render(wrap(NavigationStack { RadioStationView(stationID: stations[0].id, store: full) }), size: size), "radio-station-mix-\(label)")
+            attach(try await ScreenSnapshot.render(wrap(NavigationStack { RadioStationView(stationID: stations[0].id, startsExpanded: true, store: full) }), size: tall), "radio-station-mix-full-\(label)")
+            attach(try await ScreenSnapshot.render(wrap(NavigationStack { RadioStationView(stationID: stations[1].id, startsExpanded: true, store: full) }), size: tall), "radio-station-single-full-\(label)")
             attach(try await ScreenSnapshot.render(wrap(RadioDefaultsView(store: full)), size: size), "radio-defaults-\(label)")
         }
+    }
+
+    /// The playback bar with a station playing: short name, a long name, and the bar without Radio for comparison.
+    func testPlaybackBar() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["SHAUDI_SNAPSHOT"] == "1", "Opt-in; set SHAUDI_SNAPSHOT=1")
+        let container = try ScreenSnapshot.container()
+        let (store, stations) = store(populated: true)
+        let long = store.station(seededBy: SongIdentity(artist: "Fairuz", title: "Sa’alouni El Nas"), videoID: "x", artworkURL: nil)
+        store.rename(long.id, to: "Songs for a very long Sunday drive through the mountains")
+        let playback = PlaybackManager()
+        playback.seedManualSearchForTesting(PlayableTrack(youtubeVideoID: "fJ9rUzIMcZQ", title: "Bohemian Rhapsody", channelTitle: "Queen", thumbnailURL: art("fJ9rUzIMcZQ"), duration: 354))
+        let longArtist = PlaybackManager()
+        longArtist.seedManualSearchForTesting(PlayableTrack(youtubeVideoID: "kXYiU_JCYtU", title: "Numb", channelTitle: "Linkin Park & Jay-Z & Paul McCartney & Friends", thumbnailURL: art("kXYiU_JCYtU"), duration: 185))
+        let size = CGSize(width: 393, height: 160)
+        func bar(_ manager: PlaybackManager, station: UUID?) -> some View {
+            manager.setActiveRadioStationForTesting(station)
+            return VStack { Spacer(); MiniPlayerView(playbackManager: manager, radioStore: store, onOpen: {}, onOpenStation: { _ in }).padding(.horizontal, 8).padding(.bottom, 8) }
+                .environmentObject(AppearanceSettings.shared).tint(AppearanceSettings.shared.primaryColor).background(ShaudiTheme.dashboardBackground)
+        }
+        attach(try await ScreenSnapshot.render(bar(playback, station: stations[0].id), size: size, safe: .zero), "playbar-radio-short")
+        attach(try await ScreenSnapshot.render(bar(playback, station: long.id), size: size, safe: .zero), "playbar-radio-long-name")
+        attach(try await ScreenSnapshot.render(bar(longArtist, station: long.id), size: size, safe: .zero), "playbar-radio-long-artist-and-name")
+        attach(try await ScreenSnapshot.render(bar(playback, station: nil), size: size, safe: .zero), "playbar-no-radio")
+        attach(try await ScreenSnapshot.render(bar(playback, station: stations[0].id).environment(\.dynamicTypeSize, .accessibility2), size: size, safe: .zero), "playbar-radio-ax2")
+    }
+
+    /// The "Why this song?" sheet, the seed picker and a confirmation, as the listener sees them.
+    func testRadioSheets() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["SHAUDI_SNAPSHOT"] == "1", "Opt-in; set SHAUDI_SNAPSHOT=1")
+        let (store, stations) = store(populated: true)
+        var features = RecommendationCandidateFeatures(tags: ["classic rock", "glam rock"], country: "GB", channels: ["lb_rec_180", "rec_graph"], relevance: 0.8)
+        features.supportedBy = ["Bohemian Rhapsody", "Numb"]
+        let why = RadioExplanation.make(song: SongIdentity(artist: "Led Zeppelin", title: "Kashmir"), features: features, anchor: "Bohemian Rhapsody",
+                                        seeds: ["Bohemian Rhapsody", "Numb"], steering: 0.1)
+        let size = CGSize(width: 393, height: 852)
+        let playback = PlaybackManager()
+        func wrap<V: View>(_ view: V) -> some View {
+            view.environmentObject(playback).environmentObject(AppearanceSettings.shared).tint(AppearanceSettings.shared.primaryColor).background(ShaudiTheme.dashboardBackground)
+        }
+        attach(try await ScreenSnapshot.render(wrap(RadioWhyView(explanation: why)), size: size), "radio-why")
+        attach(try await ScreenSnapshot.render(wrap(RadioSeedPicker(mode: .add, stationID: stations[0].id, store: store)), size: size, settle: 1.5), "radio-seed-picker")
+        store.notice = nil
+        let toast = ZStack { ShaudiTheme.dashboardBackground; VStack { Spacer(); Text("Added to Late Night Drives").font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline).weight(.semibold)).foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 11).shaudiGlassSurface(in: Capsule(), tint: ShaudiTheme.accent.opacity(0.25)).padding(.bottom, 120) } }
+        attach(try await ScreenSnapshot.render(wrap(toast), size: size), "radio-confirmation")
     }
 
     /// The real app shell with the new tab bar (Library selected).
