@@ -99,6 +99,11 @@ Artwork is not routed through this scheduler (it is not a stream URL and must no
 * A mid-playback Shuffle toggle still reshuffles the remaining songs of the active playlist (existing behaviour); the next song is
   covered by prepared-next, not by the plan.
 * Search has no recommendations surface in this app version, so there is nothing to pre-resolve there.
+* `PlaybackRegressionBenchmarkTests` still aborts the test process when its test function returns ("freed pointer was not the last allocation",
+  `swift_task_dealloc_specific`, reached from XCTest's error observation). It is **not fixed**: moving the summary into a synchronous helper, using
+  teardown blocks instead of `defer`, moving the continuation, the detached load tasks and the `guard case` matches out of the frame did not
+  remove it (each tried on device). The per-round `[playback-bench]` lines print before the abort and are the data source. The new
+  `PreResolutionBenchmarkTests` does not abort.
 * Rate-limit detection is textual on the error description; YouTubeKit does not expose an HTTP status.
 * Bytes are measured from device interface counters; YouTubeKit has no per-request meter.
 
