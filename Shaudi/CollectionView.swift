@@ -54,6 +54,7 @@ struct CollectionView: View {
 
     @Environment(\.modelContext) private var modelContext
     @EnvironmentObject private var playbackManager: PlaybackManager
+    @StateObject private var viewport = PreResolutionViewport(owner: "collection", context: .artist, priority: .background)
 
     @Query(sort: \Track.dateAdded, order: .reverse)
     private var tracks: [Track]
@@ -101,8 +102,9 @@ struct CollectionView: View {
                     .padding(.vertical, 24)
                 } else {
                     LazyVStack(spacing: 10) {
-                        ForEach(displayedTracks) { track in
+                        ForEach(Array(displayedTracks.enumerated()), id: \.element.id) { index, track in
                             trackRow(track)
+                                .preResolvesWhileVisible(track.youtubeVideoID, order: index, in: viewport)
                         }
                     }
                 }
@@ -111,6 +113,8 @@ struct CollectionView: View {
         }
         .scrollIndicators(.hidden)
         .background(ShaudiTheme.dashboardBackground)
+        .onAppear { viewport.attach(playbackManager) }
+        .onDisappear { viewport.reset() }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(isPresented: Binding(

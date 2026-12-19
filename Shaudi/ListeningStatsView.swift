@@ -3,6 +3,10 @@ import SwiftUI
 
 struct ListeningStatsView: View {
     @EnvironmentObject private var appearanceSettings: AppearanceSettings
+    @EnvironmentObject private var playbackManager: PlaybackManager
+    @StateObject private var topTracksViewport = PreResolutionViewport(owner: "stats.topTracks", context: .topTracks, priority: .background, limit: { $0.listTargets + 1 })
+    @StateObject private var mostListenedViewport = PreResolutionViewport(owner: "stats.mostListened", context: .topTracks, priority: .background)
+    @StateObject private var recentsViewport = PreResolutionViewport(owner: "stats.recents", context: .recents, priority: .background, limit: { $0.listTargets + 1 })
 
     @Query(sort: \Track.dateAdded, order: .reverse)
     private var tracks: [Track]
@@ -108,6 +112,7 @@ struct ListeningStatsView: View {
                                     track: track,
                                     detail: "\(track.playCount) \(track.playCount == 1 ? "play" : "plays")"
                                 )
+                                .preResolvesWhileVisible(track.youtubeVideoID, order: index, in: topTracksViewport)
                             }
                         }
                     }
@@ -123,6 +128,7 @@ struct ListeningStatsView: View {
                                     track: track,
                                     detail: formattedListeningTime(track.totalListenedDuration)
                                 )
+                                .preResolvesWhileVisible(track.youtubeVideoID, order: index, in: mostListenedViewport)
                             }
                         }
                     }
@@ -147,6 +153,8 @@ struct ListeningStatsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .tint(appearanceSettings.primaryColor)
         .task { await GenreBackfill.run(tracks: tracks) }
+        .onAppear { [topTracksViewport, mostListenedViewport, recentsViewport].forEach { $0.attach(playbackManager) } }
+        .onDisappear { [topTracksViewport, mostListenedViewport, recentsViewport].forEach { $0.reset() } }
         .fullScreenCover(isPresented: $isShowingWrapped) {
             ShaudiWrappedView(entries: listeningHistory, tracks: tracks)
         }
@@ -219,8 +227,9 @@ struct ListeningStatsView: View {
             }
 
             LazyVStack(spacing: 0) {
-                ForEach(recentHistory) { entry in
+                ForEach(Array(recentHistory.enumerated()), id: \.element.id) { index, entry in
                     ListeningHistoryRow(entry: entry)
+                        .preResolvesWhileVisible(entry.youtubeVideoID, order: index, in: recentsViewport)
                 }
             }
             .padding(.horizontal, 14)
@@ -569,6 +578,8 @@ private struct ListeningHistoryRow: View {
 private struct ListeningHistoryView: View {
     @Environment(\.modelContext) private var modelContext
     @EnvironmentObject private var appearanceSettings: AppearanceSettings
+    @EnvironmentObject private var playbackManager: PlaybackManager
+    @StateObject private var viewport = PreResolutionViewport(owner: "history.all", context: .history, priority: .background, limit: { $0.listTargets + 1 })
     @State private var entries: [ListeningHistoryEntry] = []
     @State private var reachedEnd = false
     private let displayCutoff = ListeningHistoryStats.displayCutoff()
@@ -584,8 +595,9 @@ private struct ListeningHistoryView: View {
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        ForEach(entries) { entry in
+                        ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                             ListeningHistoryRow(entry: entry)
+                                .preResolvesWhileVisible(entry.youtubeVideoID, order: index, in: viewport)
                                 .padding(.horizontal, 16)
                                 .onAppear {
                                     if entry.id == entries.last?.id {
@@ -609,6 +621,8 @@ private struct ListeningHistoryView: View {
                 loadNextBatch()
             }
         }
+        .onAppear { viewport.attach(playbackManager) }
+        .onDisappear { viewport.reset() }
     }
 
     private func loadNextBatch() {
