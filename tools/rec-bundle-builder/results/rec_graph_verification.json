@@ -1,0 +1,645 @@
+{
+  "status": "PASSED",
+  "archive_verified": true,
+  "strict_ustar_verified": true,
+  "all_inner_sha256_verified": true,
+  "sqlite_integrity": "ok",
+  "n_recordings": 200000,
+  "n_unique_artists": 25361,
+  "n_edges": 4402282,
+  "same_artist_mask_sample_verified": 200,
+  "decompress_ms_py": 1094.7,
+  "csr_lookup_us_py": 0.49,
+  "qualitative_probes": [
+    {
+      "query": "Radiohead - Creep",
+      "found": true,
+      "seed": {
+        "row_id": 0,
+        "artist": "Radiohead",
+        "title": "Creep",
+        "artist_row_id": 1,
+        "listen_users": 1815,
+        "total_neighbors": 24,
+        "same_artist_neighbors": 4
+      },
+      "top8_neighbors": [
+        {
+          "artist": "Radiohead",
+          "title": "How Do You?",
+          "weight": 255,
+          "same_artist": true
+        },
+        {
+          "artist": "Radiohead",
+          "title": "Stop Whispering",
+          "weight": 233,
+          "same_artist": true
+        },
+        {
+          "artist": "Radiohead",
+          "title": "No Surprises",
+          "weight": 214,
+          "same_artist": true
+        },
+        {
+          "artist": "Radiohead",
+          "title": "Let Down",
+          "weight": 201,
+          "same_artist": true
+        },
+        {
+          "artist": "Cigarettes After Sex",
+          "title": "Cry",
+          "weight": 107,
+          "same_artist": false
+        },
+        {
+          "artist": "Pixies",
+          "title": "Where Is My Mind?",
+          "weight": 94,
+          "same_artist": false
+        },
+        {
+          "artist": "Nirvana",
+          "title": "Smells Like Teen Spirit",
+          "weight": 88,
+          "same_artist": false
+        },
+        {
+          "artist": "ROAR",
+          "title": "I Can\u2019t Handle Change",
+          "weight": 82,
+          "same_artist": false
+        }
+      ]
+    },
+    {
+      "query": "Daft Punk - Around the World",
+      "found": true,
+      "seed": {
+        "row_id": 414,
+        "artist": "Daft Punk",
+        "title": "Around the World",
+        "artist_row_id": 5,
+        "listen_users": 537,
+        "total_neighbors": 24,
+        "same_artist_neighbors": 4
+      },
+      "top8_neighbors": [
+        {
+          "artist": "Daft Punk",
+          "title": "Fresh",
+          "weight": 255,
+          "same_artist": true
+        },
+        {
+          "artist": "Daft Punk",
+          "title": "High Fidelity",
+          "weight": 239,
+          "same_artist": true
+        },
+        {
+          "artist": "Daft Punk",
+          "title": "Ph\u0153nix",
+          "weight": 227,
+          "same_artist": true
+        },
+        {
+          "artist": "Daft Punk",
+          "title": "Teachers",
+          "weight": 226,
+          "same_artist": true
+        },
+        {
+          "artist": "Modjo",
+          "title": "Lady (Hear Me Tonight)",
+          "weight": 100,
+          "same_artist": false
+        },
+        {
+          "artist": "Modjo",
+          "title": "Chillin\u2019",
+          "weight": 93,
+          "same_artist": false
+        },
+        {
+          "artist": "JMSN",
+          "title": "Soft Spot",
+          "weight": 78,
+          "same_artist": false
+        },
+        {
+          "artist": "Stardust",
+          "title": "Music Sounds Better With You (radio edit)",
+          "weight": 73,
+          "same_artist": false
+        }
+      ]
+    },
+    {
+      "query": "Kendrick Lamar - HUMBLE.",
+      "found": true,
+      "seed": {
+        "row_id": 219,
+        "artist": "Kendrick Lamar",
+        "title": "HUMBLE.",
+        "artist_row_id": 10,
+        "listen_users": 677,
+        "total_neighbors": 24,
+        "same_artist_neighbors": 4
+      },
+      "top8_neighbors": [
+        {
+          "artist": "Kendrick Lamar",
+          "title": "DNA.",
+          "weight": 255,
+          "same_artist": true
+        },
+        {
+          "artist": "Kendrick Lamar",
+          "title": "LUST.",
+          "weight": 253,
+          "same_artist": true
+        },
+        {
+          "artist": "Kendrick Lamar",
+          "title": "PRIDE.",
+          "weight": 232,
+          "same_artist": true
+        },
+        {
+          "artist": "Kendrick Lamar",
+          "title": "FEEL.",
+          "weight": 231,
+          "same_artist": true
+        },
+        {
+          "artist": "Travis Scott",
+          "title": "SICKO MODE",
+          "weight": 107,
+          "same_artist": false
+        },
+        {
+          "artist": "Travis Scott",
+          "title": "goosebumps",
+          "weight": 103,
+          "same_artist": false
+        },
+        {
+          "artist": "Baby Keem & Kendrick Lamar",
+          "title": "family ties",
+          "weight": 103,
+          "same_artist": false
+        },
+        {
+          "artist": "J. Cole",
+          "title": "No Role Modelz",
+          "weight": 91,
+          "same_artist": false
+        }
+      ]
+    },
+    {
+      "query": "Miles Davis - So What",
+      "found": true,
+      "seed": {
+        "row_id": 3784,
+        "artist": "Miles Davis",
+        "title": "So What",
+        "artist_row_id": 461,
+        "listen_users": 168,
+        "total_neighbors": 24,
+        "same_artist_neighbors": 4
+      },
+      "top8_neighbors": [
+        {
+          "artist": "Miles Davis Quintet",
+          "title": "Freddie Freeloader",
+          "weight": 255,
+          "same_artist": false
+        },
+        {
+          "artist": "Miles Davis",
+          "title": "Blue in Green",
+          "weight": 249,
+          "same_artist": true
+        },
+        {
+          "artist": "Miles Davis",
+          "title": "All Blues",
+          "weight": 237,
+          "same_artist": true
+        },
+        {
+          "artist": "Miles Davis",
+          "title": "Freddie Freeloader",
+          "weight": 221,
+          "same_artist": true
+        },
+        {
+          "artist": "Miles Davis",
+          "title": "On Green Dolphin Street",
+          "weight": 217,
+          "same_artist": true
+        },
+        {
+          "artist": "Cannonball Adderley",
+          "title": "Autumn Leaves",
+          "weight": 156,
+          "same_artist": false
+        },
+        {
+          "artist": "John Coltrane",
+          "title": "Giant Steps",
+          "weight": 151,
+          "same_artist": false
+        },
+        {
+          "artist": "Charles Mingus",
+          "title": "Better Git It in Your Soul",
+          "weight": 141,
+          "same_artist": false
+        }
+      ]
+    },
+    {
+      "query": "Nirvana - Smells Like Teen Spirit",
+      "found": true,
+      "seed": {
+        "row_id": 7,
+        "artist": "Nirvana",
+        "title": "Smells Like Teen Spirit",
+        "artist_row_id": 11,
+        "listen_users": 1547,
+        "total_neighbors": 24,
+        "same_artist_neighbors": 4
+      },
+      "top8_neighbors": [
+        {
+          "artist": "Nirvana",
+          "title": "In Bloom",
+          "weight": 255,
+          "same_artist": true
+        },
+        {
+          "artist": "Nirvana",
+          "title": "Breed",
+          "weight": 233,
+          "same_artist": true
+        },
+        {
+          "artist": "Nirvana",
+          "title": "Come as You Are",
+          "weight": 220,
+          "same_artist": true
+        },
+        {
+          "artist": "Nirvana",
+          "title": "Lithium",
+          "weight": 214,
+          "same_artist": true
+        },
+        {
+          "artist": "Red Hot Chili Peppers",
+          "title": "Under the Bridge",
+          "weight": 123,
+          "same_artist": false
+        },
+        {
+          "artist": "Soundgarden",
+          "title": "Black Hole Sun",
+          "weight": 122,
+          "same_artist": false
+        },
+        {
+          "artist": "Blur",
+          "title": "Song 2",
+          "weight": 119,
+          "same_artist": false
+        },
+        {
+          "artist": "AC/DC",
+          "title": "Thunderstruck",
+          "weight": 110,
+          "same_artist": false
+        }
+      ]
+    },
+    {
+      "query": "Billie Eilish - BIRDS OF A FEATHER",
+      "found": true,
+      "seed": {
+        "row_id": 37,
+        "artist": "Billie Eilish",
+        "title": "BIRDS OF A FEATHER",
+        "artist_row_id": 19,
+        "listen_users": 1139,
+        "total_neighbors": 24,
+        "same_artist_neighbors": 4
+      },
+      "top8_neighbors": [
+        {
+          "artist": "Billie Eilish",
+          "title": "THE GREATEST",
+          "weight": 255,
+          "same_artist": true
+        },
+        {
+          "artist": "Billie Eilish",
+          "title": "SKINNY",
+          "weight": 253,
+          "same_artist": true
+        },
+        {
+          "artist": "Billie Eilish",
+          "title": "CHIHIRO",
+          "weight": 236,
+          "same_artist": true
+        },
+        {
+          "artist": "Billie Eilish",
+          "title": "L\u2019AMOUR DE MA VIE",
+          "weight": 230,
+          "same_artist": true
+        },
+        {
+          "artist": "Olivia Dean",
+          "title": "So Easy (to Fall in Love)",
+          "weight": 113,
+          "same_artist": false
+        },
+        {
+          "artist": "Ariana Grande",
+          "title": "we can\u2019t be friends (wait for your love)",
+          "weight": 100,
+          "same_artist": false
+        },
+        {
+          "artist": "Taylor Swift",
+          "title": "The Fate of Ophelia",
+          "weight": 88,
+          "same_artist": false
+        },
+        {
+          "artist": "SZA",
+          "title": "Kill Bill",
+          "weight": 85,
+          "same_artist": false
+        }
+      ]
+    },
+    {
+      "query": "Sabrina Carpenter - Espresso",
+      "found": true,
+      "seed": {
+        "row_id": 52,
+        "artist": "Sabrina Carpenter",
+        "title": "Espresso",
+        "artist_row_id": 53,
+        "listen_users": 1025,
+        "total_neighbors": 24,
+        "same_artist_neighbors": 4
+      },
+      "top8_neighbors": [
+        {
+          "artist": "Sabrina Carpenter",
+          "title": "Bed Chem",
+          "weight": 255,
+          "same_artist": true
+        },
+        {
+          "artist": "Sabrina Carpenter",
+          "title": "Please Please Please",
+          "weight": 249,
+          "same_artist": true
+        },
+        {
+          "artist": "Sabrina Carpenter",
+          "title": "Coincidence",
+          "weight": 240,
+          "same_artist": true
+        },
+        {
+          "artist": "Sabrina Carpenter",
+          "title": "Taste",
+          "weight": 224,
+          "same_artist": true
+        },
+        {
+          "artist": "Tate McRae",
+          "title": "greedy",
+          "weight": 110,
+          "same_artist": false
+        },
+        {
+          "artist": "Dua Lipa",
+          "title": "Levitating",
+          "weight": 102,
+          "same_artist": false
+        },
+        {
+          "artist": "Shawn Mendes",
+          "title": "Se\u00f1orita",
+          "weight": 96,
+          "same_artist": false
+        },
+        {
+          "artist": "Charlie Puth",
+          "title": "Attention",
+          "weight": 95,
+          "same_artist": false
+        }
+      ]
+    },
+    {
+      "query": "Fairuz - *",
+      "found": true,
+      "seed": {
+        "row_id": 53854,
+        "artist": "Fairuz",
+        "title": "Konna Netlaka",
+        "artist_row_id": 8083,
+        "listen_users": 24,
+        "total_neighbors": 24,
+        "same_artist_neighbors": 4
+      },
+      "top8_neighbors": [
+        {
+          "artist": "Fairuz",
+          "title": "Wahdon",
+          "weight": 255,
+          "same_artist": true
+        },
+        {
+          "artist": "Fairuz",
+          "title": "Ana La Habibi",
+          "weight": 252,
+          "same_artist": true
+        },
+        {
+          "artist": "Fairuz",
+          "title": "Wahdon",
+          "weight": 233,
+          "same_artist": true
+        },
+        {
+          "artist": "Dorsaf Hamdani",
+          "title": "Al bint el chalabeya",
+          "weight": 204,
+          "same_artist": false
+        },
+        {
+          "artist": "Georgette Sayegh",
+          "title": "'Yay Yay! Ya Nassini",
+          "weight": 139,
+          "same_artist": false
+        },
+        {
+          "artist": "Fairuz",
+          "title": "Saalouni El Nass",
+          "weight": 124,
+          "same_artist": true
+        },
+        {
+          "artist": "Drake",
+          "title": "Childs Play",
+          "weight": 109,
+          "same_artist": false
+        },
+        {
+          "artist": "Sibel Can",
+          "title": "Bize Has",
+          "weight": 101,
+          "same_artist": false
+        }
+      ]
+    },
+    {
+      "query": "Bad Bunny - *",
+      "found": true,
+      "seed": {
+        "row_id": 266,
+        "artist": "Bad Bunny",
+        "title": "DtMF",
+        "artist_row_id": 107,
+        "listen_users": 631,
+        "total_neighbors": 24,
+        "same_artist_neighbors": 4
+      },
+      "top8_neighbors": [
+        {
+          "artist": "Bad Bunny",
+          "title": "LA MuDANZA",
+          "weight": 255,
+          "same_artist": true
+        },
+        {
+          "artist": "Bad Bunny",
+          "title": "LO QUE LE PAS\u00d3 A HAWAii",
+          "weight": 227,
+          "same_artist": true
+        },
+        {
+          "artist": "Bad Bunny",
+          "title": "PIToRRO DE COCO",
+          "weight": 203,
+          "same_artist": true
+        },
+        {
+          "artist": "Bad Bunny",
+          "title": "BAILE INoLVIDABLE",
+          "weight": 202,
+          "same_artist": true
+        },
+        {
+          "artist": "J Balvin & Bad Bunny",
+          "title": "LA CANCI\u00d3N",
+          "weight": 139,
+          "same_artist": false
+        },
+        {
+          "artist": "Rauw Alejandro",
+          "title": "Qu\u00e9 pasar\u00eda\u2026",
+          "weight": 107,
+          "same_artist": false
+        },
+        {
+          "artist": "Grupo Frontera & Bad Bunny",
+          "title": "un x100to",
+          "weight": 88,
+          "same_artist": false
+        },
+        {
+          "artist": "KAROL G, Judeline, rusowsky",
+          "title": "Si antes te hubiera conocido",
+          "weight": 83,
+          "same_artist": false
+        }
+      ]
+    },
+    {
+      "query": "Tame Impala - The Less I Know the Better",
+      "found": true,
+      "seed": {
+        "row_id": 5,
+        "artist": "Tame Impala",
+        "title": "The Less I Know the Better",
+        "artist_row_id": 2,
+        "listen_users": 1630,
+        "total_neighbors": 24,
+        "same_artist_neighbors": 4
+      },
+      "top8_neighbors": [
+        {
+          "artist": "Tame Impala",
+          "title": "Past Life",
+          "weight": 255,
+          "same_artist": true
+        },
+        {
+          "artist": "Tame Impala",
+          "title": "Gossip",
+          "weight": 254,
+          "same_artist": true
+        },
+        {
+          "artist": "Tame Impala",
+          "title": "Eventually",
+          "weight": 226,
+          "same_artist": true
+        },
+        {
+          "artist": "Tame Impala",
+          "title": "Disciples",
+          "weight": 218,
+          "same_artist": true
+        },
+        {
+          "artist": "Empire of the Sun",
+          "title": "We Are the People",
+          "weight": 100,
+          "same_artist": false
+        },
+        {
+          "artist": "The Rare Occasions",
+          "title": "Notion",
+          "weight": 94,
+          "same_artist": false
+        },
+        {
+          "artist": "Justice & Tame Impala",
+          "title": "Neverender",
+          "weight": 85,
+          "same_artist": false
+        },
+        {
+          "artist": "TV Girl",
+          "title": "Lovers Rock",
+          "weight": 75,
+          "same_artist": false
+        }
+      ]
+    }
+  ]
+}

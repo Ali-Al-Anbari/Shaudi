@@ -1,0 +1,37 @@
+{
+  "apple_compression_lzma_verified" : true,
+  "apple_lzma_decompress_ms" : 1153.4000000000001,
+  "archive_sha256_ms" : 26.199999999999999,
+  "csr_mmap_lookup_us" : {
+    "mean" : 0.65000000000000002,
+    "n_queries" : 10000,
+    "p50" : 0.57999999999999996,
+    "p95" : 1.21,
+    "p99" : 1.96
+  },
+  "e2e_seed_to_12_hydrated_xart_tracks_us" : {
+    "n_queries" : 1000,
+    "p50" : 38.25,
+    "p95" : 46.420000000000002,
+    "p99" : 57.75
+  },
+  "max_k" : 24,
+  "n_edges" : 4402282,
+  "n_recordings" : 200000,
+  "sink_check" : 895736663,
+  "sqlite_artist_title_lookup_us" : {
+    "n_queries" : 1000,
+    "p50" : 7.71,
+    "p95" : 10.83,
+    "p99" : 13.710000000000001
+  },
+  "sqlite_mbid_lookup_us" : {
+    "n_queries" : 1000,
+    "p50" : 2.5,
+    "p95" : 3.3799999999999999,
+    "p99" : 4.1299999999999999
+  },
+  "status" : "PASSED",
+  "strict_untar_ms" : 13.9,
+  "strict_ustar_verified" : true
+}

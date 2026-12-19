@@ -1,0 +1,87 @@
+{
+  "host": {
+    "ram_gb": 8.0,
+    "cpu_logical": 8,
+    "cpu_physical": 8
+  },
+  "stages": [
+    {
+      "stage": "rec_graph_ingest",
+      "duration_s": 3493.25,
+      "peak_rss_mb": 1727.2,
+      "end_rss_mb": 1727.2,
+      "peak_sys_mem_used_pct": 94.2,
+      "peak_cpu_pct": 405.4,
+      "avg_cpu_pct": 5.8,
+      "peak_work_dir_mb": 2142.0,
+      "end_work_dir_mb": 693.2,
+      "min_disk_free_gb": 34.54,
+      "extra": {
+        "clean_listens": 15641817,
+        "clean_users": 48534,
+        "clean_recordings": 2374202,
+        "clean_artists": 237865,
+        "min_listened_at": 1796171008,
+        "max_listened_at": 1797641225,
+        "span_days": 17.02
+      }
+    },
+    {
+      "stage": "rec_graph_eval_200k_vs_300k",
+      "duration_s": 585.24,
+      "peak_rss_mb": 2007.3,
+      "end_rss_mb": 530.6,
+      "peak_sys_mem_used_pct": 98.9,
+      "peak_cpu_pct": 363.5,
+      "avg_cpu_pct": 102.2,
+      "peak_work_dir_mb": 5418.1,
+      "end_work_dir_mb": 693.2,
+      "min_disk_free_gb": 30.77,
+      "extra": {
+        "t_split": 1797382025,
+        "holdout_days": 3,
+        "eval_users": 38360
+      }
+    },
+    {
+      "stage": "rec_graph_train_prod",
+      "duration_s": 179.15,
+      "peak_rss_mb": 1712.8,
+      "end_rss_mb": 914.7,
+      "peak_sys_mem_used_pct": 93.3,
+      "peak_cpu_pct": 382.8,
+      "avg_cpu_pct": 115.0,
+      "peak_work_dir_mb": 6167.5,
+      "end_work_dir_mb": 693.2,
+      "min_disk_free_gb": 31.46,
+      "extra": {
+        "n_recordings": 200000,
+        "n_edges": 4402282,
+        "bm25_fit_s": 17.73,
+        "npmi_fit_s": 4.81,
+        "fuse_s": 6.66,
+        "clean_events_norep": 14607304
+      }
+    },
+    {
+      "stage": "rec_graph_package",
+      "duration_s": 25.68,
+      "peak_rss_mb": 993.9,
+      "end_rss_mb": 117.6,
+      "peak_sys_mem_used_pct": 82.8,
+      "peak_cpu_pct": 101.9,
+      "avg_cpu_pct": 95.9,
+      "peak_work_dir_mb": 199.9,
+      "end_work_dir_mb": 144.0,
+      "min_disk_free_gb": 37.72,
+      "extra": {
+        "csr_bytes": 24411438,
+        "sqlite_bytes": 34955264,
+        "total_uncompressed_bytes": 59366702,
+        "tar_xz_bytes": 27419984,
+        "compression_ratio": 2.17,
+        "compress_s": 24.23
+      }
+    }
+  ]
+}
