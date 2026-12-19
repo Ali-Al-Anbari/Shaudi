@@ -85,6 +85,8 @@ final class PlaybackRegressionBenchmarkTests: XCTestCase {
         ("Daft Punk", "One More Time"), ("Lorde", "Royals"), ("Imagine Dragons", "Believer"), ("Post Malone", "Circles"), ("Travis Scott", "SICKO MODE")
     ]
 
+    private var graphOnly: Bool { ProcessInfo.processInfo.environment["SHAUDI_GRAPH"] == "1" }
+
     private var rebufferOnly: Bool { ProcessInfo.processInfo.environment["SHAUDI_REBUFFER_ONLY"] == "1" }
 
     private func runTrial(ids: (String, String)) async -> Sample {
@@ -157,6 +159,13 @@ final class PlaybackRegressionBenchmarkTests: XCTestCase {
         let stress = ProcessInfo.processInfo.environment["SHAUDI_STRESS"] == "1"
         let gate: @Sendable () -> Bool = { stress || RecommendationBundleManager.Environment.live.allowsHeavyWork() }
         provider.allowsWork = gate
+        // SHAUDI_GRAPH=1: the recording graph is the load. Lookups and merges back to back, plus a forced
+        // reinstall (decompress, verify, atomic swap) every few seconds, under the same playback gate.
+        let graphManager = RecommendationGraphManager(root: root.appendingPathComponent("graph"), environment: .init(allowsHeavyWork: gate, bundledResources: Bundle.main.resourceURL))
+        if graphOnly {
+            let outcome = await RecommendationGraphManager(root: root.appendingPathComponent("graph"), environment: .init(allowsHeavyWork: { true }, bundledResources: Bundle.main.resourceURL)).installBundledGraphIfNeeded()
+            guard case .installed = outcome else { return XCTFail("graph not installed: \(outcome)") }
+        }
         let pool = (0..<120).map { RecommendationPoolEntry(artist: model.artist(row: ($0 * 1237 + 5) % model.count)?.name ?? "x", title: "S\($0)", features: .init(relevance: 1 - Double($0) / 150)) }
         let query = model.unitVector(row: model.artist(name: "Radiohead")?.row ?? 1)
         let history = (0..<100).map { RecommendationBundle.HistoryItem(row: ($0 * 487 + 13) % model.count, plays: Double($0 % 7 + 1), listenUsers: 500 + $0) }
@@ -198,7 +207,28 @@ final class PlaybackRegressionBenchmarkTests: XCTestCase {
                 let counter = LoadCounter()
                 var load: Task<Void, Never>?
                 if condition == "on" {
-                    if acousticOnly {
+                    if graphOnly {
+                        let seeds = Self.acousticSeeds
+                        let offset = idIndex
+                        load = Task.detached(priority: .utility) { [gate] in
+                            var n = offset
+                            var lastInstall = Date()
+                            while !Task.isCancelled {
+                                if !gate() { try? await Task.sleep(for: .milliseconds(20)); continue }
+                                if Date().timeIntervalSince(lastInstall) > 3 {
+                                    _ = await graphManager.installBundledGraphIfNeeded(force: true)
+                                    lastInstall = Date()
+                                }
+                                if let graph = await graphManager.activeGraph() {
+                                    let seed = seeds[n % seeds.count]
+                                    if let expansion = RecommendationGraphSelector.expand(graph: graph, artistNames: [seed.0], title: seed.1) {
+                                        _ = RecommendationGraphSelector.merge(pool: pool, expansion: expansion, weights: .standard)
+                                    }
+                                }
+                                counter.bump(); n += 1
+                            }
+                        }
+                    } else if acousticOnly {
                         // Real acoustic enrichment against Deezer and ReccoBeats with an empty cache, back to back,
                         // under the production playback gate (waits for quiet playback like the app does).
                         let service = AcousticFeatureService(fileURL: nil, configuration: .init(requestsPerHour: 100_000, quietWait: 60))

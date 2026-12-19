@@ -69,7 +69,7 @@ private final class WireTap: URLProtocol, @unchecked Sendable {
 
 @MainActor
 final class RecommendationAcousticLiveTests: XCTestCase {
-    private static let seeds: [(cohort: String, artist: String, title: String)] = [
+    static let seeds: [(cohort: String, artist: String, title: String)] = [
         ("mainstream_western", "Lil Uzi Vert", "Silly Watch"), ("mainstream_western", "Playboi Carti", "R.I.P."),
         ("mainstream_western", "Queen", "Bohemian Rhapsody"), ("mainstream_western", "Radiohead", "True Love Waits"),
         ("mainstream_western", "Frank Ocean", "Nights"), ("mainstream_western", "The Weeknd", "After Hours"),
