@@ -131,7 +131,7 @@ enum YouTubeHLSAudio {
     }
 }
 
-enum PlaybackNetworkRoute: Equatable {
+nonisolated enum PlaybackNetworkRoute: Equatable, Sendable {
     case unavailable, wifi, cellular, other
 
     static func shouldInvalidateSpeculativeURLs(from old: Self, to new: Self) -> Bool {
