@@ -19,6 +19,8 @@ nonisolated struct RecommendationCandidateFeatures: Hashable, Codable, Sendable 
     var beginYear: Int? = nil
     var channels: [String] = []
     var relevance: Double = 0
+    /// Radio stations with several songs: which of them this candidate is close to. Absent for everything else.
+    var supportedBy: [String]? = nil
 
     // Coarse labels shared by candidates, used for similarity and session steering.
     var keys: [String] {
@@ -148,6 +150,8 @@ nonisolated enum RecommendationSelector {
         var lambda = RecommendationSelector.lambda
         var artistWindow = RecommendationSelector.artistWindow
         var repetitionScale = 1.0
+        var semanticScale = 1.0
+        var seedArtistPenalty = 0.12
         // Extension point for later signals (embedding similarity, acoustic similarity).
         // Each returns a small additive relevance; absent signals cost nothing.
         var extraSignals: [@Sendable (RecommendationPoolEntry) -> Double] = []
@@ -156,11 +160,11 @@ nonisolated enum RecommendationSelector {
     // Relevance before diversity: fused rank, semantic closeness to the seed, session taste,
     // minus how recently the song and artist were already played.
     static func relevance(_ entry: RecommendationPoolEntry, context: Context) -> Double {
-        var value = entry.features.relevance + semanticBoost(entry.features, seed: context.seedFeatures)
+        var value = entry.features.relevance + context.semanticScale * semanticBoost(entry.features, seed: context.seedFeatures)
         value += context.steering.adjustment(for: entry.features, artistKey: entry.artistKey)
         value -= 0.35 * context.repetitionScale * (context.songFatigue[entry.songKey] ?? 0)
         value -= 0.25 * context.repetitionScale * (context.artistFatigue[entry.artistKey] ?? 0)
-        if context.seedArtistKeys.contains(entry.artistKey) { value -= 0.12 }
+        if context.seedArtistKeys.contains(entry.artistKey) { value -= context.seedArtistPenalty }
         for signal in context.extraSignals { value += signal(entry) }
         return value
     }
@@ -412,6 +416,8 @@ nonisolated struct RecommendationEngine: Sendable {
             context.lambda = profile.lambda
             context.artistWindow = profile.artistWindow
             context.repetitionScale = profile.repetitionAvoidance
+            context.semanticScale = profile.semanticScale
+            context.seedArtistPenalty = profile.seedArtistPenalty
         }
         // Off by default and a no-op without an installed model: the Phase 2 pool and ranking
         // are used exactly as they are. No network request is made on this path.
@@ -447,7 +453,7 @@ nonisolated struct RecommendationEngine: Sendable {
         return RecommendationSelector.tracks(from: RecommendationSelector.select(pool, context: context, limit: limit))
     }
 
-    private struct CachedPool: Codable {
+    struct CachedPool: Codable {
         let pool: [RecommendationPoolEntry]
         var seedFeatures: RecommendationCandidateFeatures
         var seedArtistKeys: [String]

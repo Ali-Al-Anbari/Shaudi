@@ -39,6 +39,7 @@ final class RadioControlSweepLiveTests: XCTestCase {
     private struct Measure {
         var providerRank = 0.0, seedSimilarity = 0.0, tasteSimilarity = 0.0, popularity = 0.0, uniqueArtists = 0.0
         var graphShare = 0.0, acoustic = 0.0, overlapWithBalanced = 0.0, milliseconds = 0.0
+        var semantic = 0.0, sameArtist = 0.0
         var seeds = 0
     }
 
@@ -102,7 +103,7 @@ final class RadioControlSweepLiveTests: XCTestCase {
         let key = { (a: String, t: String) in SongNormalization.text(a) + "\u{1F}" + SongNormalization.baseTitle(t) }
 
         // Warm one live pool per seed so every setting ranks the same candidates.
-        struct Prepared { let index: Int; let artist: String; let title: String; let engine: RecommendationEngine; let seedVector: [Float]? }
+        struct Prepared { let index: Int; let artist: String; let title: String; let engine: RecommendationEngine; let seedVector: [Float]?; let seedFeatures: RecommendationCandidateFeatures; let poolSize: Int }
         var prepared: [Prepared] = []
         var pureOrder: [Int: [String: Int]] = [:]
         for (index, seed) in RecommendationAcousticLiveTests.seeds.enumerated() where only?.contains(index) ?? true {
@@ -116,10 +117,12 @@ final class RadioControlSweepLiveTests: XCTestCase {
                 let seedItem = AcousticCandidate(key: key(seed.artist, seed.title), artist: seed.artist, title: seed.title)
                 for _ in 0..<3 { _ = await acousticService.enrich(seed: seedItem, candidates: items) }
             }
+            let cachedData = await cache.value(for: "pool2|" + key(seed.artist, seed.title), allowStale: true)
+            let cachedPool = cachedData.flatMap { try? JSONDecoder().decode(RecommendationEngine.CachedPool.self, from: $0) }
             prepared.append(Prepared(
                 index: index, artist: seed.artist, title: seed.title,
                 engine: RecommendationEngine(services: services, cache: cache, budget: 6, hybrid: hybrid, acoustic: acoustic, graph: graph),
-                seedVector: unit(seed.artist)
+                seedVector: unit(seed.artist), seedFeatures: cachedPool?.seedFeatures ?? .init(), poolSize: cachedPool?.pool.count ?? 0
             ))
             print("[radio-sweep] warmed \(index + 1)/\(RecommendationAcousticLiveTests.seeds.count) \(seed.artist)")
         }
@@ -162,18 +165,39 @@ final class RadioControlSweepLiveTests: XCTestCase {
                 let ref = Set((balanced[p.index] ?? []).prefix(10))
                 m.overlapWithBalanced += ref.isEmpty ? 1 : Double(Set(tracks.map(id)).intersection(ref).count) / Double(min(10, ref.count))
                 m.milliseconds += ms
+                // How much the picks share the seed's tags, country and era, and how many are the seed's own artist.
+                m.semantic += tracks.map { RecommendationSelector.semanticBoost($0.features ?? .init(), seed: p.seedFeatures) }.reduce(0, +) / Double(tracks.count)
+                let seedArtist = SongNormalization.text(p.artist)
+                m.sameArtist += Double(tracks.filter { SongNormalization.text($0.artist) == seedArtist }.count) / Double(tracks.count)
                 m.seeds += 1
             }
             let n = Double(max(m.seeds, 1))
+            m.semantic /= n; m.sameArtist /= n
             m.providerRank /= n; m.seedSimilarity /= n; m.tasteSimilarity /= n; m.popularity /= n; m.uniqueArtists /= n
             m.graphShare /= n; m.overlapWithBalanced /= n; m.milliseconds /= n
             return m
         }
 
-        let controls: [(String, WritableKeyPath<RadioTuning, Double>)] = [
+        var controls: [(String, WritableKeyPath<RadioTuning, Double>)] = [
             ("closeness", \.closeness), ("personalTaste", \.personalTaste), ("discovery", \.discovery), ("variety", \.variety),
             ("songInfluence", \.songInfluence), ("artistInfluence", \.artistInfluence)
         ]
+        // SHAUDI_SWEEP_CLOSENESS=0,0.25,0.5,0.75,1 measures only closeness, at those points.
+        if let reaches = ProcessInfo.processInfo.environment["SHAUDI_SWEEP_CLOSENESS"] {
+            controls = [("closeness", \.closeness)]
+            var rows: [String: [String: Double]] = [:]
+            for value in reaches.split(separator: ",").compactMap({ Double($0) }) {
+                let m = await measure(\.closeness, value)
+                rows["\(value)"] = [
+                    "mean_rank_in_provider_order": m.providerRank, "seed_similarity": m.seedSimilarity, "tag_country_era_agreement": m.semantic,
+                    "share_by_seed_artist": m.sameArtist, "overlap_with_balanced": m.overlapWithBalanced,
+                    "unique_artists_top10": m.uniqueArtists, "ms": m.milliseconds
+                ]
+            }
+            let pools = prepared.map(\.poolSize).filter { $0 > 0 }
+            try attach(["closeness": rows, "seeds_measured": prepared.count, "mean_pool_size": Double(pools.reduce(0, +)) / Double(max(pools.count, 1))], name: "radio-closeness.json")
+            return
+        }
         let cpuStart = cpuSeconds(), memoryStart = footprintMB()
         var sweep: [String: [String: [String: Double]]] = [:]
         var results: [String: [Double: Measure]] = [:]

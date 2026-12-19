@@ -100,7 +100,14 @@ struct RadioSessionContext {
     let stationID: UUID
     var tuning: RadioTuning
     /// The station's own song. With high closeness every epoch is anchored here instead of on the last song played.
-    let seed: RecommendationSeed
+    var seed: RecommendationSeed
+    /// Every song the station is built on, the anchor first. One element for an ordinary station.
+    var seeds: [RecommendationSeed] = []
+    var exclusions = RadioExclusions()
+    /// Counts epochs, so a station of many songs looks at a different few each time.
+    var epochRotation = 0
+
+    var allSeeds: [RecommendationSeed] { seeds.isEmpty ? [seed] : seeds }
 }
 
 struct RecommendationRadioSession {
@@ -174,6 +181,29 @@ struct RecommendationRadioSession {
 
     mutating func updateTuning(_ tuning: RadioTuning) {
         station?.tuning = tuning
+    }
+
+    /// The station's songs or exclusions changed while it plays.
+    mutating func updateStation(seeds: [RecommendationSeed], exclusions: RadioExclusions) {
+        guard var context = station, let first = seeds.first else { return }
+        context.seeds = seeds
+        context.seed = first
+        context.exclusions = exclusions
+        station = context
+    }
+
+    /// What the next epoch's candidates are built from; moves the rotation on so the next epoch looks at other seeds.
+    mutating func takeMix() -> RadioSeedMix? {
+        guard var context = station else { return nil }
+        let mix = RadioSeedMix(seeds: context.allSeeds, rotation: context.epochRotation, exclusions: context.exclusions)
+        context.epochRotation += 1
+        station = context
+        return mix
+    }
+
+    /// Remembers what the engine knew about songs it chose, for "Why this song?".
+    mutating func remember(_ features: [SongIdentity: RecommendationCandidateFeatures]) {
+        for (identity, value) in features { featuresByIdentity[identity] = value }
     }
 
     /// A fresh epoch for the same session: used when the listener changes a station's settings.

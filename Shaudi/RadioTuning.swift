@@ -141,11 +141,21 @@ nonisolated struct RadioRankingProfile: Equatable, Sendable {
     var repetitionAvoidance: Double
     var lambda: Double
     var artistWindow: Int
+    /// Multiplies the boost for sharing the seed's tags, country and era (1 is the validated engine).
+    var semanticScale: Double
+    /// How far down the seed's own artist is pushed (0.12 is the validated engine).
+    var seedArtistPenalty: Double
 
     init(_ tuning: RadioTuning) {
         let t = tuning.clamped
         // Everything derived from the seed shares one factor: 0.2x at closeness 0, 1x at the midpoint, 1.8x at 1.
         let seed = 0.2 + 1.6 * t.closeness
+        // Measured: past the midpoint the provider's picks are already the closest, so a bigger seed factor changes
+        // almost nothing. The upper half instead tightens what "close" means: shared tags, country and era count
+        // for up to nine times as much, and the seed's own artist stops being held back.
+        let tightening = max(0, 2 * t.closeness - 1)
+        semanticScale = 1 + 8 * tightening
+        seedArtistPenalty = 0.12 * (1 - tightening)
         let song = 2 * t.songInfluence, artist = 2 * t.artistInfluence
         // Sound is a deliberately small signal at its validated weight, so the top half of its slider reaches 3x.
         let acousticFactor = t.acousticInfluence <= 0.5 ? 2 * t.acousticInfluence : 1 + 4 * (t.acousticInfluence - 0.5)

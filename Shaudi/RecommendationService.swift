@@ -543,6 +543,8 @@ struct RecommendationTransportMetadata {
 struct RecommendationBatch {
     let recommendations: [ResolvedRecommendation]
     let reservoirCandidates: [LastFMSimilarTrack]
+    /// What was known about each chosen song when it was chosen, for "Why this song?".
+    var evidence: [SongIdentity: RecommendationCandidateFeatures] = [:]
 }
 
 struct RecommendationReservoirResolution {
@@ -774,7 +776,8 @@ struct RecommendationService {
         excludingSongIdentities: Set<RecommendationSongIdentity>,
         context: RecommendationResolutionContext,
         steering: RecommendationSessionSteering = .init(),
-        tuning: RadioTuning? = nil
+        tuning: RadioTuning? = nil,
+        mix: RadioSeedMix? = nil
     ) async throws -> RecommendationBatch {
         let seedArtist = seed.cleanedArtist
         let seedTitle = seed.cleanedTitle
@@ -790,7 +793,8 @@ struct RecommendationService {
             for: seed,
             excludingSongIdentities: excludingSongIdentities,
             steering: steering,
-            tuning: tuning
+            tuning: tuning,
+            mix: mix
         )
 #if DEBUG
         print("[Recommendations] candidates after diversity=\(ranked.count)")
@@ -913,9 +917,14 @@ struct RecommendationService {
                 || deferredIdentities.contains($0.identity))
                 && !selectedIdentities.contains($0.identity)
         }.prefix(reservoirCandidateLimit).map(\.track))
+        var evidence: [SongIdentity: RecommendationCandidateFeatures] = [:]
+        for candidate in ranked where selectedIdentities.contains(candidate.identity) {
+            if let features = candidate.track.features { evidence[candidate.identity] = features }
+        }
         return RecommendationBatch(
             recommendations: selected,
-            reservoirCandidates: reservoirCandidates
+            reservoirCandidates: reservoirCandidates,
+            evidence: evidence
         )
     }
 
@@ -1135,18 +1144,23 @@ struct RecommendationService {
         for seed: RecommendationSeed,
         excludingSongIdentities: Set<RecommendationSongIdentity>,
         steering: RecommendationSessionSteering = .init(),
-        tuning: RadioTuning? = nil
+        tuning: RadioTuning? = nil,
+        mix: RadioSeedMix? = nil
     ) async throws -> [RankedSong] {
         if let radioEngine {
             // Radio's own engine replaces the Last.fm-first path entirely.
             let candidates: [LastFMSimilarTrack]
             do {
-                candidates = try await radioEngine.candidates(
-                    artist: seed.cleanedArtist,
-                    title: seed.cleanedTitle,
-                    steering: steering,
-                    tuning: tuning
-                )
+                if let mix, mix.isMultiSeed {
+                    candidates = try await multiSeedCandidates(radioEngine, anchor: seed, mix: mix, steering: steering, tuning: tuning)
+                } else {
+                    candidates = try await radioEngine.candidates(
+                        artist: seed.cleanedArtist,
+                        title: seed.cleanedTitle,
+                        steering: steering,
+                        tuning: tuning
+                    )
+                }
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -1156,7 +1170,9 @@ struct RecommendationService {
 #endif
                 return []
             }
+            let exclusions = mix?.exclusions ?? RadioExclusions()
             return filteredCandidates(candidates, seed: seed, excluding: excludingSongIdentities)
+                .filter { !exclusions.excludes($0.identity) }
                 .sorted(by: rankedSongOrder)
         }
         let primary: [LastFMSimilarTrack]
@@ -1257,6 +1273,49 @@ struct RecommendationService {
 #endif
             return lastFMRanked
         }
+    }
+
+    /// One engine call per chosen seed, at most `RadioSeedMixer.seedsPerEpoch` of them and `concurrency` at a time,
+    /// then merged by direction. A seed that fails costs only itself; if every seed fails the error is the caller's.
+    private func multiSeedCandidates(
+        _ engine: RecommendationEngine,
+        anchor: RecommendationSeed,
+        mix: RadioSeedMix,
+        steering: RecommendationSessionSteering,
+        tuning: RadioTuning?
+    ) async throws -> [LastFMSimilarTrack] {
+        let chosen = RadioSeedMixer.select(seeds: mix.seeds, anchor: anchor, rotation: mix.rotation)
+        var results: [Int: [LastFMSimilarTrack]] = [:]
+        var firstError: Error?
+        try await withThrowingTaskGroup(of: (Int, [LastFMSimilarTrack]?, Error?).self) { group in
+            var next = 0
+            func launch() {
+                guard next < chosen.count else { return }
+                let index = next, seed = chosen[next]
+                next += 1
+                group.addTask {
+                    do {
+                        let tracks = try await engine.candidates(
+                            artist: seed.cleanedArtist, title: seed.cleanedTitle, steering: steering, tuning: tuning
+                        )
+                        return (index, tracks, nil)
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        return (index, nil, error)
+                    }
+                }
+            }
+            for _ in 0..<min(RadioSeedMixer.concurrency, chosen.count) { launch() }
+            while let (index, tracks, error) = try await group.next() {
+                if let tracks { results[index] = tracks } else if firstError == nil { firstError = error }
+                launch()
+            }
+        }
+        try Task.checkCancellation()
+        if results.isEmpty, let firstError { throw firstError }
+        let neighbourhoods = chosen.indices.map { RadioSeedMixer.Neighbourhood(seed: chosen[$0], tracks: results[$0] ?? []) }
+        return RadioSeedMixer.merge(neighbourhoods, exclusions: mix.exclusions)
     }
 
     private func primarySimilarTracks(
