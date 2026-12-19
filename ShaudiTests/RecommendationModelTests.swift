@@ -1,6 +1,7 @@
 import Compression
 import CryptoKit
 import Foundation
+import Network
 import SQLite3
 import XCTest
 @testable import Shaudi
@@ -166,9 +167,7 @@ func temporaryDirectory() -> URL {
     return url
 }
 
-private let unmetered = RecommendationBundleManager.Environment(
-    isNetworkUnmetered: { true }, allowsHeavyWork: { true }, session: { URLSession(configuration: .ephemeral) }
-)
+private let unmetered = RecommendationBundleManager.Environment(allowsHeavyWork: { true }, bundledResources: nil)
 
 // MARK: - Installation
 
@@ -262,15 +261,116 @@ final class RecommendationBundleInstallTests: XCTestCase {
         XCTAssertThrowsError(try RecommendationBundleManifest.decode(Data("{}".utf8)))
     }
 
-    func testUpdateIsSkippedOnMeteredNetworkOrWhileDeviceIsBusyAndNeverThrows() async {
+    /// A folder shaped like the app's resources: the manifest and its archive.
+    private func appResources(_ source: URL, version: String, mutate: (inout [(name: String, data: Data)]) -> Void = { _ in }) throws -> URL {
+        let (manifest, _) = try SyntheticBundle.write(into: source, version: version)
+        let built = try SyntheticBundle.archive(of: source, manifest: manifest, mutate: mutate)
+        let folder = source.deletingLastPathComponent().appendingPathComponent("resources-\(version)-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: built.archive, to: folder.appendingPathComponent(built.manifest.archive.filename))
+        try built.manifestData.write(to: folder.appendingPathComponent(RecommendationBundleManager.manifestResource))
+        return folder
+    }
+
+    func testBundledModelInstallsOnceWithoutAnyNetworkAndUpgradesWithTheApp() async throws {
         let work = temporaryDirectory(); defer { try? FileManager.default.removeItem(at: work) }
-        let metered = RecommendationBundleManager(root: work, environment: .init(isNetworkUnmetered: { false }, allowsHeavyWork: { true }, session: { URLSession(configuration: .ephemeral) }))
-        let busy = RecommendationBundleManager(root: work, environment: .init(isNetworkUnmetered: { true }, allowsHeavyWork: { false }, session: { URLSession(configuration: .ephemeral) }))
-        let unreachable = RecommendationBundleManager(root: work, environment: unmetered)
-        let a = await metered.update(from: URL(string: "https://invalid.example/")!)
-        let b = await busy.update(from: URL(string: "https://invalid.example/")!)
-        let c = await unreachable.update(from: URL(string: "https://invalid.invalid/")!)
-        guard case .skipped = a, case .skipped = b, case .failed = c else { return XCTFail("\(a) \(b) \(c)") }
+        let v1 = try appResources(work.appendingPathComponent("s1"), version: "1.0.0")
+        let v2 = try appResources(work.appendingPathComponent("s2"), version: "1.1.0")
+        let root = work.appendingPathComponent("root")
+        func manager(_ resources: URL?, busy: Bool = false) -> RecommendationBundleManager {
+            RecommendationBundleManager(root: root, environment: .init(allowsHeavyWork: { !busy }, bundledResources: resources))
+        }
+
+        let none = await manager(nil).installBundledModelIfNeeded()
+        XCTAssertEqual(none, .skipped("no model in this app"))
+        let busy = await manager(v1, busy: true).installBundledModelIfNeeded()
+        XCTAssertEqual(busy, .skipped("device is busy"))
+        let missing = await manager(v1).activeBundle()
+        XCTAssertNil(missing, "nothing is installed until the install runs")
+
+        let first = await manager(v1).installBundledModelIfNeeded()
+        XCTAssertEqual(first, .installed("1.0.0"))
+        let again = await manager(v1).installBundledModelIfNeeded()
+        XCTAssertEqual(again, .upToDate("1.0.0"))
+        // An app update that carries a newer model replaces it, as a fresh process would see it.
+        let updated = await manager(v2).installBundledModelIfNeeded()
+        XCTAssertEqual(updated, .installed("1.1.0"))
+        let version = await manager(v2).installedManifest()?.version
+        XCTAssertEqual(version, "1.1.0")
+
+        // A damaged installed model is repaired from the app on the next launch.
+        try Data("broken".utf8).write(to: root.appendingPathComponent("active/catalog.sqlite"))
+        let repaired = await manager(v2).installBundledModelIfNeeded()
+        XCTAssertEqual(repaired, .installed("1.1.0"))
+        let reopened = await manager(v2).activeBundle()
+        XCTAssertNotNil(reopened)
+    }
+
+    /// The real model shipped in this build: found in the app, unpacked, verified and opened without any network use.
+    func testShippedModelInstallsFromTheAppBundle() async throws {
+        let root = temporaryDirectory(); defer { try? FileManager.default.removeItem(at: root) }
+        let path = await withCheckedContinuation { (continuation: CheckedContinuation<NWPath.Status, Never>) in
+            let monitor = NWPathMonitor()
+            monitor.pathUpdateHandler = { monitor.cancel(); continuation.resume(returning: $0.status) }
+            monitor.start(queue: DispatchQueue(label: "shaudi.test.path"))
+        }
+        print("[shipped-model] network path status: \(path)")
+        let manager = RecommendationBundleManager(root: root, environment: .init(allowsHeavyWork: { true }, bundledResources: Bundle.main.resourceURL))
+        let start = Date()
+        let outcome = await manager.installBundledModelIfNeeded()
+        print("[shipped-model] outcome \(outcome) in \(Date().timeIntervalSince(start)) s")
+        guard case .installed(let version) = outcome else { return XCTFail("\(outcome)") }
+        let bundle = await manager.activeBundle()
+        XCTAssertEqual(bundle?.count, 150_000)
+        XCTAssertEqual(bundle?.manifest.version, version)
+        XCTAssertEqual(bundle?.artist(name: "Radiohead")?.name, "Radiohead")
+        let second = await manager.installBundledModelIfNeeded()
+        XCTAssertEqual(second, .upToDate(version))
+    }
+
+    func testDamagedBundledModelFallsBackToThePreviousOne() async throws {
+        let work = temporaryDirectory(); defer { try? FileManager.default.removeItem(at: work) }
+        let good = try appResources(work.appendingPathComponent("s1"), version: "1.0.0")
+        let bad = try appResources(work.appendingPathComponent("s2"), version: "2.0.0") { entries in
+            let index = entries.firstIndex { $0.name.hasSuffix("als_yty.f64") }!
+            entries[index].data[entries[index].data.startIndex] ^= 0x01
+        }
+        let root = work.appendingPathComponent("root")
+        let environment = { (resources: URL) in RecommendationBundleManager.Environment(allowsHeavyWork: { true }, bundledResources: resources) }
+        let installed = await RecommendationBundleManager(root: root, environment: environment(good)).installBundledModelIfNeeded()
+        XCTAssertEqual(installed, .installed("1.0.0"))
+        let manager = RecommendationBundleManager(root: root, environment: environment(bad))
+        let outcome = await manager.installBundledModelIfNeeded()
+        guard case .failed = outcome else { return XCTFail("\(outcome)") }
+        let version = await manager.installedManifest()?.version
+        XCTAssertEqual(version, "1.0.0")
+        let still = await manager.activeBundle()
+        XCTAssertNotNil(still, "the previous model keeps working")
+    }
+
+    func testLearnedTasteSurvivesAModelUpdate() async throws {
+        let work = temporaryDirectory(); defer { try? FileManager.default.removeItem(at: work) }
+        let v1 = try appResources(work.appendingPathComponent("s1"), version: "1.0.0")
+        let v2 = try appResources(work.appendingPathComponent("s2"), version: "1.1.0")
+        let root = work.appendingPathComponent("root")
+        func manager(_ r: URL) -> RecommendationBundleManager { RecommendationBundleManager(root: root, environment: .init(allowsHeavyWork: { true }, bundledResources: r)) }
+        let first = manager(v1)
+        _ = await first.installBundledModelIfNeeded()
+        let taste = RecommendationTasteStore(fileURL: work.appendingPathComponent("taste.json"), bundle: { await manager(v2).activeBundle() })
+        let now = Date()
+        await taste.rebuild(from: (0..<12).map { RecommendationListeningEvent(
+            identity: SongIdentity(artist: "Artist \($0)", title: "S"), listenedDuration: 190, authoritativeDuration: 200,
+            startedAt: now, completionOutcome: .naturalCompletion, confirmedPlay: true, source: .recommendations) }, now: now)
+        await taste.record(.moreLikeThis, artist: "Artist 3")
+        let before = await taste.snapshot()
+        let vectorsBefore = await taste.vectors()
+        XCTAssertNotNil(vectorsBefore)
+
+        _ = await manager(v2).installBundledModelIfNeeded()
+        let after = await taste.snapshot()
+        XCTAssertEqual(before, after, "evidence is kept by artist, not by model version")
+        let vectorsAfter = await taste.vectors()
+        XCTAssertNotNil(vectorsAfter, "interests are rebuilt against the new model")
     }
 
     private func assertInstallFails(_ manager: RecommendationBundleManager, _ archive: URL, _ manifest: RecommendationBundleManifest, _ data: Data, file: StaticString = #filePath, line: UInt = #line) async {

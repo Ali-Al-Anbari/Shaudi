@@ -72,7 +72,7 @@ final class RecommendationHybridBenchmarkTests: XCTestCase {
         }
         let manifest = try RecommendationBundleManifest.decode(manifestData)
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("rec-bundle-bench-\(UUID())")
-        let manager = RecommendationBundleManager(root: root, environment: .init(isNetworkUnmetered: { true }, allowsHeavyWork: { true }, session: { URLSession(configuration: .ephemeral) }))
+        let manager = RecommendationBundleManager(root: root, environment: .init(allowsHeavyWork: { true }, bundledResources: nil))
         try await manager.install(archive: documents.appendingPathComponent(manifest.archive.filename), manifest: manifest, manifestData: manifestData)
         return (manager, root)
     }

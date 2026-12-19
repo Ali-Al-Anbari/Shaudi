@@ -59,8 +59,8 @@ and requires at least 80% to get one (`genre-bench.json` lists them).
 
 ## On-device model (Phase 3.2)
 
-`RecommendationHybridBenchmarkTests` needs the real bundle on the phone. Copy the release
-`manifest.json` and archive into the app container (the test installs them into a temporary
+`RecommendationHybridBenchmarkTests` needs the real bundle on the phone. Copy the
+`manifest.json` and archive from `repackage_xz.py` into the app container (the test installs them into a temporary
 folder, so the app's own model and taste profile are not touched):
 
 ```sh

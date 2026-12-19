@@ -26,6 +26,11 @@ struct ShaudiApp: App {
                         .transition(.opacity)
                 }
             }
+            .task(priority: .background) {
+                // Unpacks and verifies the model shipped in the app, off the main actor, after launch.
+                try? await Task.sleep(for: .seconds(5))
+                await RecommendationBundleManager.shared.ensureBundledModel()
+            }
             .task {
                 try? await Task.sleep(for: .seconds(1.5))
                 guard !Task.isCancelled else { return }

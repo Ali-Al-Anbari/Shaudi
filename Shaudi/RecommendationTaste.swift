@@ -51,7 +51,7 @@ actor RecommendationTasteStore {
     private let fileURL: URL
     private let bundle: @Sendable () async -> RecommendationBundle?
     private var state: TasteState
-    private var cachedVectors: (revision: Int, vectors: TasteVectors?)?
+    private var cachedVectors: (revision: Int, model: String, vectors: TasteVectors?)?
     private var revision = 0
     private var pendingSave: Task<Void, Never>?
 
@@ -154,10 +154,11 @@ actor RecommendationTasteStore {
 
     /// Taste vectors for the current evidence, or nil when there is nothing to go on yet.
     func vectors() async -> TasteVectors? {
-        if let cachedVectors, cachedVectors.revision == revision { return cachedVectors.vectors }
         guard let model = await bundle() else { return nil }
+        // Evidence is kept by artist name, so it survives a model update; only the vectors are rebuilt.
+        if let cachedVectors, cachedVectors.revision == revision, cachedVectors.model == model.manifest.version { return cachedVectors.vectors }
         let built = Self.buildVectors(from: state.artists, in: model)
-        cachedVectors = (revision, built)
+        cachedVectors = (revision, model.manifest.version, built)
         return built
     }
 

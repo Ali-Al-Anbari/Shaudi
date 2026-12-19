@@ -91,7 +91,7 @@ swiftc -O -Xcc -DACCELERATE_NEW_LAPACK verify_swift_bundle.swift -o work/verify_
   - `manifest.json` — versioned release manifest with exact byte sizes and SHA-256 checksums.
 - **Generated Distribution Artifacts (`dist/`, gitignored)**:
   - `dist/shaudi-rec-bundle-v1/` — unpacked payload (`artist_factors.i8`, `artist_norms.f16`, `als_yty.f64`, `tag_projector.f32`, `tag_vocab.json`, `catalog.sqlite`, `manifest.json`).
-  - `dist/shaudi-rec-bundle-v1-1.0.0.tar.zst` — compressed release archive ready for Wi-Fi distribution.
+  - `dist/shaudi-rec-bundle-v1-1.0.0.tar.zst` — compressed release archive ready for distribution inside the app.
   - `dist/manifest.json` — release manifest including archive SHA-256.
 
 
@@ -105,5 +105,6 @@ deterministic `<bundle>-<version>.tar.xz` and a manifest whose only change is th
 python3 -I repackage_xz.py --dist dist --out dist/release
 ```
 
-Publish `dist/release/manifest.json` and the `.tar.xz` as GitHub release assets; see
+Copy the `.tar.xz` and `manifest.json` (renamed `rec-model-manifest.json`) into
+`Shaudi/RecommendationModel/`; the app installs the model from its own bundle. See
 `docs/recommendations/phase-3.2-ios-integration.md`.

@@ -1,53 +1,52 @@
 # Phase 3.2 — on-device model integration
 
 How the Phase 3.1 bundle (`shaudi-rec-bundle-v1`, 150,000 artists, 64-d BM25-ALS) is installed,
-used and learned from inside Shaudi. Everything personal stays on the device; the only network
-use is downloading the model file.
+used and learned from inside Shaudi. Everything personal stays on the device, and the model itself
+ships inside the app, so the model needs no network at all.
 
 ## Files
 
 | File | Role |
 | --- | --- |
-| `RecommendationBundleManager.swift` | Download, verify, unpack and atomically install the bundle; Wi-Fi and device-state gates. |
+| `RecommendationBundleManager.swift` | Verify, unpack and atomically install the model shipped in the app; playback and device-state gates. |
 | `RecommendationLatentModel.swift` | `RecommendationBundle`: memory-mapped int8 factors, catalog lookups, exact ALS fold-in, Accelerate nearest-artist scan, cold-start projection. |
 | `RecommendationTaste.swift` | `RecommendationTasteStore`: persistent evidence per artist and interest clusters. |
 | `RecommendationHybrid.swift` | The only place the model touches ranking: bounded, independently weighted relevance signals. |
-| `RecommendationModelSection.swift` | Settings: on/off, model status, "Update Model on Wi-Fi", reset learned taste. |
+| `RecommendationModelSection.swift` | Settings: on/off, local model status, verify/reinstall, reset learned taste. |
 
-## Distribution (free)
+## Distribution: inside the app
 
-Apple's `Compression` framework has no zstd decoder, so the archive that ships to phones is
-`tar.xz` (LZMA2, 18.9 MB against 23.4 MB for zstd), produced from the already verified bundle
-files by `tools/rec-bundle-builder/repackage_xz.py`. Nothing is retrained and every per-file hash
-is unchanged. Publish two assets on a GitHub release:
+The model ships in the app bundle, so there is no hosting, no download and no Wi-Fi requirement.
+Apple's `Compression` framework has no zstd decoder, so the archive in the app is `tar.xz`
+(LZMA2, 18.9 MB against 23.4 MB for zstd), produced from the verified bundle files by
+`tools/rec-bundle-builder/repackage_xz.py`. Nothing is retrained and every per-file hash is unchanged.
 
-```sh
-cd tools/rec-bundle-builder
-python3 -I repackage_xz.py --dist dist --out dist/release
-gh release create rec-model-v1.0.0 dist/release/manifest.json dist/release/shaudi-rec-bundle-v1-1.0.0.tar.xz \
-  --title "Recommendation model 1.0.0"
-```
-
-The app reads `https://github.com/Ali-Al-Anbari/Shaudi/releases/latest/download/manifest.json`
-(`RecommendationBundleManager.releaseBase`). Until a release exists the update simply fails
-quietly and recommendations use the live providers alone. A new bundle version replaces the old
-one the next time the listener taps **Update Model on Wi-Fi**; nothing downloads on its own.
+* `Shaudi/RecommendationModel/shaudi-rec-bundle-v1-<version>.tar.xz` and
+  `Shaudi/RecommendationModel/rec-model-manifest.json` are copied into the app as resources
+  (the manifest is the `manifest.json` written by `repackage_xz.py`).
+* About five seconds after launch, `ShaudiApp` starts a background-priority task that calls
+  `RecommendationBundleManager.ensureBundledModel()`. Nothing waits for it: launch, playback and UI
+  never depend on it, and it retries every 20 s (up to 15 times) while playback or the device is busy.
+* The model is installed when none is installed, when the app carries a different version (an app
+  update), or when the installed copy no longer opens. Otherwise it does nothing (`upToDate`).
+* **Shipping a new model**: run `repackage_xz.py`, replace the two files in `Shaudi/RecommendationModel/`
+  (a new version string in the manifest triggers installation on the next launch after the update),
+  and release the app. Taste is kept by artist name in `taste.json`, outside the model folder, so it
+  carries over; interest vectors are rebuilt against the new model the first time they are needed.
+  A model with a different `schema_version` or dimensions is rejected by validation until the app code supports it.
 
 ## Installation safety
 
-1. Refused unless the network is satisfied, not expensive (cellular, hotspot) and not constrained
-   (Low Data Mode), and the device is not in Low Power Mode, thermally constrained or starting a song.
-2. Manifest is validated before any download: schema 1, 64 dimensions, and every file size must
-   follow from the dimensions.
-3. Archive SHA-256 is checked, then the xz stream is decoded to a staging folder.
-4. The tar is parsed by a strict ustar reader: regular files named `<bundle>/<expected file>` only.
-   Links, absolute or `..` paths, unexpected or duplicate names and sizes that disagree are rejected.
+1. Refused while playback is starting, buffering, seeking or retrying, in Low Power Mode, or when the
+   device is thermally constrained; each heavy step checks again and an abandoned install removes its staging folder.
+2. The manifest is validated first: schema 1, 64 dimensions, and every file size must follow from the dimensions.
+3. The archive SHA-256 is checked, then the xz stream is decoded to a staging folder.
+4. A strict ustar reader accepts only regular files named `<bundle>/<expected file>`. Links, absolute or
+   `..` paths, unexpected or duplicate names and sizes that disagree are rejected.
 5. Every file's size and SHA-256 are checked against the manifest.
-6. The unpacked bundle must open, resolve its catalog and parse its projector before it may
-   replace anything.
-7. `replaceItemAt` swaps it in atomically. Any failure leaves the previous bundle (or none)
-   untouched and removes the staging folder. A failed update is never shown as an error to the
-   listener beyond the Settings status line.
+6. The unpacked bundle must open, resolve its catalog and parse its projector before it may replace anything.
+7. `replaceItemAt` swaps it in atomically. Any failure leaves the previous model (or none) untouched and
+   recommendations fall back to the live providers; Settings shows the status.
 
 ## What the model does
 
@@ -103,7 +102,7 @@ later). Each reason is a lease that lapses on its own, so a missed event cannot 
 
 ## Switching it on
 
-Settings → On-Device Model → **Use On-Device Model**. The default is **off** (UserDefaults key
+Settings → On-Device Model → **Use On-Device Model** (the section also shows the installed version and size, and offers **Verify and Reinstall Model**). The default is **off** (UserDefaults key
 `shaudi.recommendation.hybridMode`) until listening shows it is better. Learning only happens while it is on.
 
 ## Measuring

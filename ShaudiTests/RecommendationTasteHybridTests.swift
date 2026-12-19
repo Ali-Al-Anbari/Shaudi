@@ -214,8 +214,7 @@ final class RecommendationHybridTests: XCTestCase {
         let source = work.appendingPathComponent("source")
         let (manifest, _) = try SyntheticBundle.write(into: source)
         let built = try SyntheticBundle.archive(of: source, manifest: manifest)
-        let manager = RecommendationBundleManager(root: work.appendingPathComponent("root"), environment: .init(
-            isNetworkUnmetered: { true }, allowsHeavyWork: { false }, session: { URLSession(configuration: .ephemeral) }))
+        let manager = RecommendationBundleManager(root: work.appendingPathComponent("root"), environment: .init(allowsHeavyWork: { false }, bundledResources: nil))
         do {
             try await manager.install(archive: built.archive, manifest: built.manifest, manifestData: built.manifestData)
             XCTFail("a busy device must abandon the install")

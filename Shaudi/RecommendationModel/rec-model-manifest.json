@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "bundle_name": "shaudi-rec-bundle-v1",
+  "version": "1.0.0",
+  "created_utc": "2026-12-18T23:19:43Z",
+  "dimensions": {
+    "n_artists": 150000,
+    "n_collab_artists": 138000,
+    "n_tail_artists": 12000,
+    "factors": 64,
+    "projector_vocab_size": 3072,
+    "sqlite_alias_rows": 101515
+  },
+  "quantization": {
+    "format": "l2_unit_int8_plus_f16_norm",
+    "factors_dtype": "int8",
+    "norms_dtype": "float16_le",
+    "scale_divisor": 127.0,
+    "yty_dtype": "float64_le"
+  },
+  "model_params": {
+    "factors": 64,
+    "iterations": 20,
+    "regularization": 0.02,
+    "bm25_k1": 1.2,
+    "bm25_b": 0.75,
+    "feedback_love_boost": 0.5,
+    "ridge_alpha": 3.0,
+    "rel_blend_weight": 0.55,
+    "random_seed": 42,
+    "n_prod_users": 51022,
+    "nnz_prod_interactions": 6134559,
+    "bm25_avg_user_weight": 297.866974
+  },
+  "dataset_provenance": {
+    "musicbrainz_json_dump": "20261216-001001",
+    "listenbrainz_feedback_dump": "20261218-021503",
+    "spark_incremental_days": [
+      "20261209",
+      "20261210",
+      "20261211",
+      "20261212",
+      "20261213",
+      "20261214",
+      "20261215",
+      "20261216",
+      "20261217",
+      "20261218"
+    ]
+  },
+  "total_uncompressed_bytes": 40815137,
+  "files": {
+    "artist_factors.i8": {
+      "bytes": 9600000,
+      "sha256": "be6cb0c462ea2157adff40d6aded0ca677a681b5b32763e63c0d1b6e9addbbde"
+    },
+    "artist_norms.f16": {
+      "bytes": 300000,
+      "sha256": "f3cd83ff022c7aa598075594f9a31a51e79082005622c2096cf51bf19312d1cc"
+    },
+    "als_yty.f64": {
+      "bytes": 32768,
+      "sha256": "82f2ab21acd37fd045d6f5651a5c353ba81cb057f5b2bf5ad28fad7e5dbe72af"
+    },
+    "tag_projector.f32": {
+      "bytes": 798996,
+      "sha256": "90486d96cdaa8c9d117ab46b1bc3e5b9a2df1f8d9d2ff29ed9e825fe3a7f7436"
+    },
+    "tag_vocab.json": {
+      "bytes": 47405,
+      "sha256": "60135300531a9bc70e4db75315f94bc625670a4a7b0e98d4b71d3ead0a99d0a0"
+    },
+    "catalog.sqlite": {
+      "bytes": 30035968,
+      "sha256": "0e356d85ee3266932a171c09d0943a9faab730477ab47f549cb807c71f0b5e1d"
+    }
+  },
+  "archive": {
+    "filename": "shaudi-rec-bundle-v1-1.0.0.tar.xz",
+    "bytes": 18934420,
+    "sha256": "857d1dc15fee7e0f986e0341e8d31b3421bbdc39553107f3901a923871e123d1",
+    "compression": "tar.xz (LZMA2, Apple Compression compatible)"
+  }
+}

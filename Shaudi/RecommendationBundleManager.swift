@@ -6,12 +6,11 @@
 import Compression
 import CryptoKit
 import Foundation
-import Network
 import SQLite3
 
-// The offline recommendation model ships as a versioned bundle (`shaudi-rec-bundle-v1`):
+// The offline recommendation model ships inside the app as a versioned archive (`shaudi-rec-bundle-v1`):
 // artist factors, norms, the ALS Gram matrix, the tag projector and a catalog. The manager
-// downloads it on an unmetered connection, verifies every byte, and swaps it in atomically.
+// unpacks it in the background after launch, verifies every byte, and swaps it in atomically.
 // Whatever goes wrong, the previously active bundle (or none) keeps working, and nothing is
 // ever shown to the listener: recommendations simply use the live providers alone.
 
@@ -55,7 +54,7 @@ nonisolated struct RecommendationBundleManifest: Codable, Sendable, Equatable {
     }
 
     // Sizes follow from the dimensions, so a manifest that disagrees with itself is rejected
-    // before anything is downloaded or opened.
+    // before anything is unpacked or opened.
     func validate() throws {
         let n = dimensions.nArtists, d = dimensions.factors, v = dimensions.projectorVocabSize
         guard schemaVersion == Self.supportedSchema, d == 64, n > 0, v > 0,
@@ -76,7 +75,6 @@ nonisolated enum RecommendationBundleError: Error, Equatable {
     case malformed(String)
     case checksum(String)
     case extraction(String)
-    case transport(String)
 }
 
 nonisolated enum RecommendationBundleUpdateOutcome: Equatable, Sendable {
@@ -89,36 +87,26 @@ nonisolated enum RecommendationBundleUpdateOutcome: Equatable, Sendable {
 actor RecommendationBundleManager {
     static let shared = RecommendationBundleManager()
 
-    // Published as GitHub release assets, which cost nothing to host.
-    static let releaseBase = URL(string: "https://github.com/Ali-Al-Anbari/Shaudi/releases/latest/download/")!
+    /// Names of the model files inside the app bundle.
+    static let manifestResource = "rec-model-manifest.json"
+    static let resourceFolder = "RecommendationModel"
 
     struct Environment: Sendable {
-        /// True when the current network is unmetered and unconstrained.
-        var isNetworkUnmetered: @Sendable () async -> Bool
-        /// True when optional heavy work may run now (not Low Power, cool enough, playback not starting).
+        /// True when optional heavy work may run now (not Low Power, cool enough, audio not at a delicate moment).
         var allowsHeavyWork: @Sendable () -> Bool
-        var session: @Sendable () -> URLSession
+        /// The app's resource folder, where the shipped model archive and manifest live.
+        var bundledResources: URL?
 
         static let live = Environment(
-            isNetworkUnmetered: { await UnmeteredNetworkProbe.check() },
             allowsHeavyWork: { RecommendationResourcePolicy.current.allowsOptionalChannels && !RecommendationPlaybackActivity.isAudioCritical },
-            session: {
-                let configuration = URLSessionConfiguration.ephemeral
-                configuration.allowsExpensiveNetworkAccess = false
-                configuration.allowsConstrainedNetworkAccess = false
-                configuration.allowsCellularAccess = false
-                configuration.waitsForConnectivity = false
-                configuration.timeoutIntervalForRequest = 30
-                configuration.timeoutIntervalForResource = 600
-                return URLSession(configuration: configuration)
-            }
+            bundledResources: Bundle.main.resourceURL
         )
     }
 
     let root: URL
     private let environment: Environment
     private var loaded: RecommendationBundle?
-    private var isUpdating = false
+    private var isInstalling = false
 
     init(
         root: URL = RecommendationBundleManager.defaultRoot,
@@ -164,37 +152,50 @@ actor RecommendationBundleManager {
         try? FileManager.default.removeItem(at: stagingURL)
     }
 
-    // MARK: Updating
+    // MARK: Installing the model shipped with the app
 
-    func update(from base: URL = RecommendationBundleManager.releaseBase, force: Bool = false) async -> RecommendationBundleUpdateOutcome {
-        guard !isUpdating else { return .skipped("already updating") }
+    /// Installs the model inside the app when none is installed, when the app carries a different
+    /// version (an app update), or when the installed copy no longer opens. Needs no network. Safe to
+    /// call at any time: it does nothing while playback needs the device, and a failure leaves the
+    /// previous model, or none, in place.
+    func installBundledModelIfNeeded(force: Bool = false) -> RecommendationBundleUpdateOutcome {
+        guard !isInstalling else { return .skipped("already installing") }
         guard environment.allowsHeavyWork() else { return .skipped("device is busy") }
-        guard await environment.isNetworkUnmetered() else { return .skipped("not on an unmetered network") }
-        isUpdating = true
-        defer { isUpdating = false }
-        let session = environment.session()
+        guard let resources = environment.bundledResources else { return .skipped("no model in this app") }
+        isInstalling = true
+        defer { isInstalling = false }
+        let folders = [resources, resources.appendingPathComponent(Self.resourceFolder, isDirectory: true)]
+        guard let folder = folders.first(where: {
+            FileManager.default.fileExists(atPath: $0.appendingPathComponent(Self.manifestResource).path)
+        }) else { return .skipped("no model in this app") }
         do {
-            let manifestData = try await fetch(base.appendingPathComponent("manifest.json"), session: session, limit: 64 * 1024)
+            let manifestData = try Data(contentsOf: folder.appendingPathComponent(Self.manifestResource))
             let manifest = try RecommendationBundleManifest.decode(manifestData)
             if !force, let installed = installedManifest(), installed.version == manifest.version,
-               installed.schemaVersion == manifest.schemaVersion {
+               installed.schemaVersion == manifest.schemaVersion, activeBundle() != nil {
                 return .upToDate(installed.version)
             }
-            // A second look right before the large transfer: the listener may have started playing.
-            guard environment.allowsHeavyWork() else { return .skipped("device is busy") }
-            let (downloaded, response) = try await session.download(from: base.appendingPathComponent(manifest.archive.filename))
-            defer { try? FileManager.default.removeItem(at: downloaded) }
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                throw RecommendationBundleError.transport("archive status")
-            }
-            try install(archive: downloaded, manifest: manifest, manifestData: manifestData)
+            try install(archive: folder.appendingPathComponent(manifest.archive.filename), manifest: manifest, manifestData: manifestData)
             return .installed(manifest.version)
         } catch is CancellationError {
             cleanStaging()
-            return .skipped("cancelled")
+            return .skipped("device is busy")
         } catch {
             cleanStaging()
             return .failed("\(error)")
+        }
+    }
+
+    /// Launch-time entry point: retries while playback or the device is busy, never blocks anything.
+    func ensureBundledModel(retryDelay: Duration = .seconds(20), attempts: Int = 15) async {
+        for attempt in 0..<attempts {
+            switch installBundledModelIfNeeded() {
+            case .skipped(let reason) where reason == "device is busy" || reason == "already installing":
+                if attempt + 1 < attempts { try? await Task.sleep(for: retryDelay) }
+            default:
+                return
+            }
+            if Task.isCancelled { return }
         }
     }
 
@@ -247,14 +248,6 @@ actor RecommendationBundleManager {
 
     private func cleanStaging() {
         try? FileManager.default.removeItem(at: stagingURL)
-    }
-
-    private func fetch(_ url: URL, session: URLSession, limit: Int) async throws -> Data {
-        let (data, response) = try await session.data(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200, data.count <= limit else {
-            throw RecommendationBundleError.transport(url.lastPathComponent)
-        }
-        return data
     }
 
     // MARK: Hashing, decompression, tar
@@ -372,30 +365,10 @@ actor RecommendationBundleManager {
     }
 }
 
-// MARK: - Connectivity and playback gates
-
-nonisolated enum UnmeteredNetworkProbe {
-    /// One path reading: satisfied, not expensive (cellular, hotspot) and not constrained (Low Data Mode).
-    static func check() async -> Bool {
-        await withCheckedContinuation { continuation in
-            let monitor = NWPathMonitor()
-            let queue = DispatchQueue(label: "shaudi.bundle.path")
-            let lock = NSLock()
-            var done = false
-            monitor.pathUpdateHandler = { path in
-                lock.lock(); defer { lock.unlock() }
-                guard !done else { return }
-                done = true
-                monitor.cancel()
-                continuation.resume(returning: path.status == .satisfied && !path.isExpensive && !path.isConstrained)
-            }
-            monitor.start(queue: queue)
-        }
-    }
-}
+// MARK: - Playback gate
 
 /// Playback tells the recommendation model when audio is at a delicate moment. While any of these
-/// holds, optional model work (updates, taste rebuilds, hybrid scoring) is deferred or skipped:
+/// holds, optional model work (installs, taste rebuilds, hybrid scoring) is deferred or skipped:
 /// starting a song, buffering or stall recovery, seeking, and retrying a failed stream.
 /// Every reason is a lease that lapses on its own, so a missed "finished" event cannot leave the
 /// model switched off.

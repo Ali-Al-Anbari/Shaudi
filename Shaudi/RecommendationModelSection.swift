@@ -5,12 +5,12 @@
 
 import SwiftUI
 
-// Settings for the optional on-device recommendation model. Everything here is local; the only
-// network use is downloading the model file, and only on an unmetered connection.
+// Settings for the optional on-device recommendation model. The model ships inside the app and is
+// installed locally; nothing here uses the network.
 struct RecommendationModelSection: View {
     @AppStorage(RecommendationHybridMode.defaultsKey) private var modeRaw = RecommendationHybridMode.off.rawValue
     @State private var status = "Checking…"
-    @State private var isUpdating = false
+    @State private var isInstalling = false
     @State private var learned = ""
 
     private var isOn: Binding<Bool> {
@@ -19,7 +19,7 @@ struct RecommendationModelSection: View {
 
     var body: some View {
         Toggle("Use On-Device Model", isOn: isOn)
-        Text("Adds a 150,000-artist taste model to Radio and playlist suggestions. Your listening never leaves this device. Off keeps the standard recommendations.")
+        Text("Adds a 150,000-artist taste model, included with the app, to Radio and playlist suggestions. It works offline and your listening never leaves this device. Off keeps the standard recommendations.")
             .font(.footnote)
             .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
         Divider()
@@ -29,15 +29,15 @@ struct RecommendationModelSection: View {
         if !learned.isEmpty {
             Text(learned).font(.footnote).foregroundStyle(ShaudiTheme.dashboardSecondaryText)
         }
-        Button(isUpdating ? "Updating…" : "Update Model on Wi-Fi") {
-            isUpdating = true
+        Button(isInstalling ? "Verifying…" : "Verify and Reinstall Model") {
+            isInstalling = true
             Task {
-                let outcome = await RecommendationBundleManager.shared.update()
+                let outcome = await RecommendationBundleManager.shared.installBundledModelIfNeeded(force: true)
                 await refresh(lastOutcome: outcome)
-                isUpdating = false
+                isInstalling = false
             }
         }
-        .disabled(isUpdating)
+        .disabled(isInstalling)
         Button("Reset Learned Taste", role: .destructive) {
             Task { await RecommendationTasteStore.shared.reset(); await refresh() }
         }
@@ -48,13 +48,12 @@ struct RecommendationModelSection: View {
         let manager = RecommendationBundleManager.shared
         let manifest = await manager.installedManifest()
         let bytes = await manager.diskUsage()
-        var text = manifest.map { "Model \($0.version), \(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))" } ?? "No model installed"
+        var text = manifest.map { "Model \($0.version) installed on this device (\(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)))" }
+            ?? "Model is installing in the background"
         switch lastOutcome {
-        case .upToDate: text += " — up to date"
-        case .installed: text += " — installed"
-        case .skipped(let reason): text += " — not updated (\(reason))"
-        case .failed: text += " — update failed, using the standard recommendations"
-        case nil: break
+        case .skipped(let reason): text += " — not installed now (\(reason))"
+        case .failed: text += " — could not be installed, using the standard recommendations"
+        default: break
         }
         status = text
         let taste = RecommendationTasteStore.shared
