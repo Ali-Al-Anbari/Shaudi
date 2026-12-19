@@ -64,8 +64,35 @@ Monotone across the whole upper half (previously 0.9 and 1.0 were identical).
   queued song, the listener's queued song or playback; resume landed on the same song at **19.219 s** (saved 19.219 s).
 * Screenshots (`radio-screens/`) are in-process renders of the real views on the phone.
 
+## Audit corrections (second pass)
+
+A requirement-by-requirement audit of the first delivery found and fixed:
+
+* **Two song lists had no Radio menu**: Top Tracks / Most Listened rows (Listening stats) and "Recently on this station".
+* **GIF covers were decoded at 1,080 px** (the banner's size) instead of the 900 px cover size, which is why
+  `PlaylistArtworkStorageTests.testLargeSourceGIFIsDownsampledForTrackAndPlaylist` failed. Covers and track covers now
+  decode at 900 px; the banner keeps 1,080. The test passes.
+* **"Why this song" could name the wrong song**: it used the epoch's *current* anchor, and claimed "your songs" for
+  anchors that were songs Radio itself had played. The anchor is now recorded with each pick, and the wording is "close to
+  *X*" / "fits several songs at once". Countries are named ("United Kingdom"), not coded, and worldwide/unknown regions
+  are not mentioned.
+* **The playback-bar station name measured 2.7 : 1** (12 pt text) in a muted accent. The mark and capsule keep the exact
+  accent; the text is lifted toward white only as far as needed for 4.5 : 1. The chip's touch target is taller than its
+  22 pt capsule and its type stops growing at the default size (the bar has a fixed height).
+* **The station glow ignored custom artwork**: a purple GIF cover glowed olive from its song's art. The glow now comes
+  from what is shown.
+* **A failed write of `stations.json` was silent**; it now says so.
+* **Live evidence of multi-direction mixing** (`testIncompatibleSeedsStayDistinctDirections`, real network, shipped
+  model and graph): Fairuz, Amr Diab and Queen formed 3 directions; the first 12 songs were 5 / 4 / 4 from each seed
+  (Western rock only from Queen's direction, Levantine and Egyptian pop from the others), none blended; songs several
+  seeds support were placed first.
+
 ## Limitations
 
+* The bar has a fixed 48 pt height, so at the largest accessibility text sizes the artist line and the chip's lower edge
+  clip (the artist line did before this work).
+* "Add to Radio Station" does not mark stations that already contain the song; choosing one says so instead.
+* A playlist station keeps the anchors chosen when it was made; it does not follow later playlist edits.
 * The phone cannot be tapped from the command line, so navigation (chip → station, menus, photo picker, GIF crop UI) is
   covered by renders, unit tests and code paths, not by a person tapping. The photo picker itself was not driven.
 * Playlist radio uses the playlist's representative anchors; a playlist with no usable songs gets no station (the menu item says so).

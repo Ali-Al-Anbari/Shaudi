@@ -205,6 +205,63 @@ final class RadioPlaybackLiveTests: XCTestCase {
         try attach(["start_ms": startMs, "first_queue_ms": firstQueueMs, "steps": log], name: "radio-edit-live.json")
     }
 
+    /// Real neighbourhoods for seeds from different worlds: the clustering must tell them apart, and the merged list must keep
+    /// every direction instead of drifting to the blend.
+    func testIncompatibleSeedsStayDistinctDirections() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["SHAUDI_LIVE_BENCH"] == "1", "Opt-in live test; set SHAUDI_LIVE_BENCH=1")
+        // The engine as Radio ships it (the bundled artist model and song graph), with fresh pools in a temporary cache:
+        // nothing from the app's own cache is read or written.
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("radio-vibe-\(UUID())", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manager = RecommendationBundleManager(root: root.appendingPathComponent("model"), environment: .init(allowsHeavyWork: { true }, bundledResources: Bundle.main.resourceURL))
+        guard case .installed = await manager.installBundledModelIfNeeded() else { return XCTFail("model not installed") }
+        let modelOptional = await manager.activeBundle()
+        let model = try XCTUnwrap(modelOptional)
+        let graphManager = RecommendationGraphManager(root: root.appendingPathComponent("graph"), environment: .init(allowsHeavyWork: { true }, bundledResources: Bundle.main.resourceURL))
+        guard case .installed = await graphManager.installBundledGraphIfNeeded() else { return XCTFail("graph not installed") }
+        let graphOptional = await graphManager.activeGraph()
+        let graphValue = try XCTUnwrap(graphOptional)
+        var hybrid = RecommendationHybridProvider()
+        hybrid.mode = { .hybrid }; hybrid.bundle = { model }; hybrid.taste = { nil }; hybrid.allowsWork = { true }
+        var graph = RecommendationGraphProvider()
+        graph.mode = { .on }; graph.allowsWork = { true }; graph.graph = { graphValue }; graph.artistBundle = { model }
+        var services = RecommendationEngineServices.live()
+        services.fatigue = { $0.map { _ in (0, 0) } }
+        let engine = RecommendationEngine(services: services, cache: RecommendationChannelCache(fileURL: root.appendingPathComponent("pool.json")),
+                                          budget: 6, hybrid: hybrid, acoustic: nil, graph: graph)
+        func seed(_ artist: String, _ title: String) -> RecommendationSeed {
+            RecommendationSeed(youtubeVideoID: "x", rawTitle: title, displayedArtist: artist, sourceChannel: artist, userArtistOverride: artist)
+        }
+        // Two Arabic songs that belong together, plus one Western classic-rock song from a different world.
+        let songs = [("Fairuz", "Kifak Inta"), ("Amr Diab", "Tamally Maak"), ("Queen", "Bohemian Rhapsody")]
+        let seeds = songs.map { seed($0.0, $0.1) }
+        print("[radio-live] cleaned seeds: \(seeds.map { "\($0.cleanedArtist) / \($0.cleanedTitle)" })")
+        var neighbourhoods: [RadioSeedMixer.Neighbourhood] = []
+        for (index, s) in seeds.enumerated() {
+            var tracks: [LastFMSimilarTrack] = []
+            do { tracks = try await engine.candidates(artist: songs[index].0, title: songs[index].1, limit: 40) } catch { print("[radio-live] \(songs[index].0) failed: \(error)") }
+            neighbourhoods.append(.init(seed: s, tracks: tracks))
+        }
+        let sizes = neighbourhoods.map(\.tracks.count)
+        try XCTSkipIf(sizes.contains { $0 < 8 }, "the network gave too little for one seed: \(sizes)")
+
+        let directions = RadioSeedMixer.directions(of: neighbourhoods)
+        let merged = RadioSeedMixer.merge(neighbourhoods)
+        let first = Set(merged.prefix(12).map { SongIdentity(artist: $0.artist, title: $0.title) })
+        func share(_ n: RadioSeedMixer.Neighbourhood) -> Int {
+            Set(n.tracks.map { SongIdentity(artist: $0.artist, title: $0.title) }).intersection(first).count
+        }
+        let shares = neighbourhoods.map(share)
+        let support = merged.prefix(12).map { ($0.features?.supportedBy ?? []).joined(separator: "+") }
+        try attach(["neighbourhood_sizes": sizes, "directions": directions, "songs_in_first_12_from_each_seed": shares,
+                    "first_12": merged.prefix(12).map { "\($0.artist) - \($0.title)" }, "supported_by": support], name: "radio-vibe-live.json")
+
+        XCTAssertNotEqual(directions[0], directions[2], "Fairuz and Queen are different directions")
+        XCTAssertNotEqual(directions[1], directions[2], "Amr Diab and Queen are different directions")
+        for (index, count) in shares.enumerated() { XCTAssertGreaterThanOrEqual(count, 2, "seed \(index) is barely heard in the first twelve") }
+    }
+
     /// Starting a station must cost no more than starting the same kind of song any other way.
     func testStationStartCostsNothingExtra() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["SHAUDI_LIVE_BENCH"] == "1", "Opt-in live test; set SHAUDI_LIVE_BENCH=1")

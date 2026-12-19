@@ -1,6 +1,7 @@
 import SwiftData
 import SwiftUI
 import UIKit
+import ImageIO
 import XCTest
 @testable import Shaudi
 
@@ -137,6 +138,24 @@ final class RadioSnapshotTests: XCTestCase {
         try ArtworkStorage.savePlaylistImage(gradient, for: artworkID)
         full.setArtwork(artworkID, for: stations[3].id)
         full.rename(stations[3].id, to: "Sunday Morning")
+        // And one whose artwork is an animated GIF, framed with a crop (the screenshot shows its first frame).
+        let gifID = UUID(); defer { ArtworkStorage.deletePlaylistImage(for: gifID) }
+        let gifData = NSMutableData()
+        let dest = CGImageDestinationCreateWithData(gifData, "com.compuserve.gif" as CFString, 4, nil)!
+        CGImageDestinationSetProperties(dest, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+        for frame in 0..<4 {
+            let img = UIGraphicsImageRenderer(size: CGSize(width: 480, height: 480)).image { ctx in
+                let hue = CGFloat(frame) / 4
+                let colors = [UIColor(hue: hue, saturation: 0.7, brightness: 0.95, alpha: 1).cgColor, UIColor(hue: hue + 0.25, saturation: 0.8, brightness: 0.5, alpha: 1).cgColor]
+                ctx.cgContext.drawLinearGradient(CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0, 1])!, start: .zero, end: CGPoint(x: 480, y: 480), options: [])
+                UIColor.white.withAlphaComponent(0.9).setFill()
+                ctx.cgContext.fillEllipse(in: CGRect(x: 90 + CGFloat(frame) * 40, y: 170, width: 140, height: 140))
+            }
+            CGImageDestinationAddImage(dest, img.cgImage!, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.2]] as CFDictionary)
+        }
+        CGImageDestinationFinalize(dest)
+        try ArtworkStorage.savePlaylistGIF(gifData as Data, crop: ArtworkCrop(scale: 1.4, normalizedOffsetX: 0.1, normalizedOffsetY: 0), for: gifID)
+        full.setArtwork(gifID, for: stations[1].id)
 
         for (label, size) in sizes {
             attach(try await ScreenSnapshot.render(wrap(RadioView(store: empty)), size: size), "radio-empty-\(label)")

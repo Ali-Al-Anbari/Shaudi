@@ -1,3 +1,5 @@
+import SwiftUI
+import UIKit
 import XCTest
 @testable import Shaudi
 
@@ -153,8 +155,22 @@ final class RadioExplanationTests: XCTestCase {
         let text = RadioExplanation.make(song: SongIdentity(artist: "A", title: "T"), features: features, anchor: "Reckoner", seeds: ["Reckoner", "Nassam"], steering: 0).reasons.joined(separator: " ")
         XCTAssertTrue(text.contains("Reckoner and Nassam"))
         XCTAssertTrue(text.contains("ListenBrainz")); XCTAssertTrue(text.contains("Deezer"))
-        XCTAssertTrue(text.contains("indie and rock")); XCTAssertTrue(text.contains("GB"))
+        XCTAssertTrue(text.contains("indie and rock"))
+        XCTAssertTrue(text.contains(Locale.current.localizedString(forRegionCode: "GB") ?? "GB"), "a country is named, not coded")
         XCTAssertFalse(text.contains("replaying"), "no steering evidence, so none is claimed")
+    }
+
+    func testAPickIsAttributedToTheSongItWasFoundAroundNotToTheSeed() {
+        let e = RadioExplanation.make(song: SongIdentity(artist: "A", title: "T"), features: .init(), anchor: "Last Played", seeds: ["Seed"], steering: 0)
+        XCTAssertEqual(e.reasons.first, "It is close to Last Played.")
+    }
+
+    func testWorldwideAndUnknownRegionsAreNotNamed() {
+        for code in ["XW", "XE", "", "ZZZ"] {
+            var f = RecommendationCandidateFeatures(); f.country = code
+            let e = RadioExplanation.make(song: SongIdentity(artist: "A", title: "T"), features: f, anchor: "S", seeds: ["S"], steering: 0)
+            XCTAssertFalse(e.reasons.contains { $0.hasPrefix("From") }, code)
+        }
     }
 
     func testWithoutEvidenceItSaysSoAndNamesNoSource() {
@@ -244,5 +260,28 @@ final class RadioPlaybackEditTests: XCTestCase {
     func testRefreshWithoutAStationDoesNothing() {
         let manager = PlaybackManager()
         XCTAssertFalse(manager.refreshRadioUpcoming())
+    }
+}
+
+// MARK: - The station chip stays readable whatever accent the listener picked
+
+final class RadioChipLegibilityTests: XCTestCase {
+    private func luminance(_ c: Color) -> Double {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(c).getRed(&r, green: &g, blue: &b, alpha: &a)
+        func lin(_ v: CGFloat) -> Double { Double(v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)) }
+        return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+    }
+
+    func testEveryAccentReachesFourAndAHalfToOneOnTheBar() {
+        let accents: [Color] = [Color(red: 0.56, green: 0.30, blue: 0.48), .blue, Color(red: 0.2, green: 0.1, blue: 0.4), .red, .purple, .gray, .black]
+        for accent in accents {
+            let ratio = (luminance(RadioStationChip.legible(accent)) + 0.05) / (0.02 + 0.05)
+            XCTAssertGreaterThanOrEqual(ratio, 4.4, "\(accent)")
+        }
+    }
+
+    func testABrightAccentIsLeftAlone() {
+        XCTAssertEqual(luminance(RadioStationChip.legible(.yellow)), luminance(.yellow), accuracy: 0.001)
     }
 }

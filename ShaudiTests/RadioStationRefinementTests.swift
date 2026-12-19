@@ -187,6 +187,37 @@ final class RadioStationRefinementTests: XCTestCase {
         XCTAssertEqual(image.images?.count, 3)
     }
 
+    /// The whole journey of a GIF cover: saved with the crop the listener framed, chosen for a station, still there after a
+    /// relaunch (a new store reading the same file, a cold artwork cache), replaced by a photo, and then gone from disk.
+    func testAGIFCoverWithItsCropSurvivesARelaunchAndIsRemovedWhenReplaced() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("radio-gif-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let gifID = UUID(), photoID = UUID()
+        defer { ArtworkStorage.deletePlaylistImage(for: gifID); ArtworkStorage.deletePlaylistImage(for: photoID) }
+        let first = store(file)
+        let station = first.station(seededBy: SongIdentity(artist: "A", title: "One"), videoID: "1", artworkURL: nil)
+        let crop = ArtworkCrop(scale: 2, normalizedOffsetX: 0.25, normalizedOffsetY: -0.1)
+        try ArtworkStorage.savePlaylistGIF(makeGIF(frames: 4), crop: crop, for: gifID)
+        first.setArtwork(gifID, for: station.id)
+        first.flush()
+
+        ArtworkStorage.clearPlaylistCoverCache()
+        let relaunched = store(file)
+        let artworkID = try XCTUnwrap(relaunched.station(station.id)?.artworkID)
+        XCTAssertEqual(artworkID, gifID)
+        guard case .animatedGIF(let image, let storedCrop) = try XCTUnwrap(ArtworkStorage.playlistCover(for: artworkID)) else { return XCTFail("expected a GIF") }
+        XCTAssertEqual(image.images?.count, 4, "every frame is kept")
+        XCTAssertEqual(storedCrop, crop, "the framing the listener chose is kept")
+        XCTAssertNotNil(ArtworkStorage.playlistGIFData(for: gifID))
+
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { ctx in UIColor.blue.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 40, height: 40)) }
+        try ArtworkStorage.savePlaylistImage(photo, for: photoID)
+        relaunched.setArtwork(photoID, for: station.id)
+        XCTAssertNil(ArtworkStorage.playlistGIFData(for: gifID), "the replaced GIF is deleted from disk")
+        XCTAssertNil(ArtworkStorage.playlistCover(for: gifID))
+        guard case .image = try XCTUnwrap(ArtworkStorage.playlistCover(for: photoID)) else { return XCTFail("expected a photo") }
+    }
+
     // MARK: Seeds
 
     func testSeedsAreAddedRemovedAndReplacedAndNeverEmpty() throws {
