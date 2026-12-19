@@ -14,6 +14,7 @@ import UIKit
 private enum RootTab: Hashable {
     case library
     case search
+    case radio
     case playlists
     case settings
 }
@@ -86,6 +87,9 @@ struct ContentView: View {
                 SearchView()
                     .tag(RootTab.search)
 
+                RadioView()
+                    .tag(RootTab.radio)
+
                 PlaylistsView()
                     .tag(RootTab.playlists)
 
@@ -135,6 +139,7 @@ struct ContentView: View {
         .tint(appearanceSettings.primaryColor)
         .onAppear {
             playbackManager.configureListeningHistory(modelContext: modelContext)
+            RadioStationStore.shared.connect(to: playbackManager)
         }
         .onChange(of: playbackManager.playbackStartEvent) { _, event in
             recordRecentlyPlayedPlaylist(for: event)
@@ -181,6 +186,7 @@ private struct RootTabBar: View {
         HStack(spacing: 4) {
             tabButton(.library, title: "Library", systemImage: "music.note.house")
             tabButton(.search, title: "Search", systemImage: "magnifyingglass")
+            tabButton(.radio, title: "Radio", systemImage: "dot.radiowaves.left.and.right")
             tabButton(.playlists, title: "Playlists", systemImage: "music.note.list")
             tabButton(.settings, title: "Settings", systemImage: "gearshape.fill")
         }

@@ -1,0 +1,244 @@
+//
+//  RadioArtwork.swift
+//  Shaudi
+//
+
+import SwiftUI
+import UIKit
+
+// The pieces Radio is drawn with: artwork, the colour taken from it, the broadcast mark, the on-air bars and the
+// tuning dial. Everything is drawn in the app's own palette; the only colour that comes from outside is the
+// glow behind a station's artwork, taken from the artwork itself.
+
+@MainActor
+final class RadioPalette {
+    static let shared = RadioPalette()
+    private var cache: [String: Color] = [:]
+
+    /// The artwork's dominant colour, lifted or dimmed so it always reads as a glow on the dark canvas.
+    func color(videoID: String, url: URL?) async -> Color? {
+        let key = videoID.isEmpty ? (url?.absoluteString ?? "") : videoID
+        guard !key.isEmpty else { return nil }
+        if let hit = cache[key] { return hit }
+        guard let image = await YouTubeArtwork.shared.image(videoID: videoID, fallback: url) else { return nil }
+        let color = await Task.detached(priority: .utility) { Self.dominant(of: image) }.value
+        if let color { cache[key] = color }
+        return color
+    }
+
+    nonisolated static func dominant(of image: UIImage) -> Color? {
+        guard let cgImage = image.cgImage else { return nil }
+        let side = 12
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        guard let context = CGContext(
+            data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        // The centre square: letterbox bars and logos live at the edges.
+        let w = CGFloat(cgImage.width), h = CGFloat(cgImage.height)
+        let crop = CGRect(x: w * 0.2, y: h * 0.2, width: w * 0.6, height: h * 0.6)
+        guard let centre = cgImage.cropping(to: crop) else { return nil }
+        context.interpolationQuality = .medium
+        context.draw(centre, in: CGRect(x: 0, y: 0, width: side, height: side))
+        var r = 0.0, g = 0.0, b = 0.0, total = 0.0
+        for i in 0..<side * side {
+            let pr = Double(pixels[i * 4]) / 255, pg = Double(pixels[i * 4 + 1]) / 255, pb = Double(pixels[i * 4 + 2]) / 255
+            let high = max(pr, pg, pb), low = min(pr, pg, pb)
+            // Saturated, mid-bright pixels define a picture's colour; greys and blacks only dilute it.
+            let weight = 0.05 + (high - low) * (1 - abs(high - 0.55))
+            r += pr * weight; g += pg * weight; b += pb * weight; total += weight
+        }
+        guard total > 0 else { return nil }
+        var ui = UIColor(red: r / total, green: g / total, blue: b / total, alpha: 1)
+        var hue: CGFloat = 0, sat: CGFloat = 0, bri: CGFloat = 0, alpha: CGFloat = 0
+        ui.getHue(&hue, saturation: &sat, brightness: &bri, alpha: &alpha)
+        ui = UIColor(hue: hue, saturation: min(max(sat, 0.35), 0.85), brightness: min(max(bri, 0.45), 0.85), alpha: 1)
+        return Color(uiColor: ui)
+    }
+}
+
+@MainActor
+final class RadioArtworkLoader {
+    static let shared = RadioArtworkLoader()
+    private let cache = NSCache<NSString, UIImage>()
+
+    /// The artwork with any black letterbox bars cut away, so a square tile shows the picture, not the bars.
+    func image(videoID: String, url: URL?) async -> UIImage? {
+        let key = (videoID.isEmpty ? url?.absoluteString : videoID) ?? ""
+        guard !key.isEmpty else { return nil }
+        if let hit = cache.object(forKey: key as NSString) { return hit }
+        guard let source = await YouTubeArtwork.shared.image(videoID: videoID, fallback: url) else { return nil }
+        let trimmed = await Task.detached(priority: .utility) { Self.trimLetterbox(source) }.value
+        cache.setObject(trimmed, forKey: key as NSString)
+        return trimmed
+    }
+
+    nonisolated static func trimLetterbox(_ image: UIImage) -> UIImage {
+        guard let cgImage = image.cgImage, cgImage.height > 40 else { return image }
+        let width = 48
+        let height = max(24, Int(Double(width) * Double(cgImage.height) / Double(cgImage.width)))
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        guard let context = CGContext(
+            data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return image }
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        func isBar(_ row: Int) -> Bool {
+            for x in 0..<width {
+                let i = (row * width + x) * 4
+                if max(pixels[i], pixels[i + 1], pixels[i + 2]) > 22 { return false }
+            }
+            return true
+        }
+        var top = 0, bottom = 0
+        while top < height / 3, isBar(top) { top += 1 }
+        while bottom < height / 3, isBar(height - 1 - bottom) { bottom += 1 }
+        // Real bars are at least a twelfth of the frame; a dark photo is left alone.
+        guard Double(top + bottom) / Double(height) > 0.08 else { return image }
+        let scale = Double(cgImage.height) / Double(height)
+        let cropTop = Int(Double(top) * scale) + 1, cropBottom = Int(Double(bottom) * scale) + 1
+        let rect = CGRect(x: 0, y: cropTop, width: cgImage.width, height: cgImage.height - cropTop - cropBottom)
+        guard rect.height > Double(cgImage.height) * 0.4, let cropped = cgImage.cropping(to: rect) else { return image }
+        return UIImage(cgImage: cropped, scale: image.scale, orientation: image.imageOrientation)
+    }
+}
+
+/// Square artwork, centre-cropped (YouTube frames are 16:9), with the app's placeholder when there is none yet.
+struct RadioArtwork: View {
+    let videoID: String
+    let url: URL?
+    var cornerRadius: CGFloat = 22
+    @State private var image: UIImage?
+
+    var body: some View {
+        // The square is decided first; the picture fills it and is cropped, never the other way round.
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                ZStack {
+                    ShaudiTheme.dashboardPlaceholder
+                    if let image {
+                        Image(uiImage: image).resizable().scaledToFill().transition(.opacity)
+                    } else {
+                        Image(systemName: "music.note")
+                            .font(.system(size: 26, weight: .light))
+                            .foregroundStyle(ShaudiTheme.accent.opacity(0.7))
+                    }
+                }
+                .animation(.easeOut(duration: 0.25), value: image != nil)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(.white.opacity(0.08), lineWidth: 1)
+            }
+            .accessibilityHidden(true)
+            .task(id: "\(videoID)|\(url?.absoluteString ?? "")") {
+                image = await RadioArtworkLoader.shared.image(videoID: videoID, url: url)
+            }
+    }
+}
+
+/// Three arcs radiating from a point: the mark for "this is a station".
+struct RadioSignalShape: Shape {
+    var arcs = 3
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let origin = CGPoint(x: rect.minX + rect.width * 0.14, y: rect.midY)
+        let step = (rect.width * 0.86) / (CGFloat(arcs) + 0.4)
+        path.addEllipse(in: CGRect(x: origin.x - 1.6, y: origin.y - 1.6, width: 3.2, height: 3.2))
+        for index in 1...arcs {
+            let radius = step * (CGFloat(index) + 0.2)
+            let start = Angle.degrees(-38).radians
+            path.move(to: CGPoint(x: origin.x + radius * CGFloat(cos(start)), y: origin.y + radius * CGFloat(sin(start))))
+            path.addArc(center: origin, radius: radius, startAngle: .degrees(-38), endAngle: .degrees(38), clockwise: false)
+        }
+        return path
+    }
+}
+
+struct RadioSignalMark: View {
+    var size: CGFloat = 22
+    var tint: Color = ShaudiTheme.accent
+    var body: some View {
+        RadioSignalShape()
+            .stroke(tint, style: StrokeStyle(lineWidth: max(1.4, size / 12), lineCap: .round))
+            .frame(width: size, height: size * 0.8)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Four bars that dance while a station is on the air and rest, level, when it is not.
+struct RadioOnAirBars: View {
+    var isPlaying: Bool
+    var tint: Color = ShaudiTheme.accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: !isPlaying || reduceMotion)) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate
+            HStack(alignment: .center, spacing: 2.5) {
+                ForEach(0..<4, id: \.self) { index in
+                    let phase = t * (2.2 + Double(index) * 0.55) + Double(index) * 1.3
+                    let level = isPlaying && !reduceMotion ? 0.35 + 0.65 * abs(sin(phase)) : 0.4
+                    Capsule().fill(tint).frame(width: 3, height: 4 + 12 * level)
+                }
+            }
+            .frame(height: 16)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// A tuning dial that shows a station's character: the needle sits further right the more adventurous the
+/// station is. It moves as the sliders move.
+struct RadioDial: View {
+    /// 0 (familiar) ... 1 (adventurous)
+    var position: Double
+    var tint: Color = ShaudiTheme.accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 6) {
+            GeometryReader { proxy in
+                let width = proxy.size.width
+                ZStack(alignment: .topLeading) {
+                    HStack(spacing: 0) {
+                        ForEach(0..<41, id: \.self) { index in
+                            Capsule()
+                                .fill(.white.opacity(index % 5 == 0 ? 0.42 : 0.2))
+                                .frame(width: 1.5, height: index % 5 == 0 ? 14 : 8)
+                                .frame(maxWidth: .infinity)
+                        }
+                    }
+                    .frame(height: 18, alignment: .top)
+
+                    Capsule()
+                        .fill(tint)
+                        .frame(width: 3, height: 28)
+                        .shadow(color: tint.opacity(0.8), radius: 6)
+                        .offset(x: width * min(max(position, 0), 1) - 1.5, y: -4)
+                }
+            }
+            .frame(height: 26)
+            .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.78), value: position)
+
+            HStack {
+                Text("Familiar")
+                Spacer()
+                Text("Adventurous")
+            }
+            .font(ShaudiTheme.bodyFont(size: 12, relativeTo: .caption))
+            .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Station character")
+        .accessibilityValue(position < 0.35 ? "Familiar" : position > 0.65 ? "Adventurous" : "In between")
+    }
+}
+
+extension RadioTuning {
+    /// Where the dial's needle sits: mostly discovery, a little how far the station may wander.
+    var dialPosition: Double { min(1, max(0, 0.6 * discovery + 0.4 * (1 - closeness))) }
+}
