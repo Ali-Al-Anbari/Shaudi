@@ -1,0 +1,92 @@
+{
+  "stable_explorer": {
+    "static_balanced": {
+      "mean_regret": 0.2266,
+      "std_regret": 0.002,
+      "mean_completion_rate": 0.5835,
+      "arm_switch_rate": 0.0,
+      "post_shift_mean_regret": null
+    },
+    "ewma_heuristic": {
+      "mean_regret": 0.1157,
+      "std_regret": 0.0437,
+      "mean_completion_rate": 0.6956,
+      "arm_switch_rate": 0.024,
+      "post_shift_mean_regret": null
+    },
+    "thompson_6arm": {
+      "mean_regret": 0.1784,
+      "std_regret": 0.0149,
+      "mean_completion_rate": 0.6319,
+      "arm_switch_rate": 0.706,
+      "post_shift_mean_regret": null
+    },
+    "contextual_linucb_6arm": {
+      "mean_regret": 0.1619,
+      "std_regret": 0.0715,
+      "mean_completion_rate": 0.647,
+      "arm_switch_rate": 0.056,
+      "post_shift_mean_regret": null
+    }
+  },
+  "regime_shift": {
+    "static_balanced": {
+      "mean_regret": 0.2108,
+      "std_regret": 0.002,
+      "mean_completion_rate": 0.5878,
+      "arm_switch_rate": 0.0,
+      "post_shift_mean_regret": 0.2174
+    },
+    "ewma_heuristic": {
+      "mean_regret": 0.2216,
+      "std_regret": 0.0339,
+      "mean_completion_rate": 0.5772,
+      "arm_switch_rate": 0.045,
+      "post_shift_mean_regret": 0.2503
+    },
+    "thompson_6arm": {
+      "mean_regret": 0.2008,
+      "std_regret": 0.0125,
+      "mean_completion_rate": 0.5909,
+      "arm_switch_rate": 0.721,
+      "post_shift_mean_regret": 0.2117
+    },
+    "contextual_linucb_6arm": {
+      "mean_regret": 0.2049,
+      "std_regret": 0.0234,
+      "mean_completion_rate": 0.5931,
+      "arm_switch_rate": 0.085,
+      "post_shift_mean_regret": 0.2916
+    }
+  },
+  "context_dependent": {
+    "static_balanced": {
+      "mean_regret": 0.2052,
+      "std_regret": 0.0025,
+      "mean_completion_rate": 0.5986,
+      "arm_switch_rate": 0.0,
+      "post_shift_mean_regret": null
+    },
+    "ewma_heuristic": {
+      "mean_regret": 0.2052,
+      "std_regret": 0.0261,
+      "mean_completion_rate": 0.5967,
+      "arm_switch_rate": 0.045,
+      "post_shift_mean_regret": null
+    },
+    "thompson_6arm": {
+      "mean_regret": 0.2315,
+      "std_regret": 0.0118,
+      "mean_completion_rate": 0.5732,
+      "arm_switch_rate": 0.736,
+      "post_shift_mean_regret": null
+    },
+    "contextual_linucb_6arm": {
+      "mean_regret": 0.129,
+      "std_regret": 0.0489,
+      "mean_completion_rate": 0.6737,
+      "arm_switch_rate": 0.08,
+      "post_shift_mean_regret": null
+    }
+  }
+}

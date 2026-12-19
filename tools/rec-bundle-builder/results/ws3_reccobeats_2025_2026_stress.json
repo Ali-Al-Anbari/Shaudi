@@ -1,0 +1,26 @@
+{
+  "audit_date": "2026-12-18",
+  "reccobeats_2025_and_contrast_probe": {
+    "batch_track_ms": 1628.2,
+    "batch_audio_features_ms": 436.2,
+    "hit_rate": "10/10 (100.0%)",
+    "same_artist_contrast_verified": {
+      "Radiohead - True Love Waits": { "acousticness": 0.938, "energy": 0.132, "valence": 0.038, "loudness": -15.57, "tempo": 136.1 },
+      "Radiohead - Bodysnatchers": { "acousticness": 0.00, "energy": 0.98, "valence": 0.73, "loudness": -5.0, "tempo": 166.7 }
+    },
+    "corrupted_silent_preview_anomaly": [
+      { "track": "Bad Bunny - DtMF (2025-01-05)", "reccobeats_loudness": -27.4, "reccobeats_energy": 0.131, "deezer_gain": -8.4 },
+      { "track": "Bad Bunny - BAILE INoLVIDABLE (2025-01-05)", "reccobeats_loudness": -46.1, "reccobeats_energy": 0.00, "deezer_gain": -8.4 }
+    ],
+    "recommended_sanity_filter": "loudness > -24.0 && (energy > 0.02 || acousticness > 0.5) && abs(loudness - deezer_gain) < 18.0 (when deezer_gain known)"
+  },
+  "reccobeats_live_deezer_global_top20_dec2026": {
+    "batch_track_ms": 2028.1,
+    "batch_audio_features_ms": 813.4,
+    "overall_hits": "18/20 (90.0%)",
+    "releases_2026_hits": "1/3 (Tame Impala - Dracula 2026-02-06 hit; 2026-03-27 and 2026-11-06 missed)",
+    "silent_corrupt_count": 0
+  },
+  "reccobeats_burst_5_sequential_calls_ms": [464.8, 518.0, 392.9, 2610.2, 839.0],
+  "deezer_radio_payload_has_isrc": false
+}

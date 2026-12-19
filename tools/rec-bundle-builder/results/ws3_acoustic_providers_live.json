@@ -1,0 +1,928 @@
+{
+  "totals_30_seeds": {
+    "n": 30,
+    "dz_found": 29,
+    "dz_isrc": 29,
+    "dz_bpm_gt0": 10,
+    "dz_gain": 29,
+    "rb_track": 27,
+    "rb_audio": 27
+  },
+  "by_cohort": {
+    "mainstream_western": {
+      "n": 6,
+      "dz_found": 6,
+      "dz_isrc": 6,
+      "dz_bpm_gt0": 4,
+      "dz_gain": 6,
+      "rb_track": 5,
+      "rb_audio": 5
+    },
+    "arabic_mena": {
+      "n": 6,
+      "dz_found": 5,
+      "dz_isrc": 5,
+      "dz_bpm_gt0": 2,
+      "dz_gain": 5,
+      "rb_track": 4,
+      "rb_audio": 4
+    },
+    "international": {
+      "n": 6,
+      "dz_found": 6,
+      "dz_isrc": 6,
+      "dz_bpm_gt0": 3,
+      "dz_gain": 6,
+      "rb_track": 6,
+      "rb_audio": 6
+    },
+    "recent_2024_2026": {
+      "n": 6,
+      "dz_found": 6,
+      "dz_isrc": 6,
+      "dz_bpm_gt0": 0,
+      "dz_gain": 6,
+      "rb_track": 6,
+      "rb_audio": 6
+    },
+    "niche_underground": {
+      "n": 6,
+      "dz_found": 6,
+      "dz_isrc": 6,
+      "dz_bpm_gt0": 1,
+      "dz_gain": 6,
+      "rb_track": 6,
+      "rb_audio": 6
+    }
+  },
+  "reccobeats_endpoint_probes": {
+    "track_by_isrc_ids": {
+      "status": 200,
+      "ms": 1822.5,
+      "sample": {
+        "content": []
+      },
+      "rate_headers": {
+        "cache-control": "no-cache, no-store, max-age=0, must-revalidate",
+        "cf-cache-status": "DYNAMIC"
+      }
+    },
+    "audio_features_by_isrc": {
+      "status": 200,
+      "ms": 2821.0,
+      "sample": {
+        "content": []
+      },
+      "rate_headers": {
+        "cache-control": "no-cache, no-store, max-age=0, must-revalidate",
+        "cf-cache-status": "DYNAMIC"
+      }
+    },
+    "track_search": {
+      "status": 200,
+      "ms": 2784.3,
+      "sample": {
+        "content": [],
+        "page": 0,
+        "size": 25,
+        "totalElements": 0,
+        "totalPages": 0
+      },
+      "rate_headers": {
+        "cache-control": "no-cache, no-store, max-age=0, must-revalidate",
+        "cf-cache-status": "DYNAMIC"
+      }
+    }
+  },
+  "reccobeats_batch_calls": [
+    [
+      "track_batch",
+      200,
+      1153.7
+    ],
+    [
+      "audio_features_batch",
+      200,
+      1057.6
+    ],
+    [
+      "track_batch",
+      200,
+      2844.1
+    ],
+    [
+      "audio_features_batch",
+      200,
+      1250.6
+    ]
+  ],
+  "reccobeats_recommendation_probes": {
+    "Radiohead - True Love Waits": {
+      "status": 200,
+      "ms": 3178.2,
+      "recs": [
+        "Judeline - mangata",
+        "Cuco - Cupid's Quiver",
+        "Mitski - Square",
+        "Nosowska - Błyszcz"
+      ]
+    },
+    "Kendrick Lamar - Not Like Us": {
+      "status": 200,
+      "ms": 6448.4,
+      "recs": [
+        "Bobby & Max - Spuk im Geisterhotel (Teil 17)",
+        "PrimeiraMente - Plano B",
+        "Notbrian - Junebug",
+        "えんぷてい - 針葉樹"
+      ]
+    },
+    "Charli XCX - 360": {
+      "status": 200,
+      "ms": 3318.6,
+      "recs": [
+        "Grupo Caribe - Cuatro Vidas",
+        "Buddy Miller - I Ain't Got Nobody",
+        "Yacko - Pitutur",
+        "Manolo Escobar - Buscando Un Amor",
+        "Charli xcx - 360"
+      ]
+    }
+  },
+  "cosine_club_probes": {
+    "Radiohead True Love Waits": {
+      "status": 404,
+      "ms": 765.3,
+      "sample": "{'_err': '<!doctype html><html lang=\"en\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"theme-color\" content=\"#F5F3EF\" media=\"(prefers-color-scheme: light)\"><meta name=\"theme-color\" content=\"#111a14\""
+    },
+    "Kendrick Lamar Not Like Us": {
+      "status": 404,
+      "ms": 669.9,
+      "sample": "{'_err': '<!doctype html><html lang=\"en\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"theme-color\" content=\"#F5F3EF\" media=\"(prefers-color-scheme: light)\"><meta name=\"theme-color\" content=\"#111a14\""
+    },
+    "Daft Punk Around the World": {
+      "status": 404,
+      "ms": 277.9,
+      "sample": "{'_err': '<!doctype html><html lang=\"en\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"theme-color\" content=\"#F5F3EF\" media=\"(prefers-color-scheme: light)\"><meta name=\"theme-color\" content=\"#111a14\""
+    },
+    "Aphex Twin Xtal": {
+      "status": 404,
+      "ms": 647.9,
+      "sample": "{'_err': '<!doctype html><html lang=\"en\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"theme-color\" content=\"#F5F3EF\" media=\"(prefers-color-scheme: light)\"><meta name=\"theme-color\" content=\"#111a14\""
+    }
+  },
+  "musicatlas_probe": {
+    "status": -1,
+    "ms": 156.8,
+    "sample": "{'_err': '<urlopen error [Errno 8] nodename nor servname provided, or not known>'}"
+  },
+  "per_seed": [
+    {
+      "cohort": "mainstream_western",
+      "artist": "Lil Uzi Vert",
+      "title": "Silly Watch",
+      "deezer_found": true,
+      "deezer_id": 2382845965,
+      "isrc": "QZNMV2326986",
+      "deezer_bpm": 0,
+      "deezer_gain": -10,
+      "deezer_release_date": "2023-08-11",
+      "deezer_has_preview": true,
+      "deezer_ms": 867.7,
+      "reccobeats_track_found": false,
+      "reccobeats_audio_found": false
+    },
+    {
+      "cohort": "mainstream_western",
+      "artist": "Playboi Carti",
+      "title": "R.I.P.",
+      "deezer_found": true,
+      "deezer_id": 497467062,
+      "isrc": "USUM71804150",
+      "deezer_bpm": 140.15,
+      "deezer_gain": -9.2,
+      "deezer_release_date": "2018-05-11",
+      "deezer_has_preview": true,
+      "deezer_ms": 653.1,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.0119,
+        "danceability": 0.725,
+        "energy": 0.725,
+        "instrumentalness": 0.0,
+        "liveness": 0.086,
+        "loudness": -6.067,
+        "speechiness": 0.159,
+        "tempo": 140.003,
+        "valence": 0.515
+      }
+    },
+    {
+      "cohort": "mainstream_western",
+      "artist": "Queen",
+      "title": "Bohemian Rhapsody",
+      "deezer_found": true,
+      "deezer_id": 4091937401,
+      "isrc": "GBUM71029604",
+      "deezer_bpm": 0,
+      "deezer_gain": -12.3,
+      "deezer_release_date": "1975-11-21",
+      "deezer_has_preview": true,
+      "deezer_ms": 581.4,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.256,
+        "danceability": 0.393,
+        "energy": 0.398,
+        "instrumentalness": 0.0,
+        "liveness": 0.195,
+        "loudness": -9.973,
+        "speechiness": 0.0514,
+        "tempo": 143.353,
+        "valence": 0.236
+      }
+    },
+    {
+      "cohort": "mainstream_western",
+      "artist": "Radiohead",
+      "title": "True Love Waits",
+      "deezer_found": true,
+      "deezer_id": 138540811,
+      "isrc": "GBBKS1600081",
+      "deezer_bpm": 136,
+      "deezer_gain": -11.2,
+      "deezer_release_date": "2016-05-08",
+      "deezer_has_preview": true,
+      "deezer_ms": 632.1,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.938,
+        "danceability": 0.401,
+        "energy": 0.132,
+        "instrumentalness": 0.102,
+        "liveness": 0.1,
+        "loudness": -15.569,
+        "speechiness": 0.0355,
+        "tempo": 136.142,
+        "valence": 0.0381
+      }
+    },
+    {
+      "cohort": "mainstream_western",
+      "artist": "Frank Ocean",
+      "title": "Nights",
+      "deezer_found": true,
+      "deezer_id": 717273922,
+      "isrc": "QZ5C81600009",
+      "deezer_bpm": 160.25,
+      "deezer_gain": -11.9,
+      "deezer_release_date": "2016-08-20",
+      "deezer_has_preview": true,
+      "deezer_ms": 593.8,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.427,
+        "danceability": 0.457,
+        "energy": 0.551,
+        "instrumentalness": 1.15e-06,
+        "liveness": 0.113,
+        "loudness": -9.36,
+        "speechiness": 0.167,
+        "tempo": 89.87,
+        "valence": 0.428
+      }
+    },
+    {
+      "cohort": "mainstream_western",
+      "artist": "The Weeknd",
+      "title": "After Hours",
+      "deezer_found": true,
+      "deezer_id": 908604652,
+      "isrc": "USUG12000586",
+      "deezer_bpm": 109.09,
+      "deezer_gain": -10.6,
+      "deezer_release_date": "2020-03-20",
+      "deezer_has_preview": true,
+      "deezer_ms": 760.7,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.0813,
+        "danceability": 0.657,
+        "energy": 0.573,
+        "instrumentalness": 0.00698,
+        "liveness": 0.123,
+        "loudness": -6.104,
+        "speechiness": 0.0308,
+        "tempo": 108.983,
+        "valence": 0.142
+      }
+    },
+    {
+      "cohort": "arabic_mena",
+      "artist": "Fairuz",
+      "title": "Kifak Inta",
+      "deezer_found": true,
+      "deezer_id": 97733306,
+      "isrc": "AEAB29500014",
+      "deezer_bpm": 0,
+      "deezer_gain": -12.1,
+      "deezer_release_date": "2015-04-06",
+      "deezer_has_preview": true,
+      "deezer_ms": 1209.4,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.86,
+        "danceability": 0.366,
+        "energy": 0.586,
+        "instrumentalness": 0.000175,
+        "liveness": 0.111,
+        "loudness": -7.073,
+        "speechiness": 0.0482,
+        "tempo": 81.843,
+        "valence": 0.423
+      }
+    },
+    {
+      "cohort": "arabic_mena",
+      "artist": "فيروز",
+      "title": "سألوني الناس",
+      "deezer_found": true,
+      "deezer_id": 3678224492,
+      "isrc": "QT6F52584765",
+      "deezer_bpm": 0,
+      "deezer_gain": -11.6,
+      "deezer_release_date": "2025-11-22",
+      "deezer_has_preview": true,
+      "deezer_ms": 905.4,
+      "reccobeats_track_found": false,
+      "reccobeats_audio_found": false
+    },
+    {
+      "cohort": "arabic_mena",
+      "artist": "Amr Diab",
+      "title": "Tamally Maak",
+      "deezer_found": true,
+      "deezer_id": 81102882,
+      "isrc": "EGA020501614",
+      "deezer_bpm": 168.1,
+      "deezer_gain": -12.8,
+      "deezer_release_date": "2000-01-01",
+      "deezer_has_preview": true,
+      "deezer_ms": 840.9,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.0986,
+        "danceability": 0.626,
+        "energy": 0.793,
+        "instrumentalness": 6.64e-05,
+        "liveness": 0.101,
+        "loudness": -9.822,
+        "speechiness": 0.0365,
+        "tempo": 167.859,
+        "valence": 0.352
+      }
+    },
+    {
+      "cohort": "arabic_mena",
+      "artist": "Mashrou' Leila",
+      "title": "Shim El Yasmine",
+      "deezer_found": true,
+      "deezer_id": 16950784,
+      "isrc": "USHM91081442",
+      "deezer_bpm": 94.8,
+      "deezer_gain": -13.3,
+      "deezer_release_date": "2009-12-09",
+      "deezer_has_preview": true,
+      "deezer_ms": 707.7,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.466,
+        "danceability": 0.454,
+        "energy": 0.256,
+        "instrumentalness": 0.0173,
+        "liveness": 0.0735,
+        "loudness": -11.253,
+        "speechiness": 0.0285,
+        "tempo": 94.984,
+        "valence": 0.111
+      }
+    },
+    {
+      "cohort": "arabic_mena",
+      "artist": "Cairokee",
+      "title": "Ya El Midan",
+      "deezer_found": false,
+      "deezer_id": null,
+      "isrc": null,
+      "deezer_bpm": null,
+      "deezer_gain": null,
+      "deezer_release_date": null,
+      "deezer_has_preview": false,
+      "deezer_ms": 306.5,
+      "reccobeats_track_found": false,
+      "reccobeats_audio_found": false
+    },
+    {
+      "cohort": "arabic_mena",
+      "artist": "Wegz",
+      "title": "El Bakht",
+      "deezer_found": true,
+      "deezer_id": 3461086261,
+      "isrc": "QMEU31910958",
+      "deezer_bpm": 0,
+      "deezer_gain": -11.7,
+      "deezer_release_date": "2019-06-03",
+      "deezer_has_preview": true,
+      "deezer_ms": 903.5,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.231,
+        "danceability": 0.867,
+        "energy": 0.716,
+        "instrumentalness": 3.84e-05,
+        "liveness": 0.34,
+        "loudness": -8.216,
+        "speechiness": 0.174,
+        "tempo": 120.009,
+        "valence": 0.179
+      }
+    },
+    {
+      "cohort": "international",
+      "artist": "Hikaru Utada",
+      "title": "First Love",
+      "deezer_found": true,
+      "deezer_id": 435816202,
+      "isrc": "JPTO09901670",
+      "deezer_bpm": 89.88,
+      "deezer_gain": -11.5,
+      "deezer_release_date": "2017-12-08",
+      "deezer_has_preview": true,
+      "deezer_ms": 869.7,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.147,
+        "danceability": 0.457,
+        "energy": 0.437,
+        "instrumentalness": 0.0,
+        "liveness": 0.137,
+        "loudness": -8.369,
+        "speechiness": 0.0361,
+        "tempo": 179.733,
+        "valence": 0.194
+      }
+    },
+    {
+      "cohort": "international",
+      "artist": "Lamp",
+      "title": "Yume Utsutsu",
+      "deezer_found": true,
+      "deezer_id": 499360512,
+      "isrc": "JPG100800130",
+      "deezer_bpm": 0,
+      "deezer_gain": -11.8,
+      "deezer_release_date": "2008-12-03",
+      "deezer_has_preview": true,
+      "deezer_ms": 874.2,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.985,
+        "danceability": 0.346,
+        "energy": 0.126,
+        "instrumentalness": 0.463,
+        "liveness": 0.0771,
+        "loudness": -16.89,
+        "speechiness": 0.0347,
+        "tempo": 92.959,
+        "valence": 0.0761
+      }
+    },
+    {
+      "cohort": "international",
+      "artist": "Burna Boy",
+      "title": "Last Last",
+      "deezer_found": true,
+      "deezer_id": 1748190317,
+      "isrc": "USAT22204901",
+      "deezer_bpm": 0,
+      "deezer_gain": -10.6,
+      "deezer_release_date": "2022-05-12",
+      "deezer_has_preview": true,
+      "deezer_ms": 865.4,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.131,
+        "danceability": 0.795,
+        "energy": 0.565,
+        "instrumentalness": 0.0,
+        "liveness": 0.0802,
+        "loudness": -4.457,
+        "speechiness": 0.0948,
+        "tempo": 87.925,
+        "valence": 0.55
+      }
+    },
+    {
+      "cohort": "international",
+      "artist": "Bad Bunny",
+      "title": "Tití Me Preguntó",
+      "deezer_found": true,
+      "deezer_id": 1741494317,
+      "isrc": "QM6MZ2214878",
+      "deezer_bpm": 0,
+      "deezer_gain": -10.2,
+      "deezer_release_date": "2022-05-06",
+      "deezer_has_preview": true,
+      "deezer_ms": 792.2,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.0993,
+        "danceability": 0.65,
+        "energy": 0.715,
+        "instrumentalness": 0.000291,
+        "liveness": 0.126,
+        "loudness": -5.198,
+        "speechiness": 0.253,
+        "tempo": 106.672,
+        "valence": 0.187
+      }
+    },
+    {
+      "cohort": "international",
+      "artist": "Altın Gün",
+      "title": "Goca Dünya",
+      "deezer_found": true,
+      "deezer_id": 469248492,
+      "isrc": "CHA831792503",
+      "deezer_bpm": 97.28,
+      "deezer_gain": -10,
+      "deezer_release_date": "2018-03-30",
+      "deezer_has_preview": true,
+      "deezer_ms": 862.4,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.0485,
+        "danceability": 0.738,
+        "energy": 0.683,
+        "instrumentalness": 0.000728,
+        "liveness": 0.0692,
+        "loudness": -5.099,
+        "speechiness": 0.0622,
+        "tempo": 97.484,
+        "valence": 0.802
+      }
+    },
+    {
+      "cohort": "international",
+      "artist": "Stromae",
+      "title": "Alors on danse",
+      "deezer_found": true,
+      "deezer_id": 6297555,
+      "isrc": "FRUM70902424",
+      "deezer_bpm": 119.8,
+      "deezer_gain": -13,
+      "deezer_release_date": "2010-06-14",
+      "deezer_has_preview": true,
+      "deezer_ms": 1738.1,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.096,
+        "danceability": 0.798,
+        "energy": 0.634,
+        "instrumentalness": 0.00566,
+        "liveness": 0.0669,
+        "loudness": -7.899,
+        "speechiness": 0.0746,
+        "tempo": 119.976,
+        "valence": 0.74
+      }
+    },
+    {
+      "cohort": "recent_2024_2026",
+      "artist": "Kendrick Lamar",
+      "title": "Not Like Us",
+      "deezer_found": true,
+      "deezer_id": 2783963122,
+      "isrc": "USUG12400910",
+      "deezer_bpm": 0,
+      "deezer_gain": -9.5,
+      "deezer_release_date": "2024-05-04",
+      "deezer_has_preview": true,
+      "deezer_ms": 681.1,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.216,
+        "danceability": 0.754,
+        "energy": 0.459,
+        "instrumentalness": 0.0,
+        "liveness": 0.257,
+        "loudness": -7.983,
+        "speechiness": 0.355,
+        "tempo": 69.471,
+        "valence": 0.584
+      }
+    },
+    {
+      "cohort": "recent_2024_2026",
+      "artist": "Charli XCX",
+      "title": "360",
+      "deezer_found": true,
+      "deezer_id": 2833834772,
+      "isrc": "USAT22401341",
+      "deezer_bpm": 0,
+      "deezer_gain": -8.1,
+      "deezer_release_date": "2024-06-07",
+      "deezer_has_preview": true,
+      "deezer_ms": 1806.5,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.646,
+        "danceability": 0.857,
+        "energy": 0.62,
+        "instrumentalness": 0.244,
+        "liveness": 0.0934,
+        "loudness": -8.13,
+        "speechiness": 0.0472,
+        "tempo": 120.042,
+        "valence": 0.796
+      }
+    },
+    {
+      "cohort": "recent_2024_2026",
+      "artist": "Billie Eilish",
+      "title": "BIRDS OF A FEATHER",
+      "deezer_found": true,
+      "deezer_id": 2801558052,
+      "isrc": "USUM72401994",
+      "deezer_bpm": 0,
+      "deezer_gain": -9.5,
+      "deezer_release_date": "2024-05-17",
+      "deezer_has_preview": true,
+      "deezer_ms": 844.2,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.2,
+        "danceability": 0.747,
+        "energy": 0.507,
+        "instrumentalness": 0.0608,
+        "liveness": 0.117,
+        "loudness": -10.171,
+        "speechiness": 0.0358,
+        "tempo": 104.978,
+        "valence": 0.438
+      }
+    },
+    {
+      "cohort": "recent_2024_2026",
+      "artist": "Chappell Roan",
+      "title": "Good Luck, Babe!",
+      "deezer_found": true,
+      "deezer_id": 2728070371,
+      "isrc": "USUG12401967",
+      "deezer_bpm": 0,
+      "deezer_gain": -9,
+      "deezer_release_date": "2024-04-05",
+      "deezer_has_preview": true,
+      "deezer_ms": 667.8,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.0502,
+        "danceability": 0.7,
+        "energy": 0.582,
+        "instrumentalness": 0.0,
+        "liveness": 0.0881,
+        "loudness": -5.96,
+        "speechiness": 0.0356,
+        "tempo": 116.712,
+        "valence": 0.785
+      }
+    },
+    {
+      "cohort": "recent_2024_2026",
+      "artist": "Bad Bunny",
+      "title": "DtMF",
+      "deezer_found": true,
+      "deezer_id": 3171003131,
+      "isrc": "QMFMF2447070",
+      "deezer_bpm": 0,
+      "deezer_gain": -8.4,
+      "deezer_release_date": "2025-01-05",
+      "deezer_has_preview": true,
+      "deezer_ms": 613.3,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.177,
+        "danceability": 0.625,
+        "energy": 0.131,
+        "instrumentalness": 0.218,
+        "liveness": 0.0807,
+        "loudness": -27.405,
+        "speechiness": 0.0717,
+        "tempo": 136.02,
+        "valence": 0.032
+      }
+    },
+    {
+      "cohort": "recent_2024_2026",
+      "artist": "Playboi Carti",
+      "title": "EVILJ0RDAN",
+      "deezer_found": true,
+      "deezer_id": 3278625201,
+      "isrc": "USUM72414866",
+      "deezer_bpm": 0,
+      "deezer_gain": -11.3,
+      "deezer_release_date": "2025-03-14",
+      "deezer_has_preview": true,
+      "deezer_ms": 636.9,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.00665,
+        "danceability": 0.689,
+        "energy": 0.36,
+        "instrumentalness": 6.11e-05,
+        "liveness": 0.119,
+        "loudness": -7.029,
+        "speechiness": 0.0564,
+        "tempo": 154.009,
+        "valence": 0.0599
+      }
+    },
+    {
+      "cohort": "niche_underground",
+      "artist": "Shabjdeed",
+      "title": "Inn Ann",
+      "deezer_found": true,
+      "deezer_id": 1349714262,
+      "isrc": "QZHN32131378",
+      "deezer_bpm": 0,
+      "deezer_gain": -11.6,
+      "deezer_release_date": "2024-11-29",
+      "deezer_has_preview": true,
+      "deezer_ms": 713.3,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.157,
+        "danceability": 0.714,
+        "energy": 0.668,
+        "instrumentalness": 1.08e-05,
+        "liveness": 0.0877,
+        "loudness": -7.848,
+        "speechiness": 0.0812,
+        "tempo": 143.985,
+        "valence": 0.232
+      }
+    },
+    {
+      "cohort": "niche_underground",
+      "artist": "Saint Levant",
+      "title": "Very Few Friends",
+      "deezer_found": true,
+      "deezer_id": 2171760347,
+      "isrc": "QZTAX2220052",
+      "deezer_bpm": 0,
+      "deezer_gain": -10.1,
+      "deezer_release_date": "2022-11-07",
+      "deezer_has_preview": true,
+      "deezer_ms": 734.0,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.139,
+        "danceability": 0.774,
+        "energy": 0.476,
+        "instrumentalness": 0.00389,
+        "liveness": 0.11,
+        "loudness": -8.322,
+        "speechiness": 0.177,
+        "tempo": 136.063,
+        "valence": 0.578
+      }
+    },
+    {
+      "cohort": "niche_underground",
+      "artist": "Oklou",
+      "title": "family and friends",
+      "deezer_found": true,
+      "deezer_id": 4182297582,
+      "isrc": "QZVM32200341",
+      "deezer_bpm": 0,
+      "deezer_gain": -12,
+      "deezer_release_date": "2025-02-07",
+      "deezer_has_preview": true,
+      "deezer_ms": 721.7,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.947,
+        "danceability": 0.486,
+        "energy": 0.376,
+        "instrumentalness": 0.306,
+        "liveness": 0.11,
+        "loudness": -13.942,
+        "speechiness": 0.0803,
+        "tempo": 179.802,
+        "valence": 0.453
+      }
+    },
+    {
+      "cohort": "niche_underground",
+      "artist": "Mk.gee",
+      "title": "Alesis",
+      "deezer_found": true,
+      "deezer_id": 3882658141,
+      "isrc": "QM24S2400318",
+      "deezer_bpm": 0,
+      "deezer_gain": -10,
+      "deezer_release_date": "2024-02-09",
+      "deezer_has_preview": true,
+      "deezer_ms": 731.7,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.58,
+        "danceability": 0.833,
+        "energy": 0.687,
+        "instrumentalness": 0.00453,
+        "liveness": 0.108,
+        "loudness": -7.851,
+        "speechiness": 0.0651,
+        "tempo": 108.075,
+        "valence": 0.418
+      }
+    },
+    {
+      "cohort": "niche_underground",
+      "artist": "Khruangbin",
+      "title": "Time (You and I)",
+      "deezer_found": true,
+      "deezer_id": 898168152,
+      "isrc": "USJ5G2019302",
+      "deezer_bpm": 0,
+      "deezer_gain": -17,
+      "deezer_release_date": "2020-06-26",
+      "deezer_has_preview": true,
+      "deezer_ms": 726.2,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.00961,
+        "danceability": 0.751,
+        "energy": 0.492,
+        "instrumentalness": 0.157,
+        "liveness": 0.0765,
+        "loudness": -13.685,
+        "speechiness": 0.0454,
+        "tempo": 105.41,
+        "valence": 0.925
+      }
+    },
+    {
+      "cohort": "niche_underground",
+      "artist": "Omar Souleyman",
+      "title": "Warni Warni",
+      "deezer_found": true,
+      "deezer_id": 71631727,
+      "isrc": "GBCEL1300212",
+      "deezer_bpm": 139.67,
+      "deezer_gain": -10.1,
+      "deezer_release_date": "2013-10-21",
+      "deezer_has_preview": true,
+      "deezer_ms": 724.7,
+      "reccobeats_track_found": true,
+      "reccobeats_audio_found": true,
+      "reccobeats_features": {
+        "acousticness": 0.0775,
+        "danceability": 0.498,
+        "energy": 0.938,
+        "instrumentalness": 0.00109,
+        "liveness": 0.134,
+        "loudness": -5.456,
+        "speechiness": 0.0429,
+        "tempo": 139.927,
+        "valence": 0.976
+      }
+    }
+  ]
+}

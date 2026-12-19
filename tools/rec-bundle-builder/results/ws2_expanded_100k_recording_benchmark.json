@@ -1,0 +1,718 @@
+{
+  "duration_s": 1389.0,
+  "organic_5d_pool": {
+    "listens": 5543324,
+    "users": 39840,
+    "distinct_recordings": 1251121,
+    "distinct_artists": 151011
+  },
+  "catalog_size_coverage_curve": {
+    "top_25000": {
+      "n_recs": 25000,
+      "play_coverage_pct": 36.73,
+      "min_unique_users": 18
+    },
+    "top_50000": {
+      "n_recs": 50000,
+      "play_coverage_pct": 45.67,
+      "min_unique_users": 10
+    },
+    "top_100000": {
+      "n_recs": 100000,
+      "play_coverage_pct": 55.63,
+      "min_unique_users": 6
+    },
+    "top_200000": {
+      "n_recs": 200000,
+      "play_coverage_pct": 67.24,
+      "min_unique_users": 3
+    },
+    "top_300000": {
+      "n_recs": 300000,
+      "play_coverage_pct": 74.45,
+      "min_unique_users": 2
+    }
+  },
+  "benchmark_setup": {
+    "n_users": 34053,
+    "n_recordings": 100000,
+    "n_train_sessions": 214723,
+    "eval_next_all": 2000,
+    "eval_next_xart": 2000,
+    "eval_disc_u": 1500
+  },
+  "csr_storage_sweep_100k": {
+    "K16_unconstrained": {
+      "n_edges": 1599872,
+      "raw_bytes": 8399376,
+      "zstd15_bytes": 4058847
+    },
+    "K16_balanced_le4same": {
+      "n_edges": 1536621,
+      "raw_bytes": 8083121,
+      "zstd15_bytes": 4148532
+    },
+    "K24_unconstrained": {
+      "n_edges": 2399721,
+      "raw_bytes": 12398621,
+      "zstd15_bytes": 5708802
+    },
+    "K24_balanced_le4same": {
+      "n_edges": 2244931,
+      "raw_bytes": 11624671,
+      "zstd15_bytes": 5610964
+    },
+    "K32_unconstrained": {
+      "n_edges": 3199438,
+      "raw_bytes": 16397206,
+      "zstd15_bytes": 7292298
+    },
+    "K32_balanced_le4same": {
+      "n_edges": 2897430,
+      "raw_bytes": 14887166,
+      "zstd15_bytes": 6929455
+    }
+  },
+  "models": {
+    "1_Popularity": {
+      "next_all": {
+        "hr@10": 0.002,
+        "hr@20": 0.0035,
+        "mrr@20": 0.0008,
+        "novelty@10_bits": 11.43,
+        "head1pct_share@10": 1.0,
+        "unique_artists_ratio@10": 0.5964,
+        "ild@10": 0.2243,
+        "coverage@20": 0.0003,
+        "ms_per_query_py": 0.042
+      },
+      "next_cross_artist": {
+        "hr@10": 0.0025,
+        "hr@20": 0.0045,
+        "mrr@20": 0.0015,
+        "novelty@10_bits": 11.43,
+        "head1pct_share@10": 1.0,
+        "unique_artists_ratio@10": 0.598,
+        "ild@10": 0.2249,
+        "coverage@20": 0.0003,
+        "ms_per_query_py": 0.04
+      },
+      "user_discovery": {
+        "recall@10": 0.0044,
+        "recall@20": 0.0076,
+        "ndcg@10": 0.0045
+      }
+    },
+    "2_Artist_ALS_Only": {
+      "next_all": {
+        "hr@10": 0.087,
+        "hr@20": 0.095,
+        "mrr@20": 0.0565,
+        "novelty@10_bits": 15.4,
+        "head1pct_share@10": 0.204,
+        "unique_artists_ratio@10": 0.2969,
+        "ild@10": 0.0533,
+        "coverage@20": 0.1456,
+        "ms_per_query_py": 1.96
+      },
+      "next_cross_artist": {
+        "hr@10": 0.024,
+        "hr@20": 0.036,
+        "mrr@20": 0.01,
+        "novelty@10_bits": 15.67,
+        "head1pct_share@10": 0.1724,
+        "unique_artists_ratio@10": 0.2835,
+        "ild@10": 0.0665,
+        "coverage@20": 0.1562,
+        "ms_per_query_py": 1.994
+      }
+    },
+    "3_BM25_ItemKNN_K16": {
+      "train_s": 3.32,
+      "next_all": {
+        "hr@10": 0.3405,
+        "hr@20": 0.369,
+        "mrr@20": 0.2268,
+        "novelty@10_bits": 16.59,
+        "head1pct_share@10": 0.0223,
+        "unique_artists_ratio@10": 0.3719,
+        "ild@10": 0.143,
+        "coverage@20": 0.2518,
+        "ms_per_query_py": 0.062
+      },
+      "next_cross_artist": {
+        "hr@10": 0.019,
+        "hr@20": 0.0265,
+        "mrr@20": 0.009,
+        "novelty@10_bits": 16.74,
+        "head1pct_share@10": 0.0236,
+        "unique_artists_ratio@10": 0.6883,
+        "ild@10": 0.2829,
+        "coverage@20": 0.2054,
+        "ms_per_query_py": 0.051
+      }
+    },
+    "3_BM25_ItemKNN_K24": {
+      "train_s": 3.32,
+      "next_all": {
+        "hr@10": 0.345,
+        "hr@20": 0.3775,
+        "mrr@20": 0.2298,
+        "novelty@10_bits": 16.59,
+        "head1pct_share@10": 0.0222,
+        "unique_artists_ratio@10": 0.3675,
+        "ild@10": 0.1454,
+        "coverage@20": 0.2782,
+        "ms_per_query_py": 0.06
+      },
+      "next_cross_artist": {
+        "hr@10": 0.0195,
+        "hr@20": 0.0315,
+        "mrr@20": 0.009,
+        "novelty@10_bits": 16.73,
+        "head1pct_share@10": 0.0232,
+        "unique_artists_ratio@10": 0.6934,
+        "ild@10": 0.2906,
+        "coverage@20": 0.2424,
+        "ms_per_query_py": 0.057
+      }
+    },
+    "3_BM25_ItemKNN_K32": {
+      "train_s": 3.32,
+      "next_all": {
+        "hr@10": 0.3485,
+        "hr@20": 0.379,
+        "mrr@20": 0.2313,
+        "novelty@10_bits": 16.6,
+        "head1pct_share@10": 0.0222,
+        "unique_artists_ratio@10": 0.3662,
+        "ild@10": 0.1457,
+        "coverage@20": 0.2832,
+        "ms_per_query_py": 0.066
+      },
+      "next_cross_artist": {
+        "hr@10": 0.019,
+        "hr@20": 0.0315,
+        "mrr@20": 0.0085,
+        "novelty@10_bits": 16.73,
+        "head1pct_share@10": 0.0245,
+        "unique_artists_ratio@10": 0.6952,
+        "ild@10": 0.2958,
+        "coverage@20": 0.2625,
+        "ms_per_query_py": 0.064
+      }
+    },
+    "3_BM25_ItemKNN_K50": {
+      "train_s": 3.32,
+      "next_all": {
+        "hr@10": 0.3455,
+        "hr@20": 0.379,
+        "mrr@20": 0.2316,
+        "novelty@10_bits": 16.6,
+        "head1pct_share@10": 0.0224,
+        "unique_artists_ratio@10": 0.3651,
+        "ild@10": 0.1453,
+        "coverage@20": 0.284,
+        "ms_per_query_py": 0.081
+      },
+      "next_cross_artist": {
+        "hr@10": 0.0195,
+        "hr@20": 0.0315,
+        "mrr@20": 0.0096,
+        "novelty@10_bits": 16.73,
+        "head1pct_share@10": 0.025,
+        "unique_artists_ratio@10": 0.6965,
+        "ild@10": 0.3013,
+        "coverage@20": 0.2828,
+        "ms_per_query_py": 0.076
+      },
+      "user_discovery": {
+        "recall@10": 0.0857,
+        "recall@20": 0.1198,
+        "ndcg@10": 0.0843
+      }
+    },
+    "4_Cosine_ItemKNN_K24": {
+      "train_s": 3.22,
+      "next_all": {
+        "hr@10": 0.341,
+        "hr@20": 0.368,
+        "mrr@20": 0.2175,
+        "novelty@10_bits": 16.86,
+        "head1pct_share@10": 0.0418,
+        "unique_artists_ratio@10": 0.4091,
+        "ild@10": 0.1808,
+        "coverage@20": 0.2756,
+        "ms_per_query_py": 0.136
+      },
+      "next_cross_artist": {
+        "hr@10": 0.02,
+        "hr@20": 0.0295,
+        "mrr@20": 0.0104,
+        "novelty@10_bits": 17.18,
+        "head1pct_share@10": 0.0565,
+        "unique_artists_ratio@10": 0.7365,
+        "ild@10": 0.3426,
+        "coverage@20": 0.2311,
+        "ms_per_query_py": 0.086
+      }
+    },
+    "4_Cosine_ItemKNN_K50": {
+      "train_s": 3.22,
+      "next_all": {
+        "hr@10": 0.343,
+        "hr@20": 0.372,
+        "mrr@20": 0.2191,
+        "novelty@10_bits": 16.86,
+        "head1pct_share@10": 0.0425,
+        "unique_artists_ratio@10": 0.4094,
+        "ild@10": 0.1805,
+        "coverage@20": 0.2779,
+        "ms_per_query_py": 0.083
+      },
+      "next_cross_artist": {
+        "hr@10": 0.018,
+        "hr@20": 0.029,
+        "mrr@20": 0.0096,
+        "novelty@10_bits": 17.18,
+        "head1pct_share@10": 0.0582,
+        "unique_artists_ratio@10": 0.7391,
+        "ild@10": 0.3487,
+        "coverage@20": 0.2595,
+        "ms_per_query_py": 0.079
+      }
+    },
+    "5_Session_NPMI_K24": {
+      "train_s": 6.78,
+      "next_all": {
+        "hr@10": 0.336,
+        "hr@20": 0.343,
+        "mrr@20": 0.2864,
+        "novelty@10_bits": 16.07,
+        "head1pct_share@10": 0.0946,
+        "unique_artists_ratio@10": 0.5438,
+        "ild@10": 0.207,
+        "coverage@20": 0.1575,
+        "ms_per_query_py": 0.08
+      },
+      "next_cross_artist": {
+        "hr@10": 0.0195,
+        "hr@20": 0.021,
+        "mrr@20": 0.0084,
+        "novelty@10_bits": 15.74,
+        "head1pct_share@10": 0.1411,
+        "unique_artists_ratio@10": 0.8085,
+        "ild@10": 0.3378,
+        "coverage@20": 0.1183,
+        "ms_per_query_py": 0.047
+      }
+    },
+    "5_Session_NPMI_K50": {
+      "train_s": 6.78,
+      "next_all": {
+        "hr@10": 0.336,
+        "hr@20": 0.3435,
+        "mrr@20": 0.2863,
+        "novelty@10_bits": 16.06,
+        "head1pct_share@10": 0.0961,
+        "unique_artists_ratio@10": 0.5438,
+        "ild@10": 0.2068,
+        "coverage@20": 0.1569,
+        "ms_per_query_py": 0.049
+      },
+      "next_cross_artist": {
+        "hr@10": 0.019,
+        "hr@20": 0.022,
+        "mrr@20": 0.0085,
+        "novelty@10_bits": 15.71,
+        "head1pct_share@10": 0.1457,
+        "unique_artists_ratio@10": 0.8094,
+        "ild@10": 0.3367,
+        "coverage@20": 0.1217,
+        "ms_per_query_py": 0.043
+      }
+    },
+    "6_Session_VSKNN": {
+      "index_s": 5.77,
+      "next_all": {
+        "hr@10": 0.359,
+        "hr@20": 0.385,
+        "mrr@20": 0.2587,
+        "novelty@10_bits": 15.74,
+        "head1pct_share@10": 0.1444,
+        "unique_artists_ratio@10": 0.4275,
+        "ild@10": 0.1752,
+        "coverage@20": 0.2396,
+        "ms_per_query_py": 0.429
+      },
+      "next_cross_artist": {
+        "hr@10": 0.0275,
+        "hr@20": 0.0365,
+        "mrr@20": 0.0115,
+        "novelty@10_bits": 15.33,
+        "head1pct_share@10": 0.2292,
+        "unique_artists_ratio@10": 0.7813,
+        "ild@10": 0.3294,
+        "coverage@20": 0.2229,
+        "ms_per_query_py": 0.369
+      }
+    },
+    "7a_Track2Vec_SPPMI_64d": {
+      "train_s": 1.68,
+      "next_all": {
+        "hr@10": 0.2365,
+        "hr@20": 0.2665,
+        "mrr@20": 0.1436,
+        "novelty@10_bits": 16.46,
+        "head1pct_share@10": 0.0672,
+        "unique_artists_ratio@10": 0.5666,
+        "ild@10": 0.2841,
+        "coverage@20": 0.2615,
+        "ms_per_query_py": 2.074
+      },
+      "next_cross_artist": {
+        "hr@10": 0.0095,
+        "hr@20": 0.0145,
+        "mrr@20": 0.0043,
+        "novelty@10_bits": 16.25,
+        "head1pct_share@10": 0.1143,
+        "unique_artists_ratio@10": 0.7085,
+        "ild@10": 0.3517,
+        "coverage@20": 0.2417,
+        "ms_per_query_py": 1.961
+      }
+    },
+    "7a_Track2Vec_SPPMI_128d": {
+      "train_s": 3.16,
+      "next_all": {
+        "hr@10": 0.254,
+        "hr@20": 0.294,
+        "mrr@20": 0.1611,
+        "novelty@10_bits": 16.45,
+        "head1pct_share@10": 0.0745,
+        "unique_artists_ratio@10": 0.5068,
+        "ild@10": 0.2504,
+        "coverage@20": 0.2555,
+        "ms_per_query_py": 2.227
+      },
+      "next_cross_artist": {
+        "hr@10": 0.0085,
+        "hr@20": 0.0135,
+        "mrr@20": 0.0032,
+        "novelty@10_bits": 16.3,
+        "head1pct_share@10": 0.119,
+        "unique_artists_ratio@10": 0.69,
+        "ild@10": 0.3432,
+        "coverage@20": 0.2315,
+        "ms_per_query_py": 2.134
+      }
+    },
+    "7b_Track2Vec_SGNS_64d": {
+      "train_s": 54.33,
+      "next_all": {
+        "hr@10": 0.091,
+        "hr@20": 0.097,
+        "mrr@20": 0.0592,
+        "novelty@10_bits": 16.47,
+        "head1pct_share@10": 0.0179,
+        "unique_artists_ratio@10": 0.8488,
+        "ild@10": 0.4096,
+        "coverage@20": 0.2304,
+        "ms_per_query_py": 2.069
+      },
+      "next_cross_artist": {
+        "hr@10": 0.004,
+        "hr@20": 0.007,
+        "mrr@20": 0.0009,
+        "novelty@10_bits": 16.46,
+        "head1pct_share@10": 0.022,
+        "unique_artists_ratio@10": 0.9177,
+        "ild@10": 0.4268,
+        "coverage@20": 0.2284,
+        "ms_per_query_py": 2.045
+      }
+    },
+    "8_Recording_BM25_ALS_64d": {
+      "train_s": 18.58,
+      "next_all": {
+        "hr@10": 0.2885,
+        "hr@20": 0.3315,
+        "mrr@20": 0.169,
+        "novelty@10_bits": 15.97,
+        "head1pct_share@10": 0.0824,
+        "unique_artists_ratio@10": 0.4721,
+        "ild@10": 0.1191,
+        "coverage@20": 0.2433,
+        "ms_per_query_py": 2.105
+      },
+      "next_cross_artist": {
+        "hr@10": 0.022,
+        "hr@20": 0.0355,
+        "mrr@20": 0.0076,
+        "novelty@10_bits": 16.0,
+        "head1pct_share@10": 0.0864,
+        "unique_artists_ratio@10": 0.713,
+        "ild@10": 0.1928,
+        "coverage@20": 0.2155,
+        "ms_per_query_py": 2.092
+      },
+      "user_discovery": {
+        "recall@10": 0.0368,
+        "recall@20": 0.0577,
+        "ndcg@10": 0.0395
+      }
+    },
+    "8_Recording_BM25_ALS_128d": {
+      "train_s": 57.27,
+      "next_all": {
+        "hr@10": 0.3175,
+        "hr@20": 0.361,
+        "mrr@20": 0.1928,
+        "novelty@10_bits": 15.91,
+        "head1pct_share@10": 0.09,
+        "unique_artists_ratio@10": 0.4173,
+        "ild@10": 0.0975,
+        "coverage@20": 0.2382,
+        "ms_per_query_py": 2.311
+      },
+      "next_cross_artist": {
+        "hr@10": 0.026,
+        "hr@20": 0.0395,
+        "mrr@20": 0.0111,
+        "novelty@10_bits": 15.89,
+        "head1pct_share@10": 0.105,
+        "unique_artists_ratio@10": 0.6943,
+        "ild@10": 0.1821,
+        "coverage@20": 0.2018,
+        "ms_per_query_py": 2.271
+      },
+      "user_discovery": {
+        "recall@10": 0.0456,
+        "recall@20": 0.0693,
+        "ndcg@10": 0.0473
+      }
+    },
+    "9a_FusedSparseGraph_K16_Unconstrained": {
+      "storage": {
+        "n_edges": 1599872,
+        "raw_bytes": 8399376,
+        "zstd15_bytes": 4058847
+      },
+      "next_all": {
+        "hr@10": 0.3615,
+        "hr@20": 0.377,
+        "mrr@20": 0.2827,
+        "novelty@10_bits": 16.44,
+        "head1pct_share@10": 0.0498,
+        "unique_artists_ratio@10": 0.4189,
+        "ild@10": 0.1719,
+        "coverage@20": 0.2554,
+        "ms_per_query_py": 0.084
+      },
+      "next_cross_artist": {
+        "hr@10": 0.022,
+        "hr@20": 0.029,
+        "mrr@20": 0.0101,
+        "novelty@10_bits": 16.5,
+        "head1pct_share@10": 0.0644,
+        "unique_artists_ratio@10": 0.7619,
+        "ild@10": 0.3298,
+        "coverage@20": 0.2041,
+        "ms_per_query_py": 0.058
+      }
+    },
+    "9b_FusedSparseGraph_K16_CrossArtBalanced": {
+      "storage": {
+        "n_edges": 1536621,
+        "raw_bytes": 8083121,
+        "zstd15_bytes": 4148532
+      },
+      "next_all": {
+        "hr@10": 0.317,
+        "hr@20": 0.329,
+        "mrr@20": 0.2611,
+        "novelty@10_bits": 16.56,
+        "head1pct_share@10": 0.0477,
+        "unique_artists_ratio@10": 0.649,
+        "ild@10": 0.2987,
+        "coverage@20": 0.2674,
+        "ms_per_query_py": 0.063
+      },
+      "next_cross_artist": {
+        "hr@10": 0.022,
+        "hr@20": 0.0305,
+        "mrr@20": 0.011,
+        "novelty@10_bits": 16.53,
+        "head1pct_share@10": 0.0627,
+        "unique_artists_ratio@10": 0.784,
+        "ild@10": 0.3601,
+        "coverage@20": 0.2327,
+        "ms_per_query_py": 0.057
+      }
+    },
+    "9a_FusedSparseGraph_K24_Unconstrained": {
+      "storage": {
+        "n_edges": 2399721,
+        "raw_bytes": 12398621,
+        "zstd15_bytes": 5708802
+      },
+      "next_all": {
+        "hr@10": 0.3625,
+        "hr@20": 0.385,
+        "mrr@20": 0.2829,
+        "novelty@10_bits": 16.45,
+        "head1pct_share@10": 0.0488,
+        "unique_artists_ratio@10": 0.4122,
+        "ild@10": 0.1724,
+        "coverage@20": 0.2786,
+        "ms_per_query_py": 0.109
+      },
+      "next_cross_artist": {
+        "hr@10": 0.0235,
+        "hr@20": 0.0345,
+        "mrr@20": 0.011,
+        "novelty@10_bits": 16.49,
+        "head1pct_share@10": 0.065,
+        "unique_artists_ratio@10": 0.7651,
+        "ild@10": 0.3421,
+        "coverage@20": 0.2404,
+        "ms_per_query_py": 0.115
+      }
+    },
+    "9b_FusedSparseGraph_K24_CrossArtBalanced": {
+      "storage": {
+        "n_edges": 2244931,
+        "raw_bytes": 11624671,
+        "zstd15_bytes": 5610964
+      },
+      "next_all": {
+        "hr@10": 0.3155,
+        "hr@20": 0.3285,
+        "mrr@20": 0.2608,
+        "novelty@10_bits": 16.56,
+        "head1pct_share@10": 0.0478,
+        "unique_artists_ratio@10": 0.6447,
+        "ild@10": 0.2987,
+        "coverage@20": 0.2818,
+        "ms_per_query_py": 0.095
+      },
+      "next_cross_artist": {
+        "hr@10": 0.022,
+        "hr@20": 0.034,
+        "mrr@20": 0.0111,
+        "novelty@10_bits": 16.54,
+        "head1pct_share@10": 0.0629,
+        "unique_artists_ratio@10": 0.7818,
+        "ild@10": 0.3608,
+        "coverage@20": 0.273,
+        "ms_per_query_py": 0.067
+      }
+    },
+    "9a_FusedSparseGraph_K32_Unconstrained": {
+      "storage": {
+        "n_edges": 3199438,
+        "raw_bytes": 16397206,
+        "zstd15_bytes": 7292298
+      },
+      "next_all": {
+        "hr@10": 0.3625,
+        "hr@20": 0.387,
+        "mrr@20": 0.2838,
+        "novelty@10_bits": 16.46,
+        "head1pct_share@10": 0.0481,
+        "unique_artists_ratio@10": 0.409,
+        "ild@10": 0.1716,
+        "coverage@20": 0.283,
+        "ms_per_query_py": 0.163
+      },
+      "next_cross_artist": {
+        "hr@10": 0.0225,
+        "hr@20": 0.0355,
+        "mrr@20": 0.011,
+        "novelty@10_bits": 16.5,
+        "head1pct_share@10": 0.0654,
+        "unique_artists_ratio@10": 0.7631,
+        "ild@10": 0.3455,
+        "coverage@20": 0.2606,
+        "ms_per_query_py": 0.086
+      }
+    },
+    "9b_FusedSparseGraph_K32_CrossArtBalanced": {
+      "storage": {
+        "n_edges": 2897430,
+        "raw_bytes": 14887166,
+        "zstd15_bytes": 6929455
+      },
+      "next_all": {
+        "hr@10": 0.3145,
+        "hr@20": 0.3305,
+        "mrr@20": 0.2608,
+        "novelty@10_bits": 16.56,
+        "head1pct_share@10": 0.0475,
+        "unique_artists_ratio@10": 0.6438,
+        "ild@10": 0.2987,
+        "coverage@20": 0.2848,
+        "ms_per_query_py": 0.105
+      },
+      "next_cross_artist": {
+        "hr@10": 0.022,
+        "hr@20": 0.0355,
+        "mrr@20": 0.0112,
+        "novelty@10_bits": 16.54,
+        "head1pct_share@10": 0.0629,
+        "unique_artists_ratio@10": 0.7815,
+        "ild@10": 0.3609,
+        "coverage@20": 0.2796,
+        "ms_per_query_py": 0.071
+      }
+    },
+    "10_HybridB_FusedGraphK24_Plus_ArtistALS": {
+      "next_all": {
+        "hr@10": 0.316,
+        "hr@20": 0.3305,
+        "mrr@20": 0.2478,
+        "novelty@10_bits": 16.52,
+        "head1pct_share@10": 0.0542,
+        "unique_artists_ratio@10": 0.6349,
+        "ild@10": 0.2897,
+        "coverage@20": 0.2868,
+        "ms_per_query_py": 2.187
+      },
+      "next_cross_artist": {
+        "hr@10": 0.0215,
+        "hr@20": 0.036,
+        "mrr@20": 0.011,
+        "novelty@10_bits": 16.48,
+        "head1pct_share@10": 0.0713,
+        "unique_artists_ratio@10": 0.764,
+        "ild@10": 0.3497,
+        "coverage@20": 0.2834,
+        "ms_per_query_py": 2.087
+      }
+    },
+    "11_HybridC_FusedGraphK24_Plus_ArtistALS_Plus_RecALS64": {
+      "next_all": {
+        "hr@10": 0.3225,
+        "hr@20": 0.342,
+        "mrr@20": 0.252,
+        "novelty@10_bits": 16.51,
+        "head1pct_share@10": 0.0544,
+        "unique_artists_ratio@10": 0.6294,
+        "ild@10": 0.2829,
+        "coverage@20": 0.2854,
+        "ms_per_query_py": 4.085
+      },
+      "next_cross_artist": {
+        "hr@10": 0.023,
+        "hr@20": 0.0365,
+        "mrr@20": 0.0119,
+        "novelty@10_bits": 16.47,
+        "head1pct_share@10": 0.071,
+        "unique_artists_ratio@10": 0.7625,
+        "ild@10": 0.3435,
+        "coverage@20": 0.2824,
+        "ms_per_query_py": 4.1
+      }
+    }
+  }
+}

@@ -1,0 +1,132 @@
+{
+  "exact_prod_config_138k_collab": {
+    "n_train_users": 49785,
+    "n_collab_artists": 138000,
+    "n_eval_users": 2000,
+    "avg_future_unseen": 13.49,
+    "train_s": 46.68,
+    "models": {
+      "popularity": {
+        "recall@10": 0.0197,
+        "recall@20": 0.0338,
+        "ndcg@10": 0.0266,
+        "hitrate@10": 0.176,
+        "coverage@20": 0.0004,
+        "novelty@10_bits": 10.239
+      },
+      "naive_unit_centroid": {
+        "recall@10": 0.0392,
+        "recall@20": 0.0672,
+        "ndcg@10": 0.0483,
+        "hitrate@10": 0.2735,
+        "coverage@20": 0.1015,
+        "novelty@10_bits": 14.256
+      },
+      "server_als_f32": {
+        "recall@10": 0.0645,
+        "recall@20": 0.1045,
+        "ndcg@10": 0.0848,
+        "hitrate@10": 0.3945,
+        "coverage@20": 0.0231,
+        "novelty@10_bits": 12.181
+      },
+      "foldin_f32_exact": {
+        "recall@10": 0.0648,
+        "recall@20": 0.1046,
+        "ndcg@10": 0.0851,
+        "hitrate@10": 0.3985,
+        "coverage@20": 0.0229,
+        "novelty@10_bits": 12.158
+      },
+      "foldin_int8_l2_exact": {
+        "recall@10": 0.0643,
+        "recall@20": 0.1054,
+        "ndcg@10": 0.0847,
+        "hitrate@10": 0.4,
+        "coverage@20": 0.0228,
+        "novelty@10_bits": 12.16
+      },
+      "foldin_int8_l2_ondevice_bm25": {
+        "recall@10": 0.0643,
+        "recall@20": 0.1054,
+        "ndcg@10": 0.0847,
+        "hitrate@10": 0.4,
+        "coverage@20": 0.0228,
+        "novelty@10_bits": 12.16
+      },
+      "foldin_int8_BUGGY_unit_dot": {
+        "recall@10": 0.0141,
+        "recall@20": 0.0263,
+        "ndcg@10": 0.0148,
+        "hitrate@10": 0.103,
+        "coverage@20": 0.1801,
+        "novelty@10_bits": 18.126
+      }
+    }
+  },
+  "ablation_exclude_gt10k_importers": {
+    "n_train_users": 48650,
+    "n_collab_artists": 83965,
+    "n_eval_users": 2000,
+    "avg_future_unseen": 13.38,
+    "train_s": 24.9,
+    "models": {
+      "popularity": {
+        "recall@10": 0.021,
+        "recall@20": 0.0357,
+        "ndcg@10": 0.0264,
+        "hitrate@10": 0.1725,
+        "coverage@20": 0.0008,
+        "novelty@10_bits": 9.381
+      },
+      "naive_unit_centroid": {
+        "recall@10": 0.0427,
+        "recall@20": 0.0695,
+        "ndcg@10": 0.0549,
+        "hitrate@10": 0.311,
+        "coverage@20": 0.142,
+        "novelty@10_bits": 13.584
+      },
+      "server_als_f32": {
+        "recall@10": 0.0611,
+        "recall@20": 0.0966,
+        "ndcg@10": 0.0795,
+        "hitrate@10": 0.399,
+        "coverage@20": 0.0334,
+        "novelty@10_bits": 11.526
+      },
+      "foldin_f32_exact": {
+        "recall@10": 0.0615,
+        "recall@20": 0.0984,
+        "ndcg@10": 0.0802,
+        "hitrate@10": 0.4035,
+        "coverage@20": 0.033,
+        "novelty@10_bits": 11.488
+      },
+      "foldin_int8_l2_exact": {
+        "recall@10": 0.0615,
+        "recall@20": 0.098,
+        "ndcg@10": 0.0802,
+        "hitrate@10": 0.402,
+        "coverage@20": 0.033,
+        "novelty@10_bits": 11.485
+      },
+      "foldin_int8_l2_ondevice_bm25": {
+        "recall@10": 0.0615,
+        "recall@20": 0.098,
+        "ndcg@10": 0.0802,
+        "hitrate@10": 0.402,
+        "coverage@20": 0.033,
+        "novelty@10_bits": 11.485
+      },
+      "foldin_int8_BUGGY_unit_dot": {
+        "recall@10": 0.0114,
+        "recall@20": 0.0216,
+        "ndcg@10": 0.0114,
+        "hitrate@10": 0.085,
+        "coverage@20": 0.2741,
+        "novelty@10_bits": 18.066
+      }
+    }
+  }
+}
