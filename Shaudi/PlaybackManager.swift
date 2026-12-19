@@ -398,6 +398,7 @@ final class PlaybackManager: ObservableObject {
     @Published private(set) var state: PlaybackState = .idle {
         didSet {
             updateStartupDeadline()
+            RecommendationPlaybackActivity.set(.starting, state == .resolving || state == .loading)
             if case .failed(let message) = state {
                 Self.failureLogger.error("failed videoID=\(self.currentPlayableTrack?.youtubeVideoID ?? "none", privacy: .public) message=\(message, privacy: .public)")
             }
@@ -2006,6 +2007,7 @@ final class PlaybackManager: ObservableObject {
         ) else {
             return
         }
+        RecommendationPlaybackActivity.begin(.seeking)
 
         if isTrimPreviewActive {
             guard trimPreviewRange?.track === track else {
@@ -2304,6 +2306,7 @@ final class PlaybackManager: ObservableObject {
     }
 
     func seek(to time: TimeInterval) {
+        RecommendationPlaybackActivity.begin(.seeking)
         cancelPendingCompletionFallbacks(reason: "user sought")
         guard
             time.isFinite,
@@ -4148,6 +4151,7 @@ final class PlaybackManager: ObservableObject {
                 case .playing: statusName = "playing"
                 @unknown default: statusName = "unknown"
                 }
+                RecommendationPlaybackActivity.set(.buffering, player.timeControlStatus == .waitingToPlayAtSpecifiedRate)
                 self.lifecycleLog("timeControlStatus=\(statusName) rate=\(player.rate) videoID=\(videoID) requestID=\(requestID)")
 #if DEBUG
                 self.playbackDiagnosticSnapshot("timeControl.\(statusName)", requestID: requestID, item: player.currentItem, player: player)
@@ -4429,6 +4433,7 @@ final class PlaybackManager: ObservableObject {
         kind: RecoveryKind,
         positionOverride: TimeInterval? = nil
     ) -> Bool {
+        RecommendationPlaybackActivity.begin(.retrying)
         let isFallback = kind == .m4aFallback
         guard isActive(requestID),
               let currentPlayer = player,
@@ -6970,6 +6975,7 @@ final class PlaybackManager: ObservableObject {
 
         itemStatusObservation = nil
         timeControlStatusObservation = nil
+        RecommendationPlaybackActivity.end(.buffering)
 #if DEBUG
         itemLoadedTimeRangesObservation = nil
         if let playbackDiagnosticTimeObserver {
