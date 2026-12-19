@@ -1,0 +1,326 @@
+{
+  "experiment_b_recordings": {
+    "duration_s": 415.2,
+    "row_level_backfill_audit": {
+      "total_raw_listens_2d": 23317649,
+      "with_recording_mbid_pct": 81.05,
+      "organic_lag_le_48h": 3838968,
+      "organic_lag_le_48h_pct": 16.46,
+      "backfilled_gt_48h_pct": 83.54,
+      "backfilled_gt_30d_pct": 82.4,
+      "backfilled_gt_1yr_pct": 72.0
+    },
+    "clean_organic_2d_stats": {
+      "listens": 2167558,
+      "users": 34341,
+      "distinct_recordings": 682987,
+      "distinct_artists": 98236
+    },
+    "sessionization_audit": {
+      "20min": {
+        "n_sessions_ge2": 94099,
+        "median_len": 4.0,
+        "mean_len": 6.88,
+        "consecutive_transitions": 553397,
+        "same_artist_transition_pct": 40.39
+      },
+      "30min": {
+        "n_sessions_ge2": 85567,
+        "median_len": 4.0,
+        "mean_len": 7.77,
+        "consecutive_transitions": 578914,
+        "same_artist_transition_pct": 39.38
+      },
+      "60min": {
+        "n_sessions_ge2": 74058,
+        "median_len": 5.0,
+        "mean_len": 9.2,
+        "consecutive_transitions": 607036,
+        "same_artist_transition_pct": 38.3
+      }
+    },
+    "benchmark_setup": {
+      "n_users": 18605,
+      "n_recordings": 25000,
+      "n_train_sessions": 61671,
+      "eval_next_all_cases": 1500,
+      "eval_next_cross_artist_cases": 1500,
+      "eval_user_discovery_users": 1500
+    },
+    "models": {
+      "1_Popularity": {
+        "next_all": {
+          "hr@10": 0.0007,
+          "hr@20": 0.0067,
+          "mrr@20": 0.0004
+        },
+        "next_cross_artist": {
+          "hr@10": 0.0,
+          "hr@20": 0.0073,
+          "mrr@20": 0.0004
+        },
+        "user_discovery": {
+          "recall@10": 0.0014,
+          "recall@20": 0.0047,
+          "ndcg@10": 0.0017
+        }
+      },
+      "2_Artist_ALS_Only_TopTracks": {
+        "next_all": {
+          "hr@10": 0.1013,
+          "hr@20": 0.1127,
+          "mrr@20": 0.0607
+        },
+        "next_cross_artist": {
+          "hr@10": 0.03,
+          "hr@20": 0.048,
+          "mrr@20": 0.0128
+        }
+      },
+      "3_Recording_BM25_ItemKNN_K50": {
+        "train_s": 0.67,
+        "nnz_graph": 1247361,
+        "next_all": {
+          "hr@10": 0.3313,
+          "hr@20": 0.3647,
+          "mrr@20": 0.227
+        },
+        "next_cross_artist": {
+          "hr@10": 0.034,
+          "hr@20": 0.0467,
+          "mrr@20": 0.0134
+        },
+        "user_discovery": {
+          "recall@10": 0.1335,
+          "recall@20": 0.1729,
+          "ndcg@10": 0.1128
+        }
+      },
+      "4_Session_CoOccurrence_NPMI_K50": {
+        "train_s": 1.63,
+        "edges": 123691,
+        "next_all": {
+          "hr@10": 0.3153,
+          "hr@20": 0.3253,
+          "mrr@20": 0.2616
+        },
+        "next_cross_artist": {
+          "hr@10": 0.0267,
+          "hr@20": 0.0327,
+          "mrr@20": 0.0121
+        }
+      },
+      "5_Directed_Markov1_Smoothed": {
+        "edges": 31118,
+        "next_all": {
+          "hr@10": 0.2627,
+          "hr@20": 0.264,
+          "mrr@20": 0.2521
+        },
+        "next_cross_artist": {
+          "hr@10": 0.012,
+          "hr@20": 0.0133,
+          "mrr@20": 0.0079
+        }
+      },
+      "6_Session_VSKNN": {
+        "index_s": 0.27,
+        "next_all": {
+          "hr@10": 0.3413,
+          "hr@20": 0.3733,
+          "mrr@20": 0.2386
+        },
+        "next_cross_artist": {
+          "hr@10": 0.0407,
+          "hr@20": 0.0593,
+          "mrr@20": 0.0171
+        }
+      },
+      "7_Track2Vec_SPPMI_32d": {
+        "train_s": 0.19,
+        "next_all": {
+          "hr@10": 0.2327,
+          "hr@20": 0.262,
+          "mrr@20": 0.137
+        },
+        "next_cross_artist": {
+          "hr@10": 0.0107,
+          "hr@20": 0.018,
+          "mrr@20": 0.0044
+        }
+      },
+      "7_Track2Vec_SPPMI_64d": {
+        "train_s": 0.29,
+        "next_all": {
+          "hr@10": 0.266,
+          "hr@20": 0.2927,
+          "mrr@20": 0.158
+        },
+        "next_cross_artist": {
+          "hr@10": 0.016,
+          "hr@20": 0.022,
+          "mrr@20": 0.0053
+        }
+      },
+      "7_Track2Vec_SPPMI_128d": {
+        "train_s": 0.61,
+        "next_all": {
+          "hr@10": 0.2753,
+          "hr@20": 0.31,
+          "mrr@20": 0.1687
+        },
+        "next_cross_artist": {
+          "hr@10": 0.0153,
+          "hr@20": 0.0247,
+          "mrr@20": 0.0052
+        }
+      },
+      "8_Recording_BM25_ALS_32d": {
+        "train_s": 2.61,
+        "next_all": {
+          "hr@10": 0.274,
+          "hr@20": 0.318,
+          "mrr@20": 0.1574
+        },
+        "next_cross_artist": {
+          "hr@10": 0.0253,
+          "hr@20": 0.0447,
+          "mrr@20": 0.0102
+        },
+        "user_discovery": {
+          "recall@10": 0.0456,
+          "recall@20": 0.0755,
+          "ndcg@10": 0.0373
+        }
+      },
+      "8_Recording_BM25_ALS_64d": {
+        "train_s": 5.34,
+        "next_all": {
+          "hr@10": 0.2973,
+          "hr@20": 0.3427,
+          "mrr@20": 0.1786
+        },
+        "next_cross_artist": {
+          "hr@10": 0.03,
+          "hr@20": 0.0567,
+          "mrr@20": 0.0129
+        },
+        "user_discovery": {
+          "recall@10": 0.0639,
+          "recall@20": 0.1056,
+          "ndcg@10": 0.0502
+        }
+      },
+      "8_Recording_BM25_ALS_128d": {
+        "train_s": 17.51,
+        "next_all": {
+          "hr@10": 0.32,
+          "hr@20": 0.3587,
+          "mrr@20": 0.1919
+        },
+        "next_cross_artist": {
+          "hr@10": 0.038,
+          "hr@20": 0.0573,
+          "mrr@20": 0.016
+        },
+        "user_discovery": {
+          "recall@10": 0.0917,
+          "recall@20": 0.14,
+          "ndcg@10": 0.0732
+        }
+      },
+      "9_Hybrid_SparseRecGraph_Plus_ArtistALS": {
+        "next_all": {
+          "hr@10": 0.3487,
+          "hr@20": 0.37,
+          "mrr@20": 0.2425
+        },
+        "next_cross_artist": {
+          "hr@10": 0.038,
+          "hr@20": 0.0513,
+          "mrr@20": 0.0155
+        }
+      }
+    }
+  },
+  "experiment_c_acousticbrainz": {
+    "duration_s": 570.2,
+    "archive_columns": [
+      "mbid",
+      "submission_offset",
+      "bpm",
+      "bpm_histogram_first_peak_bpm_mean",
+      "bpm_histogram_first_peak_bpm_median",
+      "bpm_histogram_second_peak_bpm_mean",
+      "bpm_histogram_second_peak_bpm_median",
+      "danceability",
+      "onset_rate"
+    ],
+    "total_ab_submissions": 29460584,
+    "approx_unique_ab_mbids_offset0": 7564449,
+    "dec2026_10d_distinct_rec_mbids": 4765595,
+    "dec2026_10d_matched_ab_mbids": 1863703,
+    "dec2026_10d_overlap_pct": 39.11,
+    "organic_2d_strata_overlap": {
+      "top_1000": {
+        "n_tracks": 1000,
+        "track_overlap_pct": 58.7,
+        "play_weighted_overlap_pct": 39.1
+      },
+      "top_10000": {
+        "n_tracks": 10000,
+        "track_overlap_pct": 60.27,
+        "play_weighted_overlap_pct": 52.49
+      },
+      "top_50000": {
+        "n_tracks": 50000,
+        "track_overlap_pct": 55.33,
+        "play_weighted_overlap_pct": 53.38
+      },
+      "top_100000": {
+        "n_tracks": 100000,
+        "track_overlap_pct": 52.53,
+        "play_weighted_overlap_pct": 52.73
+      },
+      "top_250000": {
+        "n_tracks": 250000,
+        "track_overlap_pct": 48.97,
+        "play_weighted_overlap_pct": 51.46
+      }
+    },
+    "top100k_by_artist_decade_overlap": {
+      "2000s": {
+        "matched": 11604,
+        "total": 17346,
+        "overlap_pct": 66.9
+      },
+      "2010s": {
+        "matched": 10336,
+        "total": 24367,
+        "overlap_pct": 42.42
+      },
+      "2020s": {
+        "matched": 971,
+        "total": 9918,
+        "overlap_pct": 9.79
+      },
+      "<=1990s": {
+        "matched": 27086,
+        "total": 34319,
+        "overlap_pct": 78.92
+      },
+      "unknown": {
+        "matched": 2531,
+        "total": 14050,
+        "overlap_pct": 18.01
+      }
+    },
+    "duplicate_submission_audit": {
+      "matched_tracks_with_ge2_submissions": 1185098,
+      "bpm_disagree_gt_5pct_count": 82572,
+      "bpm_disagree_gt_5pct_pct": 6.97,
+      "bpm_octave_or_3to2_err_pct": 2.46,
+      "danceability_spread_gt_0_20_pct": 2.12
+    }
+  }
+}

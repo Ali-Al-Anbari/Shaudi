@@ -1,0 +1,83 @@
+{
+  "audit_date": "2026-12-18",
+  "scope": "Phase 3.1 10-day ListenBrainz Spark incremental dumps (2026-12-09..2026-12-18)",
+  "raw_vs_clean_realtime": {
+    "raw_with_backfill": {
+      "pairs": 8445972,
+      "plays": 106198150,
+      "users": 51146,
+      "artists": 386682
+    },
+    "clean_realtime_ge_20261208": {
+      "pairs": 4670440,
+      "plays": 13279968,
+      "users": 50898,
+      "artists": 216612
+    },
+    "heavy_importer_outlier_users_gt_10k_plays_10d": {
+      "user_count": 1118,
+      "user_pct": 2.19,
+      "plays_carried": 91150264,
+      "plays_pct": 85.83,
+      "max_user_plays": 1006175,
+      "max_user_artists": 23906
+    }
+  },
+  "eval_a_dump_date_leakage": {
+    "total_unseen_test_pairs": 1069338,
+    "strictly_ge_20261217": 195304,
+    "strictly_ge_20261217_pct": 18.26,
+    "spanning_20261217": 23422,
+    "spanning_20261217_pct": 2.19,
+    "entirely_before_20261217": 850612,
+    "entirely_before_20261217_pct": 79.55,
+    "entirely_before_20261209": 628714,
+    "entirely_before_20261209_pct": 58.79,
+    "users_with_backfilled_test_pairs": 26744,
+    "total_test_users": 34797,
+    "users_with_backfilled_test_pairs_pct": 76.86
+  },
+  "leak_free_reevaluation_cutoff_20261216": {
+    "strict_realtime_only_dec8_15_to_dec16_18": {
+      "train_users": 49391,
+      "catalog_artists": 79242,
+      "eligible_eval_users": 26941,
+      "eval_users_sampled": 1500,
+      "avg_future_unseen": 14.64,
+      "popularity": { "recall@20": 0.0353, "ndcg@10": 0.0298 },
+      "naive_centroid": { "recall@20": 0.0753, "ndcg@10": 0.0608 },
+      "als64_reg_sweep": {
+        "0.02": { "min_eig_yty": 5.9, "recall@10": 0.0597, "recall@20": 0.0951, "ndcg@10": 0.0815, "hitrate@10": 0.3887 },
+        "1.00": { "min_eig_yty": 54.8, "recall@10": 0.0596, "recall@20": 0.0941, "ndcg@10": 0.0816, "hitrate@10": 0.3907 },
+        "5.00": { "min_eig_yty": 144.7, "recall@10": 0.0597, "recall@20": 0.0952, "ndcg@10": 0.0816, "hitrate@10": 0.3913 },
+        "15.00": { "min_eig_yty": 124.7, "recall@10": 0.0598, "recall@20": 0.0941, "ndcg@10": 0.0815, "hitrate@10": 0.3900 }
+      }
+    },
+    "historical_train_to_strict_future_lt_dec16_to_ge_dec16": {
+      "train_users": 49827,
+      "catalog_artists": 176883,
+      "eligible_eval_users": 26817,
+      "eval_users_sampled": 1500,
+      "avg_future_unseen": 13.54,
+      "popularity": { "recall@20": 0.0317, "ndcg@10": 0.0248 },
+      "naive_centroid": { "recall@20": 0.0627, "ndcg@10": 0.0452 },
+      "als64_reg_sweep": {
+        "0.02": { "min_eig_yty": 27.0, "recall@10": 0.0665, "recall@20": 0.1035, "ndcg@10": 0.0831, "hitrate@10": 0.3873 },
+        "1.00": { "min_eig_yty": 92.9, "recall@10": 0.0668, "recall@20": 0.1039, "ndcg@10": 0.0834, "hitrate@10": 0.3873 },
+        "5.00": { "min_eig_yty": 187.7, "recall@10": 0.0667, "recall@20": 0.1032, "ndcg@10": 0.0833, "hitrate@10": 0.3873 },
+        "15.00": { "min_eig_yty": 154.6, "recall@10": 0.0671, "recall@20": 0.1033, "ndcg@10": 0.0836, "hitrate@10": 0.3913 },
+        "40.00": { "min_eig_yty": 133.3, "recall@10": 0.0664, "recall@20": 0.1044, "ndcg@10": 0.0836, "hitrate@10": 0.3873 }
+      }
+    }
+  },
+  "bundle_norm_audit": {
+    "collab_138k_p10": 0.0134,
+    "collab_138k_p25": 0.0219,
+    "collab_138k_p50": 0.0396,
+    "collab_138k_p90": 0.1775,
+    "collab_138k_p99": 0.5454,
+    "collab_138k_max": 2.0664,
+    "tail_12k_constant": 0.0219,
+    "tail_to_collab_p90_ratio": 0.123
+  }
+}
