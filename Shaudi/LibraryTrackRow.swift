@@ -116,15 +116,24 @@ struct LibraryTrackRow: View {
     }
 
     private var artwork: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(ShaudiTheme.lavender.opacity(0.16))
+        SongArtworkView(
+            request: ArtworkLookupRequest(track: track),
+            customCoverID: track.customCoverID,
+            persistedTrack: track,
+            tier: .thumbnail,
+            priority: .normal
+        ) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(ShaudiTheme.lavender.opacity(0.16))
 
-            Image(systemName: "music.note")
-                .font(.headline)
-                .foregroundStyle(ShaudiTheme.lavender)
+                Image(systemName: "music.note")
+                    .font(.headline)
+                    .foregroundStyle(ShaudiTheme.lavender)
+            }
         }
         .frame(width: 42, height: 42)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 

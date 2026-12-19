@@ -23,20 +23,18 @@ struct PlaylistArtworkView: View {
                     playlistCover(cover, in: geometry.size)
                         .frame(width: geometry.size.width, height: geometry.size.height)
                         .clipped()
-                } else if let thumbnailURL = playlist.tracksInPlaybackOrder
-                    .first?.thumbnailURL
-                {
-                    AsyncImage(url: thumbnailURL) { phase in
-                        if case .success(let image) = phase {
-                            image
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: geometry.size.width, height: geometry.size.height)
-                                .clipped()
-                        } else {
-                            placeholder
-                        }
+                } else if let leadTrack = playlist.tracksInPlaybackOrder.first {
+                    SongArtworkView(
+                        request: ArtworkLookupRequest(track: leadTrack),
+                        customCoverID: leadTrack.customCoverID,
+                        persistedTrack: leadTrack,
+                        tier: .large,
+                        priority: .normal
+                    ) {
+                        placeholder
                     }
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .clipped()
                 } else {
                     placeholder
                 }

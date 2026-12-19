@@ -39,9 +39,10 @@ struct NowPlayingView: View {
     private struct PageContent {
         let title: String
         let artist: String
-        let videoID: String
-        let thumbnailURL: URL?
+        let request: ArtworkLookupRequest
+        let persistedTrack: Track?
         let coverMedia: TrackCoverMedia?
+        let priority: ArtworkPriority
     }
 
     @Environment(\.dismiss) private var dismiss
@@ -363,25 +364,16 @@ struct NowPlayingView: View {
     }
 
     private func artwork(_ content: PageContent) -> some View {
-        Group {
-            switch content.coverMedia {
-            case .image(let image):
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-            case .animatedGIF(let image):
-                AnimatedTrackCover(image: image)
-            case nil:
-                normalArtwork(videoID: content.videoID, thumbnailURL: content.thumbnailURL)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func normalArtwork(videoID: String, thumbnailURL: URL?) -> some View {
-        YouTubeArtworkView(videoID: videoID, fallback: thumbnailURL) {
+        SongArtworkView(
+            request: content.request,
+            customCoverMedia: content.coverMedia,
+            persistedTrack: content.persistedTrack,
+            tier: .large,
+            priority: content.priority
+        ) {
             artworkPlaceholder
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func metadata(_ content: PageContent) -> some View {
@@ -585,10 +577,11 @@ struct NowPlayingView: View {
 
         return PageContent(
             title: track.title,
-            artist: track.channelTitle ?? "Unknown artist",
-            videoID: track.youtubeVideoID,
-            thumbnailURL: track.thumbnailURL,
-            coverMedia: customCoverMedia
+            artist: currentTrack?.displayArtist ?? track.channelTitle ?? "Unknown artist",
+            request: ArtworkLookupRequest(playable: track, track: currentTrack),
+            persistedTrack: currentTrack,
+            coverMedia: customCoverMedia,
+            priority: .critical
         )
     }
 
@@ -604,9 +597,10 @@ struct NowPlayingView: View {
         return PageContent(
             title: track.displayTitle,
             artist: track.displayArtist ?? "Unknown artist",
-            videoID: track.youtubeVideoID,
-            thumbnailURL: track.thumbnailURL,
-            coverMedia: coverMedia
+            request: ArtworkLookupRequest(track: track),
+            persistedTrack: track,
+            coverMedia: coverMedia,
+            priority: .high
         )
     }
 

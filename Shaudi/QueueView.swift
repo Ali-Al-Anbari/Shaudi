@@ -46,15 +46,19 @@ struct QueueView: View {
         List {
             // Currently Playing section
             if let current = playbackManager.currentPlayableTrack {
+                let source = playbackManager.currentTrack
                 Section("Now Playing") {
                     queueRow(
                         title: current.title,
-                        artist: current.channelTitle,
-                        thumbnailURL: current.thumbnailURL,
+                        artist: source?.displayArtist ?? current.channelTitle,
+                        artworkRequest: ArtworkLookupRequest(playable: current, track: source),
+                        customCoverID: source?.customCoverID,
+                        persistedTrack: source,
+                        priority: .critical,
                         isCurrentTrack: true,
                         feedbackIdentity: playbackManager.currentRecommendationIdentity,
                         videoID: current.youtubeVideoID,
-                        radioSong: playbackManager.radioSong(for: current, source: playbackManager.currentTrack)
+                        radioSong: playbackManager.radioSong(for: current, source: source)
                     )
                     .listRowBackground(ShaudiTheme.accent.opacity(0.14))
                 }
@@ -68,7 +72,10 @@ struct QueueView: View {
                         queueRow(
                             title: track.displayTitle,
                             artist: track.displayArtist,
-                            thumbnailURL: track.thumbnailURL,
+                            artworkRequest: ArtworkLookupRequest(track: track),
+                            customCoverID: track.customCoverID,
+                            persistedTrack: track,
+                            priority: offset == 0 ? .high : .normal,
                             isCurrentTrack: false,
                             feedbackIdentity: playbackManager.recommendationIdentity(for: track),
                             videoID: track.youtubeVideoID,
@@ -112,14 +119,22 @@ struct QueueView: View {
     private func queueRow(
         title: String,
         artist: String?,
-        thumbnailURL: URL?,
+        artworkRequest: ArtworkLookupRequest,
+        customCoverID: UUID?,
+        persistedTrack: Track?,
+        priority: ArtworkPriority,
         isCurrentTrack: Bool,
         feedbackIdentity: SongIdentity?,
         videoID: String,
         radioSong: RadioSongRef?
     ) -> some View {
         HStack(spacing: 12) {
-            artwork(thumbnailURL: thumbnailURL)
+            artwork(
+                request: artworkRequest,
+                customCoverID: customCoverID,
+                persistedTrack: persistedTrack,
+                priority: priority
+            )
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
@@ -176,21 +191,20 @@ struct QueueView: View {
         .padding(.vertical, 4)
     }
 
-    private func artwork(thumbnailURL: URL?) -> some View {
-        Group {
-            if let thumbnailURL {
-                AsyncImage(url: thumbnailURL) { phase in
-                    if case .success(let image) = phase {
-                        image
-                            .resizable()
-                            .scaledToFill()
-                    } else {
-                        artworkPlaceholder
-                    }
-                }
-            } else {
-                artworkPlaceholder
-            }
+    private func artwork(
+        request: ArtworkLookupRequest,
+        customCoverID: UUID?,
+        persistedTrack: Track?,
+        priority: ArtworkPriority
+    ) -> some View {
+        SongArtworkView(
+            request: request,
+            customCoverID: customCoverID,
+            persistedTrack: persistedTrack,
+            tier: .thumbnail,
+            priority: priority
+        ) {
+            artworkPlaceholder
         }
         .frame(width: 44, height: 44)
         .background(ShaudiTheme.accent.opacity(0.16))

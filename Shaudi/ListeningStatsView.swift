@@ -424,23 +424,18 @@ private struct StatsTrackRow: View {
         .padding(.vertical, 4)
     }
 
-    @ViewBuilder
     private var artwork: some View {
-        if let thumbnailURL = track.thumbnailURL {
-            AsyncImage(url: thumbnailURL) { phase in
-                if case let .success(image) = phase {
-                    image
-                        .resizable()
-                        .scaledToFill()
-                } else {
-                    artworkPlaceholder
-                }
-            }
-            .frame(width: 42, height: 42)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        } else {
+        SongArtworkView(
+            request: ArtworkLookupRequest(track: track),
+            customCoverID: track.customCoverID,
+            persistedTrack: track,
+            tier: .thumbnail,
+            priority: .normal
+        ) {
             artworkPlaceholder
         }
+        .frame(width: 42, height: 42)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private var artworkPlaceholder: some View {
@@ -539,21 +534,16 @@ private struct ListeningHistoryRow: View {
         .padding(.vertical, 11)
     }
 
-    @ViewBuilder
     private var artwork: some View {
-        if let artworkURL = entry.artworkURL {
-            AsyncImage(url: artworkURL) { phase in
-                if case let .success(image) = phase {
-                    image.resizable().scaledToFill()
-                } else {
-                    artworkPlaceholder
-                }
-            }
-            .frame(width: 42, height: 42)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        } else {
+        SongArtworkView(
+            request: ArtworkLookupRequest(historyEntry: entry),
+            tier: .thumbnail,
+            priority: .normal
+        ) {
             artworkPlaceholder
         }
+        .frame(width: 42, height: 42)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private var artworkPlaceholder: some View {

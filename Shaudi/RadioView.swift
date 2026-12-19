@@ -329,7 +329,14 @@ struct RadioView: View {
         let starting = startingID == result.youtubeVideoID
         return Button { start(result) } label: {
             HStack(spacing: 12) {
-                RadioArtwork(videoID: result.youtubeVideoID, url: result.thumbnailURL, cornerRadius: 12)
+                RadioArtwork(
+                    artist: result.channelTitle,
+                    title: result.title,
+                    videoID: result.youtubeVideoID,
+                    url: result.thumbnailURL,
+                    cornerRadius: 12,
+                    tier: .thumbnail
+                )
                     .frame(width: 60, height: 60)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(MusicMetadataText.decoded(result.title))

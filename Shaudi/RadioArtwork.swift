@@ -16,17 +16,20 @@ final class RadioPalette {
     private var cache: [String: Color] = [:]
 
     /// The artwork's dominant colour, lifted or dimmed so it always reads as a glow on the dark canvas.
-    func color(videoID: String, url: URL?) async -> Color? {
-        let key = videoID.isEmpty ? (url?.absoluteString ?? "") : videoID
+    func color(artist: String? = nil, title: String? = nil, videoID: String, url: URL?) async -> Color? {
+        let request = ArtworkLookupRequest(artist: artist, title: title, videoID: videoID, fallbackThumbnailURL: url)
+        let key = request.canonicalKey
         guard !key.isEmpty else { return nil }
         if let hit = cache[key] { return hit }
-        guard let image = await YouTubeArtwork.shared.image(videoID: videoID, fallback: url) else { return nil }
+        guard let image = await RadioArtworkLoader.shared.image(
+            artist: artist, title: title, videoID: videoID, url: url, tier: .thumbnail, priority: .high
+        ) else { return nil }
         let color = await Task.detached(priority: .utility) { Self.dominant(of: image) }.value
         if let color { cache[key] = color }
         return color
     }
 
-    /// The glow for what the station actually shows: the listener's own cover if it has one, else its song's artwork.
+    /// The glow for what the station actually shows: the listener's own cover if it has one, else its song's official artwork.
     func color(for station: RadioStation) async -> Color? {
         if let id = station.artworkID, let cover = ArtworkStorage.playlistCover(for: id) {
             let image: UIImage
@@ -36,7 +39,12 @@ final class RadioPalette {
             }
             return await Task.detached(priority: .utility) { Self.dominant(of: image) }.value
         }
-        return await color(videoID: station.seedVideoID, url: station.artworkURL)
+        return await color(
+            artist: station.seedArtist,
+            title: station.seedTitle,
+            videoID: station.seedVideoID,
+            url: station.artworkURL
+        )
     }
 
     nonisolated static func dominant(of image: UIImage) -> Color? {
@@ -75,8 +83,24 @@ final class RadioArtworkLoader {
     static let shared = RadioArtworkLoader()
     private let cache = NSCache<NSString, UIImage>()
 
-    /// The artwork with any black letterbox bars cut away, so a square tile shows the picture, not the bars.
-    func image(videoID: String, url: URL?) async -> UIImage? {
+    /// Official release artwork when matched with confidence, else YouTube artwork with letterbox bars cut away.
+    func image(
+        artist: String? = nil,
+        title: String? = nil,
+        videoID: String,
+        url: URL?,
+        tier: ArtworkResolutionTier = .large,
+        priority: ArtworkPriority = .normal
+    ) async -> UIImage? {
+        let request = ArtworkLookupRequest(artist: artist, title: title, videoID: videoID, fallbackThumbnailURL: url)
+        if let resolved = await OfficialArtworkService.shared.resolveImage(
+            for: request,
+            tier: tier,
+            priority: priority,
+            trimFallbackLetterbox: true
+        ) {
+            return resolved.image
+        }
         let key = (videoID.isEmpty ? url?.absoluteString : videoID) ?? ""
         guard !key.isEmpty else { return nil }
         if let hit = cache.object(forKey: key as NSString) { return hit }
@@ -116,14 +140,30 @@ final class RadioArtworkLoader {
     }
 }
 
-/// Square artwork, centre-cropped (YouTube frames are 16:9), with the app's placeholder when there is none yet.
+/// Square artwork: official single/album cover when matched, else letterbox-trimmed YouTube frame, with placeholder.
 struct RadioArtwork: View {
+    var artist: String? = nil
+    var title: String? = nil
     let videoID: String
     let url: URL?
     var cornerRadius: CGFloat = 22
     /// False inside a collage, where the cell's own shape decides.
     var isSquare = true
+    var tier: ArtworkResolutionTier = .large
+    var priority: ArtworkPriority = .normal
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var image: UIImage?
+    @State private var loadedKey = ""
+
+    private var request: ArtworkLookupRequest {
+        ArtworkLookupRequest(artist: artist, title: title, videoID: videoID, fallbackThumbnailURL: url)
+    }
+
+    private var displayedImage: UIImage? {
+        if loadedKey == request.stableViewKey, let image { return image }
+        return OfficialArtworkService.shared.cachedImage(for: request, tier: tier)
+    }
 
     var body: some View {
         // The square is decided first; the picture fills it and is cropped, never the other way round.
@@ -133,15 +173,15 @@ struct RadioArtwork: View {
             .overlay {
                 ZStack {
                     ShaudiTheme.dashboardPlaceholder
-                    if let image {
-                        Image(uiImage: image).resizable().scaledToFill().transition(.opacity)
+                    if let displayedImage {
+                        Image(uiImage: displayedImage).resizable().scaledToFill().transition(.opacity)
                     } else {
                         Image(systemName: "music.note")
                             .font(.system(size: 26, weight: .light))
                             .foregroundStyle(ShaudiTheme.accent.opacity(0.7))
                     }
                 }
-                .animation(.easeOut(duration: 0.25), value: image != nil)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: displayedImage != nil)
             }
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .overlay {
@@ -149,8 +189,20 @@ struct RadioArtwork: View {
                     .strokeBorder(.white.opacity(0.08), lineWidth: 1)
             }
             .accessibilityHidden(true)
-            .task(id: "\(videoID)|\(url?.absoluteString ?? "")") {
-                image = await RadioArtworkLoader.shared.image(videoID: videoID, url: url)
+            .task(id: "\(request.stableViewKey)|\(tier.rawValue)") {
+                let targetKey = request.stableViewKey
+                if let syncHit = OfficialArtworkService.shared.cachedImage(for: request, tier: tier) {
+                    image = syncHit
+                    loadedKey = targetKey
+                    return
+                }
+                if loadedKey != targetKey { image = nil }
+                let resolved = await RadioArtworkLoader.shared.image(
+                    artist: artist, title: title, videoID: videoID, url: url, tier: tier, priority: priority
+                )
+                guard !Task.isCancelled else { return }
+                loadedKey = targetKey
+                image = resolved
             }
     }
 }
@@ -280,7 +332,14 @@ struct RadioStationArtwork: View {
         } else if station.seeds.count > 1 {
             RadioCollage(seeds: Array(station.seeds.prefix(4)), cornerRadius: cornerRadius)
         } else {
-            RadioArtwork(videoID: station.seedVideoID, url: station.artworkURL, cornerRadius: cornerRadius)
+            RadioArtwork(
+                artist: station.seedArtist,
+                title: station.seedTitle,
+                videoID: station.seedVideoID,
+                url: station.artworkURL,
+                cornerRadius: cornerRadius,
+                priority: .high
+            )
         }
     }
 }
@@ -335,7 +394,15 @@ struct RadioCollage: View {
                     ZStack(alignment: .topLeading) {
                         ShaudiTheme.dashboardPlaceholder
                         ForEach(Array(frames(w: w, h: h, gap: gap).enumerated()), id: \.offset) { index, frame in
-                            RadioArtwork(videoID: seeds[index].videoID, url: seeds[index].artworkURL, cornerRadius: 0, isSquare: false)
+                            RadioArtwork(
+                                artist: seeds[index].artist,
+                                title: seeds[index].title,
+                                videoID: seeds[index].videoID,
+                                url: seeds[index].artworkURL,
+                                cornerRadius: 0,
+                                isSquare: false,
+                                tier: .thumbnail
+                            )
                                 .frame(width: frame.width, height: frame.height)
                                 .clipped()
                                 .offset(x: frame.minX, y: frame.minY)

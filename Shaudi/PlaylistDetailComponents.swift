@@ -213,7 +213,13 @@ struct PlaylistTrackRowView: View {
     }
 
     private func trackArtwork(_ track: Track) -> some View {
-        YouTubeArtworkView(videoID: track.youtubeVideoID, fallback: track.thumbnailURL) {
+        SongArtworkView(
+            request: ArtworkLookupRequest(track: track),
+            customCoverID: track.customCoverID,
+            persistedTrack: track,
+            tier: .thumbnail,
+            priority: .normal
+        ) {
             trackArtworkPlaceholder
         }
         .frame(width: 44, height: 44)
@@ -373,14 +379,12 @@ struct PlaylistRecommendationRowView: View {
                 onPlay()
             } label: {
                 HStack(spacing: 12) {
-                    AsyncImage(url: item.youtubeResult.thumbnailURL) { phase in
-                        if case .success(let image) = phase {
-                            image
-                                .resizable()
-                                .scaledToFill()
-                        } else {
-                            trackArtworkPlaceholder
-                        }
+                    SongArtworkView(
+                        request: ArtworkLookupRequest(recommendation: item),
+                        tier: .thumbnail,
+                        priority: .normal
+                    ) {
+                        trackArtworkPlaceholder
                     }
                     .frame(width: 44, height: 44)
                     .background(ShaudiTheme.lavender.opacity(0.14))

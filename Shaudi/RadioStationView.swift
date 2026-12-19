@@ -269,7 +269,14 @@ struct RadioStationView: View {
                 VStack(spacing: 0) {
                     ForEach(Array(station.recent.prefix(8).enumerated()), id: \.element.id) { index, song in
                         HStack(spacing: 12) {
-                            RadioArtwork(videoID: song.videoID, url: song.artworkURL, cornerRadius: 10).frame(width: 48, height: 48)
+                            RadioArtwork(
+                                artist: song.artist,
+                                title: song.title,
+                                videoID: song.videoID,
+                                url: song.artworkURL,
+                                cornerRadius: 10,
+                                tier: .thumbnail
+                            ).frame(width: 48, height: 48)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(song.title).font(ShaudiTheme.bodyFont(size: 17, relativeTo: .body)).foregroundStyle(ShaudiTheme.dashboardPrimaryText).lineLimit(1)
                                 Text(song.artist).font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote)).foregroundStyle(ShaudiTheme.dashboardSecondaryText).lineLimit(1)
@@ -308,7 +315,14 @@ struct RadioStationView: View {
             VStack(spacing: 0) {
                 ForEach(Array(station.seeds.enumerated()), id: \.element.id) { index, seed in
                     HStack(spacing: 12) {
-                        RadioArtwork(videoID: seed.videoID, url: seed.artworkURL, cornerRadius: 10).frame(width: 48, height: 48)
+                        RadioArtwork(
+                            artist: seed.artist,
+                            title: seed.title,
+                            videoID: seed.videoID,
+                            url: seed.artworkURL,
+                            cornerRadius: 10,
+                            tier: .thumbnail
+                        ).frame(width: 48, height: 48)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(seed.title).font(ShaudiTheme.bodyFont(size: 17, relativeTo: .body)).foregroundStyle(ShaudiTheme.dashboardPrimaryText).lineLimit(1)
                             Text(seed.artist).font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote)).foregroundStyle(ShaudiTheme.dashboardSecondaryText).lineLimit(1)
@@ -468,7 +482,14 @@ struct RadioSeedPicker: View {
                         ForEach(search.results) { result in
                             Button { pick(result) } label: {
                                 HStack(spacing: 12) {
-                                    RadioArtwork(videoID: result.youtubeVideoID, url: result.thumbnailURL, cornerRadius: 10).frame(width: 52, height: 52)
+                                    RadioArtwork(
+                                        artist: result.channelTitle,
+                                        title: result.title,
+                                        videoID: result.youtubeVideoID,
+                                        url: result.thumbnailURL,
+                                        cornerRadius: 10,
+                                        tier: .thumbnail
+                                    ).frame(width: 52, height: 52)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(MusicMetadataText.decoded(result.title)).font(ShaudiTheme.bodyFont(size: 16, relativeTo: .headline))
                                             .foregroundStyle(ShaudiTheme.dashboardPrimaryText).lineLimit(2)

@@ -14,8 +14,10 @@ struct MiniPlayerView: View {
     private struct PageContent {
         let title: String
         let artist: String?
-        let videoID: String
-        let thumbnailURL: URL?
+        let request: ArtworkLookupRequest
+        let customCoverID: UUID?
+        let persistedTrack: Track?
+        let priority: ArtworkPriority
     }
 
     @ObservedObject var playbackManager: PlaybackManager
@@ -146,13 +148,16 @@ struct MiniPlayerView: View {
         guard let track = playbackManager.currentPlayableTrack else {
             return nil
         }
+        let source = playbackManager.currentTrack
         return PageContent(
             title: track.title,
             // A saved Track can carry an explicit artist override. Prefer that
             // display identity over the transient playback channel value.
-            artist: playbackManager.currentTrack?.displayArtist ?? track.channelTitle,
-            videoID: track.youtubeVideoID,
-            thumbnailURL: track.thumbnailURL
+            artist: source?.displayArtist ?? track.channelTitle,
+            request: ArtworkLookupRequest(playable: track, track: source),
+            customCoverID: source?.customCoverID,
+            persistedTrack: source,
+            priority: .critical
         )
     }
 
@@ -176,14 +181,16 @@ struct MiniPlayerView: View {
         return PageContent(
             title: track.displayTitle,
             artist: track.displayArtist,
-            videoID: track.youtubeVideoID,
-            thumbnailURL: track.thumbnailURL
+            request: ArtworkLookupRequest(track: track),
+            customCoverID: track.customCoverID,
+            persistedTrack: track,
+            priority: .high
         )
     }
 
     private func miniPlayerPage(_ content: PageContent, showsFailure: Bool = false, station: RadioStation? = nil) -> some View {
         HStack(spacing: 12) {
-            artwork(videoID: content.videoID, thumbnailURL: content.thumbnailURL)
+            artwork(for: content)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(content.title)
@@ -227,8 +234,14 @@ struct MiniPlayerView: View {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    private func artwork(videoID: String, thumbnailURL: URL?) -> some View {
-        YouTubeArtworkView(videoID: videoID, fallback: thumbnailURL) {
+    private func artwork(for content: PageContent) -> some View {
+        SongArtworkView(
+            request: content.request,
+            customCoverID: content.customCoverID,
+            persistedTrack: content.persistedTrack,
+            tier: .thumbnail,
+            priority: content.priority
+        ) {
             artworkPlaceholder
         }
         .frame(width: 44, height: 44)

@@ -150,8 +150,12 @@ struct TrackDetailView: View {
                     track.playbackEndTime = nil
                     track.authoritativeRecommendationTitle = nil
                     track.authoritativeRecommendationArtist = nil
+                    track.clearResolvedOfficialArtwork()
                 }
 
+                if track.title != request.title {
+                    track.clearResolvedOfficialArtwork()
+                }
                 track.title = request.title
                 return nil
             }

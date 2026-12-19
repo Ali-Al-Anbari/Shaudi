@@ -352,8 +352,12 @@ struct SongEditorView: View {
                 track.customCoverID = coverID
             }
 
+            let newArtist = trimmedArtist.isEmpty ? nil : trimmedArtist
+            if track.title != trimmedTitle || track.userArtistOverride != newArtist {
+                track.clearResolvedOfficialArtwork()
+            }
             track.title = trimmedTitle
-            track.userArtistOverride = trimmedArtist.isEmpty ? nil : trimmedArtist
+            track.userArtistOverride = newArtist
             dismiss()
         } catch {
             errorMessage = "Could not save the custom cover."

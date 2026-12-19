@@ -508,25 +508,15 @@ struct SearchView: View {
     }
 
     private func artwork(for result: YouTubeSearchResult) -> some View {
-        AsyncImage(url: result.thumbnailURL) { phase in
-            switch phase {
-            case .empty:
-                ZStack {
-                    Color.secondary.opacity(0.12)
-                    ProgressView()
-                }
-            case .success(let image):
-                image
-                    .resizable()
-                    .scaledToFill()
-            case .failure:
-                ZStack {
-                    ShaudiTheme.lavender.opacity(0.15)
-                    Image(systemName: "music.note")
-                        .foregroundStyle(ShaudiTheme.lavender)
-                }
-            @unknown default:
-                Color.secondary.opacity(0.12)
+        SongArtworkView(
+            request: ArtworkLookupRequest(searchResult: result),
+            tier: .thumbnail,
+            priority: .normal
+        ) {
+            ZStack {
+                ShaudiTheme.lavender.opacity(0.15)
+                Image(systemName: "music.note")
+                    .foregroundStyle(ShaudiTheme.lavender)
             }
         }
         .frame(width: 72, height: 72)

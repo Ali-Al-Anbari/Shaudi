@@ -602,7 +602,7 @@ final class PlaybackManager: ObservableObject {
 #if os(iOS)
     private var remoteCommandTargets: [Any] = []
     private var artworkTask: Task<Void, Never>?
-    private var cachedArtworkURL: URL?
+    private var cachedArtworkKey: String?
     private var cachedArtwork: MPMediaItemArtwork?
     private var audioSessionInterruptionObserver: NSObjectProtocol?
     private var audioSessionRouteChangeObserver: NSObjectProtocol?
@@ -4805,50 +4805,71 @@ final class PlaybackManager: ObservableObject {
             information[MPMediaItemPropertyPlaybackDuration] = duration
         }
 
-        if
-            let thumbnailURL = track.thumbnailURL,
-            thumbnailURL == cachedArtworkURL,
-            let cachedArtwork
-        {
+        let sourceTrack = currentTrack
+        let request = ArtworkLookupRequest(playable: track, track: sourceTrack)
+        let customCoverID = sourceTrack?.customCoverID
+        let cacheKey = "\(customCoverID?.uuidString ?? "")|\(request.stableViewKey)"
+
+        if let customCoverID, let cover = ArtworkStorage.trackCover(for: customCoverID) {
+            let customImage: UIImage
+            switch cover {
+            case .image(let img): customImage = img
+            case .animatedGIF(let img): customImage = img.images?.first ?? img
+            }
+            let artwork = MPMediaItemArtwork(boundsSize: customImage.size) { _ in customImage }
+            cachedArtworkKey = cacheKey
+            cachedArtwork = artwork
+            information[MPMediaItemPropertyArtwork] = artwork
+        } else if cacheKey == cachedArtworkKey, let cachedArtwork {
             information[MPMediaItemPropertyArtwork] = cachedArtwork
+        } else if let immediateImage = OfficialArtworkService.shared.cachedImage(for: request, tier: .large) {
+            let artwork = MPMediaItemArtwork(boundsSize: immediateImage.size) { _ in immediateImage }
+            cachedArtworkKey = cacheKey
+            cachedArtwork = artwork
+            information[MPMediaItemPropertyArtwork] = artwork
         }
 
         let nowPlayingCenter = MPNowPlayingInfoCenter.default()
         nowPlayingCenter.nowPlayingInfo = information
         nowPlayingCenter.playbackState = .paused
 
-        guard
-            let thumbnailURL = track.thumbnailURL,
-            information[MPMediaItemPropertyArtwork] == nil
-        else {
+        // Prefetch prepared-next artwork at high priority (never blocks playback).
+        if let upcoming = nextQueueTrack, upcoming.customCoverID == nil {
+            OfficialArtworkService.shared.prefetch(
+                ArtworkLookupRequest(track: upcoming),
+                tier: .large,
+                priority: .high
+            )
+        }
+
+        guard information[MPMediaItemPropertyArtwork] == nil else {
             return
         }
 
         artworkTask = Task { [weak self] in
-            do {
-                let (data, response) = try await URLSession.shared.data(from: thumbnailURL)
-                try Task.checkCancellation()
-
-                guard
-                    let httpResponse = response as? HTTPURLResponse,
-                    (200..<300).contains(httpResponse.statusCode),
-                    let image = UIImage(data: data),
-                    let self,
-                    self.isActive(requestID)
-                else {
-                    return
-                }
-
-                let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-                cachedArtworkURL = thumbnailURL
-                cachedArtwork = artwork
-
-                var currentInformation = nowPlayingCenter.nowPlayingInfo ?? [:]
-                currentInformation[MPMediaItemPropertyArtwork] = artwork
-                nowPlayingCenter.nowPlayingInfo = currentInformation
-            } catch {
-                // Artwork is optional and must never interrupt audio playback.
+            guard let resolved = await OfficialArtworkService.shared.resolveImage(
+                for: request,
+                tier: .large,
+                priority: .critical
+            ) else {
+                return
             }
+            guard !Task.isCancelled, let self, self.isActive(requestID) else {
+                return
+            }
+
+            if let match = resolved.match, let track = self.currentTrack {
+                OfficialArtworkService.shared.applyResolvedArtwork(match, to: track)
+            }
+
+            let image = resolved.image
+            let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+            cachedArtworkKey = cacheKey
+            cachedArtwork = artwork
+
+            var currentInformation = nowPlayingCenter.nowPlayingInfo ?? [:]
+            currentInformation[MPMediaItemPropertyArtwork] = artwork
+            nowPlayingCenter.nowPlayingInfo = currentInformation
         }
     }
 
