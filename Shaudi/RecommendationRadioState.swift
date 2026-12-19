@@ -123,6 +123,8 @@ struct RecommendationRadioSession {
     private(set) var steering = RecommendationSessionSteering()
     private(set) var station: RadioSessionContext?
     private var featuresByIdentity: [SongIdentity: RecommendationCandidateFeatures] = [:]
+    /// The song each pick was found around: epochs anchor on the last song played unless the station pins its own.
+    private var anchorTitleByIdentity: [SongIdentity: String] = [:]
     private var playedIdentityOrder: [SongIdentity]
     private var consumedVideoIDs: Set<String>
     private var consumedVideoIDOrder: [String]
@@ -203,7 +205,10 @@ struct RecommendationRadioSession {
 
     /// Remembers what the engine knew about songs it chose, for "Why this song?".
     mutating func remember(_ features: [SongIdentity: RecommendationCandidateFeatures]) {
-        for (identity, value) in features { featuresByIdentity[identity] = value }
+        for (identity, value) in features {
+            featuresByIdentity[identity] = value
+            anchorTitleByIdentity[identity] = epoch.anchor.cleanedTitle
+        }
     }
 
     /// A fresh epoch for the same session: used when the listener changes a station's settings.
@@ -260,6 +265,7 @@ struct RecommendationRadioSession {
     }
 
     func features(for identity: SongIdentity) -> RecommendationCandidateFeatures? { featuresByIdentity[identity] }
+    func anchorTitle(for identity: SongIdentity) -> String? { anchorTitleByIdentity[identity] }
 
     /// Steering weight of a song already in the queue, for pruning after a change of taste.
     func steeringAdjustment(for identity: SongIdentity) -> Double {
@@ -276,13 +282,18 @@ struct RecommendationRadioSession {
     private mutating func rememberFeatures(of candidates: [LastFMSimilarTrack]) {
         for candidate in candidates {
             guard let features = candidate.features else { continue }
-            featuresByIdentity[SongIdentity(artist: candidate.artist, title: candidate.title)] = features
+            let identity = SongIdentity(artist: candidate.artist, title: candidate.title)
+            featuresByIdentity[identity] = features
+            anchorTitleByIdentity[identity] = epoch.anchor.cleanedTitle
         }
         if featuresByIdentity.count > 2 * RecommendationRadioPolicy.sessionIdentityLimit {
             featuresByIdentity.removeAll(keepingCapacity: true)
+            anchorTitleByIdentity.removeAll(keepingCapacity: true)
             for candidate in epoch.candidateReservoir.candidates + candidates {
                 guard let features = candidate.features else { continue }
-                featuresByIdentity[SongIdentity(artist: candidate.artist, title: candidate.title)] = features
+                let identity = SongIdentity(artist: candidate.artist, title: candidate.title)
+                featuresByIdentity[identity] = features
+                anchorTitleByIdentity[identity] = epoch.anchor.cleanedTitle
             }
         }
     }

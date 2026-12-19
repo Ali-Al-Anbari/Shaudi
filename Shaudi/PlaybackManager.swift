@@ -1033,7 +1033,7 @@ final class PlaybackManager: ObservableObject {
         else { return nil }
         return RadioExplanation.make(
             song: identity, features: session.features(for: identity),
-            anchor: session.epoch.anchor.cleanedTitle, seeds: station.allSeeds.map(\.cleanedTitle),
+            anchor: session.anchorTitle(for: identity) ?? session.epoch.anchor.cleanedTitle, seeds: station.allSeeds.map(\.cleanedTitle),
             steering: session.steeringAdjustment(for: identity)
         )
     }

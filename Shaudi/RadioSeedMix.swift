@@ -56,6 +56,24 @@ enum RadioSeedMixer {
         return chosen
     }
 
+    /// What each seed's neighbourhood looks like: the artists it is made of and the tags, country and era its songs share.
+    private static func directionVectors(_ neighbourhoods: [Neighbourhood]) -> [[String: Double]] {
+        neighbourhoods.map { neighbourhood in
+            var vector: [String: Double] = [:]
+            for track in neighbourhood.tracks {
+                vector["a:" + SongNormalization.text(track.artist), default: 0] += track.match
+                for key in track.features?.keys ?? [] { vector[key, default: 0] += track.match * 0.5 }
+            }
+            return vector
+        }
+    }
+
+    /// Which musical direction each seed belongs to (equal numbers: the same direction). Seeds without songs are left out.
+    static func directions(of neighbourhoods: [Neighbourhood]) -> [Int] {
+        let live = neighbourhoods.filter { !$0.tracks.isEmpty }
+        return PlaylistVibeClustering.clusters(of: directionVectors(live), weights: [Double](repeating: 1, count: live.count))
+    }
+
     /// Puts the neighbourhoods together. Pure: the caller supplies what the engine returned for each seed.
     static func merge(_ neighbourhoods: [Neighbourhood], exclusions: RadioExclusions = RadioExclusions()) -> [LastFMSimilarTrack] {
         let live = neighbourhoods.filter { !$0.tracks.isEmpty }
@@ -65,11 +83,8 @@ enum RadioSeedMixer {
         var tracks: [SongIdentity: LastFMSimilarTrack] = [:]
         var best: [SongIdentity: Double] = [:]
         var support: [SongIdentity: [Int: Double]] = [:]
-        var vectors = [[String: Double]](repeating: [:], count: live.count)
         for (index, neighbourhood) in live.enumerated() {
             for track in neighbourhood.tracks {
-                vectors[index]["a:" + SongNormalization.text(track.artist), default: 0] += track.match
-                for key in track.features?.keys ?? [] { vectors[index][key, default: 0] += track.match * 0.5 }
                 let identity = SongIdentity(artist: track.artist, title: track.title)
                 guard !seedIdentities.contains(identity), !exclusions.excludes(identity) else { continue }
                 support[identity, default: [:]][index] = max(support[identity]?[index] ?? 0, track.match)
@@ -85,7 +100,7 @@ enum RadioSeedMixer {
         guard !tracks.isEmpty else { return [] }
 
         let weights = [Double](repeating: 1, count: live.count)
-        let clusterOfSeed = PlaylistVibeClustering.clusters(of: vectors, weights: weights)
+        let clusterOfSeed = PlaylistVibeClustering.clusters(of: directionVectors(live), weights: weights)
         var share = [Double](repeating: 0, count: max((clusterOfSeed.max() ?? -1) + 1, 1))
         for (index, cluster) in clusterOfSeed.enumerated() where cluster >= 0 { share[cluster] += weights[index] }
         let total = share.reduce(0, +)
@@ -155,17 +170,20 @@ struct RadioExplanation: Equatable, Identifiable {
         var seen = Set<String>()
         let supporters = features?.supportedBy ?? []
         if supporters.count > 1 {
-            reasons.append("It fits more than one of your songs: \(list(supporters.prefix(3))).")
+            reasons.append("It fits several songs at once: \(list(supporters.prefix(3))).")
         } else if let only = supporters.first {
             reasons.append("It is close to \(only).")
         } else {
-            reasons.append("It is close to \(seeds.count > 1 ? anchor : (seeds.first ?? anchor)).")
+            reasons.append("It is close to \(anchor).")
         }
         for channel in features?.channels ?? [] {
             if let words = channelWords[channel], seen.insert(words).inserted { reasons.append("\(words).") }
         }
         if let tags = features?.tags.prefix(3), !tags.isEmpty { reasons.append("Tagged \(list(tags)).") }
-        if let country = features?.country { reasons.append("From \(country).") }
+        if let country = features?.country, country.count == 2, !country.hasPrefix("X"),
+           let place = Locale.current.localizedString(forRegionCode: country) {
+            reasons.append("From \(place).")
+        }
         if steering > 0.02 { reasons.append("You have been replaying similar songs in this session.") }
         let headline = "Why “\(song.title)”?"
         let footnote = (features == nil)
