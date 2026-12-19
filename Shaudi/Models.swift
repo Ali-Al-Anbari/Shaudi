@@ -26,6 +26,10 @@ final class Track {
     var playbackStartTime: Double? = nil
     var playbackEndTime: Double? = nil
     var customCoverID: UUID? = nil
+    var officialArtworkURL: URL? = nil
+    var officialArtworkSource: String? = nil
+    var officialArtworkISRC: String? = nil
+    var officialArtworkResolvedAt: Date? = nil
     var playlists: [Playlist]
     var authoritativeRecommendationTitle: String? = nil
     var authoritativeRecommendationArtist: String? = nil
@@ -100,6 +104,13 @@ extension Track {
         genreTagsStorage = genres.joined(separator: "|")
         genreTagsFetchedAt = fetchedAt
         genreTagsLastAttemptAt = fetchedAt
+    }
+
+    func clearResolvedOfficialArtwork() {
+        officialArtworkURL = nil
+        officialArtworkSource = nil
+        officialArtworkISRC = nil
+        officialArtworkResolvedAt = nil
     }
 }
 

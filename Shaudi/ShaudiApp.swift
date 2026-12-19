@@ -28,6 +28,7 @@ struct ShaudiApp: App {
             }
             .task(priority: .background) {
                 // Unpacks and verifies the model shipped in the app, off the main actor, after launch.
+                await OfficialArtworkResolver.shared.warm()
                 try? await Task.sleep(for: .seconds(5))
                 await RecommendationBundleManager.shared.ensureBundledModel()
                 if RecommendationAcousticMode.current == .on { await AcousticFeatureService.shared.warm() }

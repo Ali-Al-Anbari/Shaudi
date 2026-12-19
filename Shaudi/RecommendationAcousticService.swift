@@ -275,6 +275,11 @@ actor AcousticFeatureService {
         return result.mapValues { $0.weighted(weights) }
     }
 
+    func cachedISRC(for key: String) -> String? {
+        guard loaded, let entry = cache.entries[key], cache.isFresh(entry, now: now()) else { return nil }
+        return entry.isrc
+    }
+
     var cachedCount: Int { cache.entries.count }
     var isBreakerOpen: Bool { breaker.isOpen(now: now()) }
 

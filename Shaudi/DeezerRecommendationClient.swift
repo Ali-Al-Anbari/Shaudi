@@ -53,9 +53,17 @@ nonisolated struct DeezerRecommendationClient: Sendable {
     }
 
     // The ISRC of one named recording, for the acoustic feature service. Only a search hit whose artist and
-    // title both agree counts (AcousticIdentity); anything else is "unknown".
+    // title both agree counts (AcousticIdentity); anything else is "unknown". Any matching cover art from
+    // the same Deezer response is shared with OfficialArtworkResolver to avoid a second network request.
     func isrc(artist: String, title: String) async throws -> String? {
+        if let cached = await OfficialArtworkResolver.shared.cachedISRC(artist: artist, title: title) {
+            return cached
+        }
         let rows = try await rows(path: "search/track", query: ["q": "\(artist) \(title)", "limit": "8"])
+        let cleaned = ArtworkIdentityMatcher.cleanedIdentity(artist: artist, title: title)
+        if let artMatch = DeezerArtworkProvider.bestMatch(in: rows, cleaned: cleaned) {
+            await OfficialArtworkResolver.shared.recordExternalDeezerMatch(artist: artist, title: title, match: artMatch)
+        }
         return AcousticIdentity.isrc(in: rows, artist: artist, title: title)
     }
 
