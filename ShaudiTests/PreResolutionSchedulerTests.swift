@@ -161,7 +161,6 @@ final class PreResolutionSchedulerTests: XCTestCase {
         scheduler.submit(owner: "o", context: .search, ids: ["a", "b", "c", "d"], priority: .visibleTarget)
         await settle()
         for id in ["a", "b", "c"] { fake.complete(id); await settle() }
-        fake.complete("d"); await settle()
         XCTAssertTrue(scheduler.breaker.isOpen(now: clock))
         scheduler.submit(owner: "p", context: .search, ids: ["e"], priority: .explicit)
         await settle()

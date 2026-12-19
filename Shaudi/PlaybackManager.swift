@@ -1079,6 +1079,7 @@ final class PlaybackManager: ObservableObject {
     }
 
     func preResolutionStats() -> [String: PreResolutionScheduler.Counters] { preResolver.statsSnapshot() }
+    func preResolutionStatsReset() { preResolver.resetStats() }
 
     private func cancelSpeculativeResolution(_ videoID: String) {
         guard !nonSpeculativeStreamIDs.contains(videoID), !isNeededByActivePlayback(videoID) else { return }

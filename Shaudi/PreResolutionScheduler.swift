@@ -232,7 +232,8 @@ final class PreResolutionScheduler {
             entries[id] = entry
             bump(entry.context, \.cancelled)
         }
-        pump()
+        // No pump here: the audio-critical lease only begins a moment after this call, so a restart now would undo the yield.
+        armRecheck()
     }
 
     func noteMemoryPressure() {
@@ -282,13 +283,18 @@ final class PreResolutionScheduler {
             running += 1
         }
 
-        if entries.values.contains(where: { $0.task == nil }) {
-            // Blocked by conditions that raise no notification (audio-critical lease, thermal): look again shortly.
-            recheck = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled else { return }
-                self?.pump()
-            }
+        armRecheck()
+    }
+
+    /// Blocked by conditions that raise no notification (audio-critical lease, thermal): look again shortly.
+    private func armRecheck() {
+        recheck?.cancel()
+        recheck = nil
+        guard entries.values.contains(where: { $0.task == nil }) else { return }
+        recheck = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            self?.pump()
         }
     }
 
