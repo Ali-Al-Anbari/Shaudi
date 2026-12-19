@@ -823,7 +823,8 @@ final class PlaybackManager: ObservableObject {
     func play(
         _ track: PlayableTrack,
         canonicalIdentity: SongIdentity? = nil,
-        searchQuery: String? = nil
+        searchQuery: String? = nil,
+        resumeAt: TimeInterval? = nil
     ) {
         endActiveTrimPreviewIfNeeded()
 
@@ -869,7 +870,7 @@ final class PlaybackManager: ObservableObject {
             playbackStartTime: track.playbackStartTime,
             playbackEndTime: track.playbackEndTime
         )
-        startPlaybackContext(displayTrack, persistentTrack: nil)
+        startPlaybackContext(displayTrack, persistentTrack: nil, resumeAt: resumeAt)
     }
 
     func prepareForManualSearchPlayback() {
@@ -887,9 +888,12 @@ final class PlaybackManager: ObservableObject {
         start track: PlayableTrack,
         startIdentity: SongIdentity,
         tuning: RadioTuning,
-        recentlyPlayed: [SongIdentity]
+        recentlyPlayed: [SongIdentity],
+        seeds: [RadioSeed] = [],
+        exclusions: RadioExclusions = RadioExclusions(),
+        resumeAt: TimeInterval? = nil
     ) {
-        play(track, canonicalIdentity: startIdentity)
+        play(track, canonicalIdentity: startIdentity, resumeAt: resumeAt)
         let anchor = RecommendationSeed(
             youtubeVideoID: seedVideoID,
             canonicalIdentity: seed,
@@ -899,13 +903,16 @@ final class PlaybackManager: ObservableObject {
         )
         guard var session = recommendationRadioSession else { return }
         session.attach(
-            station: RadioSessionContext(stationID: stationID, tuning: tuning.clamped, seed: anchor),
+            station: RadioSessionContext(
+                stationID: stationID, tuning: tuning.clamped, seed: anchor,
+                seeds: seeds.map(\.recommendationSeed), exclusions: exclusions
+            ),
             recentlyPlayed: recentlyPlayed
         )
         recommendationRadioSession = session
         recommendationSeenSongIdentities = session.globalPlayedSongIdentities
         activeRadioStationID = stationID
-        recommendationLog("radio station started id=\(stationID) pinned=\(tuning.pinsAnchorToSeed)")
+        recommendationLog("radio station started id=\(stationID) seeds=\(max(seeds.count, 1)) pinned=\(tuning.pinsAnchorToSeed)")
     }
 
 #if DEBUG
@@ -924,18 +931,56 @@ final class PlaybackManager: ObservableObject {
         session.updateTuning(tuning.clamped)
         recommendationRadioSession = session
         guard previous?.sameRanking(as: tuning) != true else { return }
+        scheduleRadioReplan(after: .milliseconds(700))
+    }
 
+    /// The playing station's songs or exclusions were edited. Nothing restarts: excluded songs leave the queue
+    /// (except the prepared-next one and anything the listener queued), and changed songs re-plan what follows.
+    func updateRadioStation(_ station: RadioStation) {
+        guard
+            activeRadioStationID == station.id,
+            var session = recommendationRadioSession,
+            let context = session.station
+        else { return }
+        let before = context.allSeeds.map(\.songIdentity)
+        let seeds = station.seeds.map(\.recommendationSeed)
+        session.updateStation(seeds: seeds, exclusions: station.exclusions)
+        recommendationRadioSession = session
+        let exclusions = station.exclusions
+        if !exclusions.isEmpty {
+            removeUpcomingAutomaticRecommendations(preservingNext: true, forgetRemoved: false, refill: true) { exclusions.excludes($0) }
+        }
+        if before != seeds.map(\.songIdentity) { scheduleRadioReplan(after: .milliseconds(900)) }
+    }
+
+    /// Chooses the upcoming songs again, keeping the playing song, the prepared-next song and everything the
+    /// listener queued. False when there is no station to refresh.
+    @discardableResult
+    func refreshRadioUpcoming() -> Bool {
+        guard activeRadioStationID != nil, recommendationRadioSession?.station != nil else { return false }
+        scheduleRadioReplan(after: .milliseconds(50), forgetRemoved: false)
+        return true
+    }
+
+    /// Replans once the listener stops adjusting, and never while audio is at a delicate moment (starting,
+    /// buffering, seeking, retrying): it waits and tries again instead of competing with the stream.
+    private func scheduleRadioReplan(after delay: Duration, forgetRemoved: Bool = true, attempt: Int = 0) {
         radioTuningTask?.cancel()
         radioTuningTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(700))
-            guard !Task.isCancelled else { return }
-            self?.replanRadioUpcoming()
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self else { return }
+            if RecommendationPlaybackActivity.isAudioCritical, attempt < 12 {
+                scheduleRadioReplan(after: .seconds(2.5), forgetRemoved: forgetRemoved, attempt: attempt + 1)
+                return
+            }
+            replanRadioUpcoming(forgetRemoved: forgetRemoved)
         }
     }
 
-    private func replanRadioUpcoming() {
+    private func replanRadioUpcoming(forgetRemoved: Bool = true) {
         guard
             RecommendationResourcePolicy.current.allowsMicroRefresh,
+            !RecommendationPlaybackActivity.isAudioCritical,
             let sessionID = recommendationSessionID,
             var session = recommendationRadioSession,
             session.station != nil,
@@ -956,7 +1001,7 @@ final class PlaybackManager: ObservableObject {
         let epochID = session.restartEpoch(anchor: anchor)
         recommendationRadioSession = session
         // Songs queued after the prepared-next one return to the pool so the new settings can choose again.
-        removeUpcomingAutomaticRecommendations(preservingNext: true, forgetRemoved: true, refill: false) { _ in true }
+        removeUpcomingAutomaticRecommendations(preservingNext: true, forgetRemoved: forgetRemoved, refill: false) { _ in true }
         recommendationLog("radio settings changed; replanning epoch=\(epochID)")
         beginRecommendationEpoch(
             anchor: recommendationRadioSession?.epoch.anchor ?? anchor,
@@ -965,6 +1010,43 @@ final class PlaybackManager: ObservableObject {
             seedTrack: playableTrack
         )
     }
+
+    // MARK: Radio: resume position and "Why this song?"
+
+    /// Where the station that is playing has got to, for Resume. Nil unless a station song is playing or paused.
+    var radioPositionSnapshot: (stationID: UUID, videoID: String, seconds: TimeInterval, duration: TimeInterval?)? {
+        guard
+            let stationID = activeRadioStationID,
+            state == .playing || state == .paused,
+            let track = currentPlayableTrack,
+            let seconds = currentPlaybackTime
+        else { return nil }
+        return (stationID, normalizedVideoID(track.youtubeVideoID), seconds, validDuration(track.duration) ?? currentEffectivePlaybackDuration)
+    }
+
+    /// What Radio knew about a song it chose, in words. Nil for songs the listener picked or queued.
+    func radioExplanation(forVideoID videoID: String) -> RadioExplanation? {
+        let id = normalizedVideoID(videoID)
+        guard
+            let session = recommendationRadioSession, let station = session.station,
+            let identity = recommendationTransportMetadata[id]?.canonicalIdentity
+        else { return nil }
+        return RadioExplanation.make(
+            song: identity, features: session.features(for: identity),
+            anchor: session.epoch.anchor.cleanedTitle, seeds: station.allSeeds.map(\.cleanedTitle),
+            steering: session.steeringAdjustment(for: identity)
+        )
+    }
+
+    /// A song that is playing, queued or in the library, as a Radio seed: the identity Radio itself would use.
+    func radioSong(for playable: PlayableTrack, source: Track? = nil) -> RadioSongRef? {
+        let videoID = normalizedVideoID(playable.youtubeVideoID)
+        let seed = recommendationSeed(videoID: videoID, playableTrack: playable, sourceTrack: source)
+        return RadioSongRef(seed: seed, artworkURL: playable.thumbnailURL)
+    }
+
+    /// The station that is playing, for quick actions that need to know it.
+    var radioSeedCount: Int { recommendationRadioSession?.station?.allSeeds.count ?? 0 }
 
     func preResolveSearchResults(_ results: [YouTubeSearchResult]) {
         let candidates = SearchPreResolutionPlan.candidates(from: results)
@@ -6313,6 +6395,7 @@ final class PlaybackManager: ObservableObject {
         let service = recommendationService
         let steering = recommendationRadioSession?.steering ?? .init()
         let tuning = recommendationRadioSession?.station?.tuning
+        let mix = recommendationRadioSession?.takeMix()
 
         recommendationLog(
             "epoch request anchor=\(anchor.cleanedArtist) - \(anchor.cleanedTitle)"
@@ -6325,7 +6408,8 @@ final class PlaybackManager: ObservableObject {
                     excludingSongIdentities: excludedSongIdentities,
                     context: resolutionContext,
                     steering: steering,
-                    tuning: tuning
+                    tuning: tuning,
+                    mix: mix
                 )
                 guard let self else {
                     return
@@ -6335,6 +6419,7 @@ final class PlaybackManager: ObservableObject {
                     recommendationLog("stale epoch result ignored")
                     return
                 }
+                recommendationRadioSession?.remember(batch.evidence)
                 _ = recommendationRadioSession?.replaceReservoir(
                     batch.reservoirCandidates,
                     epochID: epochID
@@ -6387,10 +6472,12 @@ final class PlaybackManager: ObservableObject {
             return
         }
 
+        let exclusions = radioSession.station?.exclusions ?? RadioExclusions()
+        // What the station has since been told never to play is dropped here, not resolved and then removed.
         let candidates = radioSession.takeReservoirCandidates(
             upTo: RecommendationRadioPolicy.candidatePoolSize,
             epochID: epochID
-        )
+        ).filter { !exclusions.excludes(SongIdentity(artist: $0.artist, title: $0.title)) }
         recommendationRadioSession = radioSession
         guard !candidates.isEmpty else {
             beginEarlyRecommendationEpochIfNeeded(
@@ -6537,10 +6624,12 @@ final class PlaybackManager: ObservableObject {
     ) {
         let queueCountBeforeInsertion = queue.count
         recommendationLog("queue before=\(queueCountBeforeInsertion)")
+        let exclusions = recommendationRadioSession?.station?.exclusions ?? RadioExclusions()
         let uniqueResults = results.filter { result in
             let videoID = normalizedVideoID(result.youtubeResult.youtubeVideoID)
             guard
                 !videoID.isEmpty,
+                !exclusions.excludes(result.songIdentity),
                 recommendationFeedbackStore.snapshot
                     .allowsAutomaticRecommendation(result.songIdentity),
                 !recommendationSeenVideoIDs.contains(videoID),
@@ -7569,6 +7658,16 @@ final class PlaybackManager: ObservableObject {
             )
         }
     }
+
+    /// Gives the testing queue a Radio session with this station attached, without playing anything.
+    func attachRadioStationForTesting(_ context: RadioSessionContext) {
+        if recommendationRadioSession == nil { startRecommendationSession(anchor: context.seed) }
+        recommendationRadioSession?.attach(station: context, recentlyPlayed: [])
+        activeRadioStationID = context.stationID
+    }
+
+    var radioExclusionsForTesting: RadioExclusions? { recommendationRadioSession?.station?.exclusions }
+    var radioSeedTitlesForTesting: [String] { recommendationRadioSession?.station?.allSeeds.map(\.cleanedTitle) ?? [] }
 
     func seedManualSearchForTesting(_ track: PlayableTrack) {
         queueEntries = []
