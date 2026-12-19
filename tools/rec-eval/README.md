@@ -56,3 +56,28 @@ found.
 
 `testLiveGenreEnrichment` looks up genres for 24 songs through ListenBrainz and MusicBrainz
 and requires at least 80% to get one (`genre-bench.json` lists them).
+
+## On-device model (Phase 3.2)
+
+`RecommendationHybridBenchmarkTests` needs the real bundle on the phone. Copy the release
+`manifest.json` and archive into the app container (the test installs them into a temporary
+folder, so the app's own model and taste profile are not touched):
+
+```sh
+for f in manifest.json shaudi-rec-bundle-v1-1.0.0.tar.xz; do
+  xcrun devicectl device copy to --device <device id> --source dist/release/$f \
+    --destination Documents/qa-bundle/$f --domain-type appDataContainer --domain-identifier Ali.Shaudi
+done
+TEST_RUNNER_SHAUDI_LIVE_BENCH=1 xcodebuild test -scheme Shaudi -destination 'id=<device id>' \
+  -only-testing:ShaudiTests/RecommendationHybridBenchmarkTests -resultBundlePath hybrid.xcresult
+xcrun xcresulttool export attachments --path hybrid.xcresult --output-path hybrid-attachments
+python3 -I compare_hybrid.py hybrid-attachments/<hybrid-bench>.json --blind blind.md --key blind-key.json
+```
+
+* `testModelPerformanceOnDevice`: install time, open time, catalog lookups, the 150,000-artist scan,
+  fold-in, taste rebuild, an end-to-end hybrid pass, main-thread stalls, memory, CPU and thermal state.
+* `testHybridAgainstPhase2OnLivePools`: ranks each of the 30 seeds with the model off, seed-only (the
+  playlist configuration) and personal (Radio, with an invented listener) from one cached live pool.
+
+Measure speed with an optimised build. The Debug test configuration is 10-400x slower for this code.
+`compare_hybrid.py` reports list differences and safety gates; only blind listening can say which is better.
