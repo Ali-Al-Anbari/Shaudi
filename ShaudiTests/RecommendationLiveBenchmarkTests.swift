@@ -105,7 +105,7 @@ final class RecommendationLiveBenchmarkTests: XCTestCase {
         for (index, seed) in Self.seeds.enumerated() where only?.contains(index) ?? true {
             let callLog = CallLog()
             var services = timed(.live(), callLog)
-            services.fatigue = { _, _ in (0, 0) }
+            services.fatigue = { $0.map { _ in (0, 0) } }
             let engine = RecommendationEngine(
                 services: services,
                 cache: RecommendationChannelCache(fileURL: tempFile("channels")),

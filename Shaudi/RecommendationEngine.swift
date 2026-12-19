@@ -240,7 +240,7 @@ nonisolated struct RecommendationEngineServices: Sendable {
     var deezerArtist: @Sendable ([String], String) async throws -> DeezerArtist?
     var deezerRadio: @Sendable (DeezerArtist, Set<String>) async throws -> [RecommendationChannelItem]
     var deezerRelated: @Sendable (DeezerArtist) async throws -> [RecommendationChannelItem]
-    var fatigue: @Sendable (_ artistKey: String, _ songKey: String) async -> (song: Double, artist: Double)
+    var fatigue: @Sendable (_ keys: [(artist: String, song: String)]) async -> [(song: Double, artist: Double)]
     var resourcePolicy: @Sendable () -> RecommendationResourcePolicy
 
     static func live() -> RecommendationEngineServices {
@@ -257,7 +257,7 @@ nonisolated struct RecommendationEngineServices: Sendable {
             deezerArtist: { try await deezer.resolveArtist(names: $0, title: $1) },
             deezerRadio: { try await deezer.radio(for: $0, excluding: $1) },
             deezerRelated: { try await deezer.relatedTracks(for: $0) },
-            fatigue: { await RecommendationCooldownStore.shared.fatigue(artistKey: $0, songKey: $1) },
+            fatigue: { await RecommendationCooldownStore.shared.fatigues($0) },
             resourcePolicy: { .current }
         )
     }
@@ -286,15 +286,18 @@ nonisolated struct RecommendationEngine: Sendable {
     let services: RecommendationEngineServices
     let cache: RecommendationChannelCache
     let budget: TimeInterval
+    let hybrid: RecommendationHybridProvider
 
     init(
         services: RecommendationEngineServices = .live(),
         cache: RecommendationChannelCache = .shared,
-        budget: TimeInterval = 6
+        budget: TimeInterval = 6,
+        hybrid: RecommendationHybridProvider = .live
     ) {
         self.services = services
         self.cache = cache
         self.budget = budget
+        self.hybrid = hybrid
     }
 
     // Runs off the main actor and below playback in priority.
@@ -354,8 +357,20 @@ nonisolated struct RecommendationEngine: Sendable {
         var context = RecommendationSelector.Context(
             seedArtistKeys: seedArtistKeys, seedFeatures: seedFeatures, steering: steering
         )
-        for entry in pool.prefix(120) {
-            let fatigue = await services.fatigue(entry.artistKey, entry.songKey)
+        // Off by default and a no-op without an installed model: the Phase 2 pool and ranking
+        // are used exactly as they are. No network request is made on this path.
+        if let hybrid = await RecommendationHybrid.adjustments(
+            pool: pool, artist: artist, seedFeatures: seedFeatures,
+            seedArtistKeys: seedArtistKeys, steering: steering, provider: hybrid
+        ) {
+            let adjustments = hybrid.adjustments
+            context.extraSignals.append { adjustments[$0.artistKey] ?? 0 }
+        }
+        try Task.checkCancellation()
+        // One read of the cooldown store for the whole shortlist.
+        let shortlist = Array(pool.prefix(120))
+        let fatigues = await services.fatigue(shortlist.map { (artist: $0.artistKey, song: $0.songKey) })
+        for (entry, fatigue) in zip(shortlist, fatigues) {
             if fatigue.song > 0.01 { context.songFatigue[entry.songKey] = fatigue.song }
             if fatigue.artist > 0.01 { context.artistFatigue[entry.artistKey] = fatigue.artist }
         }

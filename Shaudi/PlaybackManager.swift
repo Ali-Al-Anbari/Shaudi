@@ -1488,6 +1488,16 @@ final class PlaybackManager: ObservableObject {
         applyRadioSteering(outcome, for: play.identity)
     }
 
+    /// The same clean outcome that steers this session also teaches the long-term taste, locally.
+    private func learnTaste(_ outcome: RecommendationSessionSteering.Outcome, for identity: SongIdentity) {
+        // Only explicit reactions are recorded live; plays and skips reach the profile from the
+        // listening history, which is rebuilt off the main actor.
+        guard RecommendationHybridMode.current == .hybrid, outcome == .moreLikeThis || outcome == .lessLikeThis else { return }
+        Task(priority: .utility) {
+            await RecommendationTasteStore.shared.record(outcome, artist: identity.artist)
+        }
+    }
+
     private func applyRadioSteering(_ outcome: RecommendationSessionSteering.Outcome, for identity: SongIdentity) {
         guard recommendationRadioSession?.recordSteering(outcome, for: identity) == true else { return }
         microRefreshRadioQueue()
@@ -1514,11 +1524,14 @@ final class PlaybackManager: ObservableObject {
 
         switch action {
         case .moreLikeThis:
+            learnTaste(.moreLikeThis, for: identity)
             applyRadioSteering(.moreLikeThis, for: identity)
         case .lessLikeThis:
+            learnTaste(.lessLikeThis, for: identity)
             applyRadioSteering(.lessLikeThis, for: identity)
             removeUpcomingAutomaticRecommendations { $0 == identity }
         case .dontRecommendArtist:
+            learnTaste(.lessLikeThis, for: identity)
             removeUpcomingAutomaticRecommendations {
                 SongNormalization.text($0.artist) == SongNormalization.text(identity.artist)
             }
@@ -7009,6 +7022,11 @@ final class PlaybackManager: ObservableObject {
         recommendationPersonalizationStore.update(
             listeningHistoryRecorder.personalizationProfile()
         )
+        if RecommendationHybridMode.current == .hybrid {
+            // The long-term taste is rebuilt from the same history, off the main actor.
+            let events = listeningHistoryRecorder.listeningEvents()
+            Task(priority: .utility) { await RecommendationTasteStore.shared.rebuild(from: events) }
+        }
         personalizationProfileNeedsRefresh = false
 #if DEBUG
         recommendationLog("personalization profile refreshed")

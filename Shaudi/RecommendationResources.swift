@@ -87,6 +87,11 @@ actor RecommendationCooldownStore {
         return (decay(snapshot?.songs[songKey], songTimeConstant), decay(snapshot?.artists[artistKey], artistTimeConstant))
     }
 
+    /// Fatigue for many candidates in one actor call, in the order given.
+    func fatigues(_ keys: [(artist: String, song: String)], now: Date = .now) -> [(song: Double, artist: Double)] {
+        keys.map { fatigue(artistKey: $0.artist, songKey: $0.song, now: now) }
+    }
+
     func record(artistKey: String, songKey: String, now: Date = .now) {
         load()
         snapshot?.songs[songKey] = now

@@ -107,6 +107,10 @@ struct SettingsView: View {
                         }
                     }
 
+                    settingsSection("On-Device Model") {
+                        RecommendationModelSection()
+                    }
+
                     settingsSection("Recommendation Preferences") {
                         Text("Don't Recommend Artists")
                             .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .headline))

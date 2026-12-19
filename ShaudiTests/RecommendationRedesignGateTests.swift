@@ -53,7 +53,7 @@ final class RecommendationRedesignGateTests: XCTestCase {
             deezerArtist: { _, _ in probe.record("dz-artist"); return deezer.isEmpty ? nil : .init(id: 1, name: "Seed") },
             deezerRadio: { _, _ in probe.record("dz-radio"); return deezer },
             deezerRelated: { _ in probe.record("dz-related"); return deezerRelated },
-            fatigue: { artist, song in fatigue(artist, song) },
+            fatigue: { keys in probe.record("fatigue-batch:\(keys.count)"); return keys.map { fatigue($0.artist, $0.song) } },
             resourcePolicy: { policy }
         )
     }
@@ -193,6 +193,17 @@ final class RecommendationRedesignGateTests: XCTestCase {
         let position = tracks.firstIndex { $0.title == "Song 0" }
         XCTAssertNotNil(position)
         XCTAssertGreaterThan(position ?? 0, 5, "A song played moments ago should not lead the next session")
+    }
+
+    func testCooldownIsReadOnceForTheWholeShortlist() async throws {
+        let probe = Probe()
+        let engine = engine(services(
+            probe: probe,
+            search: { _ in [recording("Seed", "Song")] },
+            similar: { _ in neighbours(60, artists: 30) }
+        ))
+        _ = try await engine.candidates(artist: "Seed", title: "Song")
+        XCTAssertEqual(probe.count("fatigue-batch"), 1, "one actor call, not one per candidate")
     }
 
     func testCooldownDecaysOverDaysNotForever() async {

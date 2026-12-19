@@ -298,6 +298,10 @@ final class ListeningHistoryRecorder {
     }
 
     func personalizationProfile(now: Date = .now) -> RecommendationPersonalizationProfile {
+        RecommendationPersonalizationProfile(events: listeningEvents(), now: now)
+    }
+
+    func listeningEvents() -> [RecommendationListeningEvent] {
         let entries: [ListeningHistoryEntry]
         do {
             entries = try modelContext.fetch(FetchDescriptor<ListeningHistoryEntry>())
@@ -305,24 +309,20 @@ final class ListeningHistoryRecorder {
 #if DEBUG
             print("[Recommendations] personalization profile fetch failed: \(error.localizedDescription)")
 #endif
-            return .empty
+            return []
         }
-
-        return RecommendationPersonalizationProfile(
-            events: entries.map { entry in
-                RecommendationListeningEvent(
-                    identity: ListeningHistoryStats.identity(for: entry),
-                    listenedDuration: entry.listenedDuration,
-                    authoritativeDuration: entry.authoritativeDuration,
-                    startedAt: entry.startedAt,
-                    completionOutcome: entry.completionOutcome,
-                    confirmedPlay: entry.confirmedPlay,
-                    signalHygiene: ListeningHistorySignalHygiene(rawValue: entry.signalHygieneFlagsRawValue),
-                    source: entry.playbackSource
-                )
-            },
-            now: now
-        )
+        return entries.map { entry in
+            RecommendationListeningEvent(
+                identity: ListeningHistoryStats.identity(for: entry),
+                listenedDuration: entry.listenedDuration,
+                authoritativeDuration: entry.authoritativeDuration,
+                startedAt: entry.startedAt,
+                completionOutcome: entry.completionOutcome,
+                confirmedPlay: entry.confirmedPlay,
+                signalHygiene: ListeningHistorySignalHygiene(rawValue: entry.signalHygieneFlagsRawValue),
+                source: entry.playbackSource
+            )
+        }
     }
 
     private func save() {

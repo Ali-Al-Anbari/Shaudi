@@ -185,6 +185,8 @@ struct RecommendationRadioSession {
         return steering.needsMicroRefresh
     }
 
+    func features(for identity: SongIdentity) -> RecommendationCandidateFeatures? { featuresByIdentity[identity] }
+
     /// Steering weight of a song already in the queue, for pruning after a change of taste.
     func steeringAdjustment(for identity: SongIdentity) -> Double {
         steering.adjustment(
