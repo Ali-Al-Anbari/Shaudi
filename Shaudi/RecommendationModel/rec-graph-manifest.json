@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "bundle_name": "shaudi-rec-graph-v1",
+  "version": "1.0.0",
+  "created_utc": "2026-12-19T02:59:02Z",
+  "artist_bundle_compat": "shaudi-rec-bundle-v1@1.0.0",
+  "dimensions": {
+    "n_recordings": 200000,
+    "n_edges": 4402282,
+    "max_k": 24,
+    "n_unique_artists": 25361,
+    "csr_header_bytes": 24,
+    "csr_version": 1
+  },
+  "graph_format": {
+    "magic": "SHRG",
+    "version": 1,
+    "endianness": "little",
+    "layout": [
+      "header: 24B (<4sIIIII: magic, version, n_recordings, n_edges, max_k, flags)",
+      "offsets: uint32[n_recordings + 1]",
+      "artist_row_ids: int32[n_recordings] (Phase 3.1 artist row_id, -1 if unmapped)",
+      "same_artist_mask: uint32[n_recordings] (bit j == 1 iff neighbor j shares artist MBID)",
+      "targets: uint32[n_edges]",
+      "weights: uint8[n_edges] (1..255 normalized per source row)"
+    ],
+    "exact_bytes_formula": "24 + 4*(N+1) + 4*N + 4*N + 4*E + E"
+  },
+  "model_params": {
+    "algorithm": "FusedSparseGraph (BM25-ItemKNN + Session NPMI via RRF)",
+    "target_recordings": 200000,
+    "actual_recordings": 200000,
+    "cap_k": 24,
+    "raw_candidate_k": 64,
+    "max_same_artist": 4,
+    "max_per_other_artist": 2,
+    "pop_debias_gamma": 0.0,
+    "bm25_k1": 1.2,
+    "bm25_b": 0.75,
+    "session_gap_s": 1800,
+    "session_window": 3,
+    "npmi_min_cooc": 1.5,
+    "npmi_shrinkage": 3.0,
+    "rrf_bm25_weight": 1.2,
+    "rrf_npmi_weight": 1.0,
+    "rrf_k": 15.0,
+    "n_prod_users": 48060,
+    "nnz_prod_interactions": 5666716,
+    "min_unique_users": 8,
+    "min_plays": 9,
+    "prod_play_coverage_pct": 63.53,
+    "n_sessions": 893376,
+    "bm25_fit_s": 17.73,
+    "npmi_fit_s": 4.81,
+    "fuse_s": 6.66,
+    "random_seed": 42
+  },
+  "graph_stats": {
+    "n_recordings": 200000,
+    "n_edges": 4402282,
+    "max_k": 24,
+    "mean_degree": 22.01,
+    "median_degree": 24,
+    "pct_full_k": 84.28,
+    "pct_zero_degree": 0.0,
+    "mean_same_artist_edges": 3.35,
+    "mean_cross_artist_edges": 18.66,
+    "pct_ge_16_cross_artist": 86.7,
+    "pct_ge_20_cross_artist": 84.28,
+    "pct_artists_linked_to_phase31": 99.98,
+    "csr_raw_bytes": 24411438
+  },
+  "dataset_provenance": {
+    "source": "ListenBrainz Spark Daily Incremental Dumps (CC0)",
+    "n_days": 15,
+    "day_range": [
+      "20261205",
+      "20261219"
+    ],
+    "clean_pool_summary": {
+      "clean_listens": 15641817,
+      "clean_users": 48534,
+      "clean_recordings": 2374202,
+      "clean_artists": 237865,
+      "min_listened_at": 1796171008,
+      "max_listened_at": 1797641225,
+      "span_days": 17.02
+    },
+    "spark_days": [
+      "20261205",
+      "20261206",
+      "20261207",
+      "20261208",
+      "20261209",
+      "20261210",
+      "20261211",
+      "20261212",
+      "20261213",
+      "20261214",
+      "20261215",
+      "20261216",
+      "20261217",
+      "20261218",
+      "20261219"
+    ]
+  },
+  "total_uncompressed_bytes": 59366702,
+  "files": {
+    "rec_graph.csr": {
+      "bytes": 24411438,
+      "sha256": "2283b2236347b5773bf9e2f2e67c651ecf3bd56a185e12fbe0142d45028b7c58"
+    },
+    "rec_catalog.sqlite": {
+      "bytes": 34955264,
+      "sha256": "1af655d6fdea69934ca29039284e82bc9e46e3ee8309ee4bfbde61615cef669d"
+    }
+  },
+  "archive": {
+    "filename": "shaudi-rec-graph-v1-1.0.0.tar.xz",
+    "bytes": 27419984,
+    "sha256": "2a0a03c311c1df92e8e09ab2dcd23afdcd4b80e481f370406924dad318c52ec9",
+    "compression": "tar.xz (LZMA2 dict=8MB extreme=True, Apple Compression compatible)"
+  }
+}
