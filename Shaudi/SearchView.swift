@@ -262,6 +262,7 @@ struct SearchView: View {
     private var playlists: [Playlist]
 
     @StateObject private var viewModel = SearchViewModel()
+    @StateObject private var viewport = PreResolutionViewport(owner: "search", context: .search, limit: { $0.searchTargets })
     @State private var activeActions: Set<String> = []
     @State private var playRequestID: UUID?
     @State private var noticeMessage: String?
@@ -344,12 +345,11 @@ struct SearchView: View {
         }
         .onChange(of: viewModel.query) {
             noticeMessage = nil
-            playbackManager.cancelSearchPreResolution()
+            viewport.reset()
             viewModel.queryDidChange()
         }
-        .onChange(of: viewModel.results) {
-            playbackManager.preResolveSearchResults(viewModel.results)
-        }
+        .onAppear { viewport.attach(playbackManager) }
+        .onDisappear { viewport.reset() }
         .alert(
             "Couldn’t Complete Action",
             isPresented: Binding(
@@ -433,8 +433,9 @@ struct SearchView: View {
 
     private var resultsContent: some View {
         VStack(spacing: 12) {
-            ForEach(viewModel.visibleResults) { result in
+            ForEach(Array(viewModel.visibleResults.enumerated()), id: \.element.id) { index, result in
                 searchResultRow(result)
+                    .preResolvesWhileVisible(result.youtubeVideoID, order: index, in: viewport)
             }
 
             if viewModel.canShowMore {
@@ -623,7 +624,7 @@ struct SearchView: View {
     private func play(_ result: YouTubeSearchResult) {
         let searchQuery = viewModel.trimmedQuery
         playbackManager.prepareForManualSearchPlayback()
-        playbackManager.promoteSearchPreResolution(for: result.youtubeVideoID)
+        playbackManager.promotePreResolution(for: result.youtubeVideoID)
         let requestID = UUID()
         playRequestID = requestID
         beginAction(for: result)

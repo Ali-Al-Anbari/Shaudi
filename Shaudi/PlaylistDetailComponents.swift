@@ -243,6 +243,7 @@ struct PlaylistRecommendationsSectionView: View {
     let onAddToQueue: (ResolvedRecommendation) -> Void
     let onAddToPlaylist: (ResolvedRecommendation) -> Void
     let onReject: (ResolvedRecommendation) -> Void
+    var viewport: PreResolutionViewport?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -294,7 +295,7 @@ struct PlaylistRecommendationsSectionView: View {
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.vertical, 14)
             } else {
-                ForEach(result.visibleRecommendations, id: \.youtubeResult.youtubeVideoID) { item in
+                ForEach(Array(result.visibleRecommendations.enumerated()), id: \.element.youtubeResult.youtubeVideoID) { index, item in
                     PlaylistRecommendationRowView(
                         item: item,
                         onPlay: { onPlay(item) },
@@ -304,6 +305,7 @@ struct PlaylistRecommendationsSectionView: View {
                         onAddToPlaylist: { onAddToPlaylist(item) },
                         onReject: { onReject(item) }
                     )
+                    .preResolvesWhileVisible(item.youtubeResult.youtubeVideoID, order: index, in: viewport)
                 }
 
                 if let errorMessage, !result.visibleRecommendations.isEmpty {

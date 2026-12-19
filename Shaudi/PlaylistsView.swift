@@ -188,18 +188,9 @@ struct PlaylistDetailView: View {
     @State private var recommendationRequest = PlaylistRecommendationRequestState()
     @State private var recommendationRotation = 0
     @State private var quickAddErrorMessage: String?
-
-    private let warmupTrackLimit = 10
-
-    private struct PlaylistWarmupCandidate {
-        enum Source: String {
-            case statsPriority = "stats"
-            case playbackOrder = "playback-order"
-        }
-
-        let videoID: String
-        let source: Source
-    }
+    @StateObject private var recommendationViewport = PreResolutionViewport(
+        owner: "playlist.recommendations", context: .playlistRecommendations, priority: .background, limit: { $0.generous ? 3 : 2 }
+    )
 
     private var tracks: [Track] {
         playlist.tracksInPlaybackOrder
@@ -221,81 +212,6 @@ struct PlaylistDetailView: View {
 
     private var trackOrderSignature: [String] {
         PlaylistRecommendationMembershipSignature.value(for: tracks)
-    }
-
-    private func playlistWarmupCandidates(
-        for playbackOrder: [Track],
-        maxCount: Int
-    ) -> [PlaylistWarmupCandidate] {
-        let indexedTracks = Array(playbackOrder.enumerated())
-        let tracksWithHistory = indexedTracks
-            .filter {
-                $0.element.playCount > 0
-                    || $0.element.totalListenedDuration > 0
-                    || $0.element.lastPlayedAt != nil
-            }
-            .sorted { lhs, rhs in
-                let leftIndex = lhs.offset
-                let leftTrack = lhs.element
-                let rightIndex = rhs.offset
-                let rightTrack = rhs.element
-
-                if leftTrack.playCount != rightTrack.playCount {
-                    return leftTrack.playCount > rightTrack.playCount
-                }
-
-                if leftTrack.totalListenedDuration != rightTrack.totalListenedDuration {
-                    return leftTrack.totalListenedDuration > rightTrack.totalListenedDuration
-                }
-
-                switch (leftTrack.lastPlayedAt, rightTrack.lastPlayedAt) {
-                case let (leftDate?, rightDate?) where leftDate != rightDate:
-                    return leftDate > rightDate
-                case (.some, .none):
-                    return true
-                case (.none, .some):
-                    return false
-                default:
-                    break
-                }
-
-                return leftIndex < rightIndex
-            }
-
-        var seenVideoIDs: Set<String> = []
-        var candidates: [PlaylistWarmupCandidate] = []
-
-        func appendCandidate(_ track: Track, source: PlaylistWarmupCandidate.Source) {
-            guard candidates.count < maxCount else {
-                return
-            }
-
-            let videoID = track.youtubeVideoID
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !videoID.isEmpty, seenVideoIDs.insert(videoID).inserted else {
-                return
-            }
-
-            candidates.append(PlaylistWarmupCandidate(videoID: videoID, source: source))
-        }
-
-        for indexedTrack in tracksWithHistory {
-            appendCandidate(indexedTrack.element, source: .statsPriority)
-        }
-
-        for indexedTrack in indexedTracks {
-            appendCandidate(indexedTrack.element, source: .playbackOrder)
-        }
-
-        return candidates
-    }
-
-    private func logPlaylistWarmupCandidates(_ candidates: [PlaylistWarmupCandidate]) {
-#if DEBUG
-        let descriptions = candidates.map { "\($0.videoID):\($0.source.rawValue)" }
-            .joined(separator: ", ")
-        print("[PlaylistWarmup] selected=[\(descriptions)]")
-#endif
     }
 
     var body: some View {
@@ -375,7 +291,8 @@ struct PlaylistDetailView: View {
                                     let track = trackForRecommendation(item)
                                     playlistTrack = track
                                 },
-                                onReject: { item in handleRejectRecommendation(item) }
+                                onReject: { item in handleRejectRecommendation(item) },
+                                viewport: recommendationViewport
                             )
                         }
                         .listStyle(.plain)
@@ -421,12 +338,14 @@ struct PlaylistDetailView: View {
         }
         .onAppear {
             isPlaylistVisible = true
+            recommendationViewport.attach(playbackManager)
             updatePlaylistWarmup()
             loadRecommendations()
         }
         .onDisappear {
             isPlaylistVisible = false
-            playbackManager.cancelPlaylistWarmup()
+            playbackManager.releasePlaylistPreResolution()
+            recommendationViewport.reset()
             invalidateRecommendationRequests()
         }
         .onChange(of: trackOrderSignature) { _, _ in
@@ -450,7 +369,7 @@ struct PlaylistDetailView: View {
             if phase == .active {
                 updatePlaylistWarmup()
             } else if isPlaylistVisible {
-                playbackManager.cancelPlaylistWarmup()
+                playbackManager.releasePlaylistPreResolution()
             }
         }
         .toolbar {
@@ -805,29 +724,11 @@ struct PlaylistDetailView: View {
     }
 
     private func updatePlaylistWarmup() {
-        guard
-            isPlaylistVisible,
-            scenePhase == .active,
-            !playbackManager.hasActivePlaylistQueue(
-                for: playlist.persistentModelID
-            )
-        else {
+        guard isPlaylistVisible, scenePhase == .active else {
             return
         }
 
-        let effectiveOrder = playbackManager.effectivePlaylistOrder(
-            tracks,
-            playlistID: playlist.persistentModelID
-        )
-        let candidates = playlistWarmupCandidates(
-            for: effectiveOrder,
-            maxCount: warmupTrackLimit
-        )
-        logPlaylistWarmupCandidates(candidates)
-        playbackManager.warmPlaylist(
-            candidates.map(\.videoID),
-            playlistID: playlist.persistentModelID
-        )
+        playbackManager.preResolvePlaylistHeads(tracks, playlistID: playlist.persistentModelID)
     }
 
     private func prepareSelectedArtwork(_ selectedPhoto: PhotosPickerItem?) {
