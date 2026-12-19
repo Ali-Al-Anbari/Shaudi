@@ -120,6 +120,18 @@ nonisolated struct RecommendationSessionSteering: Equatable, Sendable {
     }
 }
 
+/// Radio's acoustic signal. Its own weights keep it independent of the artist and taste signals.
+nonisolated struct RecommendationAcousticProvider: Sendable {
+    var mode: @Sendable () -> RecommendationAcousticMode = { .current }
+    var allowsWork: @Sendable () -> Bool = {
+        RecommendationResourcePolicy.current.allowsOptionalChannels
+    }
+    var service: AcousticFeatureService = .shared
+    var weights = AcousticWeights.standard
+
+    static let live = RecommendationAcousticProvider()
+}
+
 // MARK: - Selection
 
 nonisolated enum RecommendationSelector {
@@ -287,17 +299,21 @@ nonisolated struct RecommendationEngine: Sendable {
     let cache: RecommendationChannelCache
     let budget: TimeInterval
     let hybrid: RecommendationHybridProvider
+    /// Radio only: playlists and Search never use acoustic signals. Off by default.
+    let acoustic: RecommendationAcousticProvider?
 
     init(
         services: RecommendationEngineServices = .live(),
         cache: RecommendationChannelCache = .shared,
         budget: TimeInterval = 6,
-        hybrid: RecommendationHybridProvider = .live
+        hybrid: RecommendationHybridProvider = .live,
+        acoustic: RecommendationAcousticProvider? = .live
     ) {
         self.services = services
         self.cache = cache
         self.budget = budget
         self.hybrid = hybrid
+        self.acoustic = acoustic
     }
 
     // Runs off the main actor and below playback in priority.
@@ -365,6 +381,15 @@ nonisolated struct RecommendationEngine: Sendable {
         ) {
             let adjustments = hybrid.adjustments
             context.extraSignals.append { adjustments[$0.artistKey] ?? 0 }
+        }
+        // Acoustic closeness from what is already cached; the lookups for what is not run later in the
+        // background. Nothing here waits for the network, and with the setting off it is skipped entirely.
+        if let acoustic, acoustic.mode() == .on, !pool.isEmpty {
+            let seed = AcousticCandidate(key: seedKey, artist: artist, title: title)
+            let shortlist = pool.prefix(60).map { AcousticCandidate(key: $0.songKey, artist: $0.artist, title: $0.title) }
+            let scores = await acoustic.service.scores(seed: seed, candidates: shortlist, weights: acoustic.weights)
+            if !scores.isEmpty { context.extraSignals.append { scores[$0.songKey] ?? 0 } }
+            if acoustic.allowsWork() { acoustic.service.scheduleEnrichment(seed: seed, candidates: shortlist) }
         }
         try Task.checkCancellation()
         // One read of the cooldown store for the whole shortlist.

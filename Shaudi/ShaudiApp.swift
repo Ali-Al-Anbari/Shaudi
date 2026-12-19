@@ -30,6 +30,7 @@ struct ShaudiApp: App {
                 // Unpacks and verifies the model shipped in the app, off the main actor, after launch.
                 try? await Task.sleep(for: .seconds(5))
                 await RecommendationBundleManager.shared.ensureBundledModel()
+                if RecommendationAcousticMode.current == .on { await AcousticFeatureService.shared.warm() }
             }
             .task {
                 try? await Task.sleep(for: .seconds(1.5))

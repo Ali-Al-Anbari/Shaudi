@@ -9,6 +9,7 @@ import SwiftUI
 // installed locally; nothing here uses the network.
 struct RecommendationModelSection: View {
     @AppStorage(RecommendationHybridMode.defaultsKey) private var modeRaw = RecommendationHybridMode.off.rawValue
+    @AppStorage(RecommendationAcousticMode.defaultsKey) private var acousticRaw = RecommendationAcousticMode.off.rawValue
     @State private var status = "Checking…"
     @State private var isInstalling = false
     @State private var learned = ""
@@ -20,6 +21,13 @@ struct RecommendationModelSection: View {
     var body: some View {
         Toggle("Use On-Device Model", isOn: isOn)
         Text("Adds a 150,000-artist taste model, included with the app, to Radio and playlist suggestions. It works offline and your listening never leaves this device. Off keeps the standard recommendations.")
+            .font(.footnote)
+            .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+        Toggle("Acoustic Matching (Experimental)", isOn: Binding(
+            get: { acousticRaw == RecommendationAcousticMode.on.rawValue },
+            set: { acousticRaw = ($0 ? RecommendationAcousticMode.on : .off).rawValue }
+        ))
+        Text("Lets Radio prefer songs that sound similar (energy, mood, tempo). Looks up song names and codes on ReccoBeats and Deezer in the background, never while a song is starting or buffering, and never sends audio or your listening history. Off by default.")
             .font(.footnote)
             .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
         Divider()

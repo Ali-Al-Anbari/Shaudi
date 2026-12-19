@@ -52,6 +52,13 @@ nonisolated struct DeezerRecommendationClient: Sendable {
         return nil
     }
 
+    // The ISRC of one named recording, for the acoustic feature service. Only a search hit whose artist and
+    // title both agree counts (AcousticIdentity); anything else is "unknown".
+    func isrc(artist: String, title: String) async throws -> String? {
+        let rows = try await rows(path: "search/track", query: ["q": "\(artist) \(title)", "limit": "8"])
+        return AcousticIdentity.isrc(in: rows, artist: artist, title: title)
+    }
+
     // The artist's own radio over-represents the artist, so the seed artist is dropped here
     // and what remains is the neighbourhood.
     func radio(for artist: Artist, excluding keys: Set<String>) async throws -> [RecommendationChannelItem] {
