@@ -35,6 +35,9 @@ nonisolated struct ListeningHistorySignalHygiene: OptionSet, Sendable {
     static let hadAudioInterruption = ListeningHistorySignalHygiene(rawValue: 4)
     static let wasRapidNavigationBurst = ListeningHistorySignalHygiene(rawValue: 8)
     static let wasUnattendedUnplayableSkip = ListeningHistorySignalHygiene(rawValue: 16)
+    /// A Radio station the listener told not to learn from. The play stays in the history and the stats;
+    /// it is left out of the taste profile and personalization.
+    static let excludedFromLearning = ListeningHistorySignalHygiene(rawValue: 32)
 }
 
 @Model
@@ -311,7 +314,9 @@ final class ListeningHistoryRecorder {
 #endif
             return []
         }
-        return entries.map { entry in
+        return entries.filter {
+            $0.signalHygieneFlagsRawValue & ListeningHistorySignalHygiene.excludedFromLearning.rawValue == 0
+        }.map { entry in
             RecommendationListeningEvent(
                 identity: ListeningHistoryStats.identity(for: entry),
                 listenedDuration: entry.listenedDuration,

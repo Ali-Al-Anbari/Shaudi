@@ -95,6 +95,14 @@ struct RecommendationRadioEpoch {
     }
 }
 
+/// Present only while a Radio station is playing; Search-started Radio never has one.
+struct RadioSessionContext {
+    let stationID: UUID
+    var tuning: RadioTuning
+    /// The station's own song. With high closeness every epoch is anchored here instead of on the last song played.
+    let seed: RecommendationSeed
+}
+
 struct RecommendationRadioSession {
     enum PlaybackAction {
         case replenish(epochID: UUID)
@@ -106,6 +114,7 @@ struct RecommendationRadioSession {
     private(set) var epoch: RecommendationRadioEpoch
     private(set) var globalPlayedSongIdentities: Set<SongIdentity>
     private(set) var steering = RecommendationSessionSteering()
+    private(set) var station: RadioSessionContext?
     private var featuresByIdentity: [SongIdentity: RecommendationCandidateFeatures] = [:]
     private var playedIdentityOrder: [SongIdentity]
     private var consumedVideoIDs: Set<String>
@@ -137,8 +146,40 @@ struct RecommendationRadioSession {
             return .replenish(epochID: epoch.id)
         }
 
-        epoch = RecommendationRadioEpoch(anchor: seed)
-        return .startNewEpoch(epochID: epoch.id, anchor: seed)
+        let anchor = pinnedAnchor(or: seed)
+        epoch = RecommendationRadioEpoch(anchor: anchor)
+        return .startNewEpoch(epochID: epoch.id, anchor: anchor)
+    }
+
+    private func pinnedAnchor(or seed: RecommendationSeed) -> RecommendationSeed {
+        guard let station, station.tuning.pinsAnchorToSeed else { return seed }
+        return station.seed
+    }
+
+    /// Ties the session to a station. Its recent songs count as already played, so a resumed station moves on.
+    mutating func attach(station context: RadioSessionContext, recentlyPlayed: [SongIdentity]) {
+        station = context
+        for identity in recentlyPlayed { recordPlayed(identity) }
+        if context.tuning.pinsAnchorToSeed, epoch.consumedRecommendationCount == 0 {
+            epoch = RecommendationRadioEpoch(anchor: context.seed)
+        }
+    }
+
+    mutating func forget(_ identities: [SongIdentity]) {
+        for identity in identities {
+            globalPlayedSongIdentities.remove(identity)
+            playedIdentityOrder.removeAll { $0 == identity }
+        }
+    }
+
+    mutating func updateTuning(_ tuning: RadioTuning) {
+        station?.tuning = tuning
+    }
+
+    /// A fresh epoch for the same session: used when the listener changes a station's settings.
+    mutating func restartEpoch(anchor: RecommendationSeed) -> UUID {
+        epoch = RecommendationRadioEpoch(anchor: pinnedAnchor(or: anchor))
+        return epoch.id
     }
 
     mutating func startEarlyEpochIfPossible(
@@ -147,6 +188,7 @@ struct RecommendationRadioSession {
         guard epoch.consumedRecommendationCount > 0 else {
             return nil
         }
+        let anchor = pinnedAnchor(or: anchor)
         epoch = RecommendationRadioEpoch(anchor: anchor)
         return .startNewEpoch(epochID: epoch.id, anchor: anchor)
     }
@@ -176,6 +218,8 @@ struct RecommendationRadioSession {
     /// Records how the user reacted to a Radio song and re-ranks what has not played yet.
     /// Returns true when two clear early skips in a row mean the queue should be revisited.
     mutating func recordSteering(_ outcome: RecommendationSessionSteering.Outcome, for identity: SongIdentity) -> Bool {
+        // A station can opt out of adapting to the session.
+        guard station?.tuning.adaptiveSteering != false else { return false }
         steering.record(
             outcome,
             features: featuresByIdentity[identity],

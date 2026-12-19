@@ -71,6 +71,9 @@ nonisolated enum RecommendationHybrid {
         let seed: [String: Double]
         let taste: [String: Double]
         let avoid: [String: Double]
+        /// Rank of each artist's listener count within the pool, 0 (least known) to 1 (best known). Artists
+        /// the model does not know are absent, so they stay neutral.
+        let popularity: [String: Double]
     }
 
     /// Computes adjustments for the artists in `pool`. Returns nil whenever the model, the seed or the
@@ -99,13 +102,13 @@ nonisolated enum RecommendationHybrid {
         guard let seedVector else { provider.report?(report); return nil }
 
         // One lookup per distinct artist in the pool.
-        struct Candidate { let unit: [Float]; let row: Int? }
+        struct Candidate { let unit: [Float]; let row: Int?; let listenUsers: Int? }
         var candidates: [String: Candidate] = [:]
         for entry in pool where candidates[entry.artistKey] == nil {
             if let found = model.artist(name: entry.artist) {
-                candidates[entry.artistKey] = Candidate(unit: model.unitVector(row: found.row), row: found.row)
+                candidates[entry.artistKey] = Candidate(unit: model.unitVector(row: found.row), row: found.row, listenUsers: found.listenUsers)
             } else if let projected = RecommendationTasteStore.synthesized(entry.features, in: model) {
-                candidates[entry.artistKey] = Candidate(unit: projected, row: nil)
+                candidates[entry.artistKey] = Candidate(unit: projected, row: nil, listenUsers: nil)
             }
         }
         report.candidates = Set(pool.map(\.artistKey)).count
@@ -161,6 +164,9 @@ nonisolated enum RecommendationHybrid {
         }
         report.milliseconds = Date().timeIntervalSince(started) * 1000
         provider.report?(report)
-        return Result(adjustments: adjustments, seed: seedSignal, taste: tasteSignal, avoid: avoidSignal)
+        let known = candidates.compactMap { key, value in value.listenUsers.map { (key, $0) } }.sorted { $0.1 < $1.1 }
+        var popularity: [String: Double] = [:]
+        for (rank, item) in known.enumerated() { popularity[item.0] = known.count > 1 ? Double(rank) / Double(known.count - 1) : 0.5 }
+        return Result(adjustments: adjustments, seed: seedSignal, taste: tasteSignal, avoid: avoidSignal, popularity: popularity)
     }
 }

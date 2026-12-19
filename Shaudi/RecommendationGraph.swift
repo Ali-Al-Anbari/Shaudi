@@ -414,7 +414,7 @@ nonisolated enum RecommendationGraphSelector {
             // edges are weighted down because album listening inflates them.
             var signal = (1 / (rankConstant + Double(rank))) / (1 / (rankConstant + 1))
             if sameCredit { signal *= weights.sameArtist }
-            if weights.discovery > 0 { signal *= pow(Double(max(recording.listenUsers, 1)), -weights.discovery) / pow(Double(max(seed.listenUsers, 1)), -weights.discovery) }
+            if weights.discovery != 0 { signal *= pow(Double(max(recording.listenUsers, 1)), -weights.discovery) / pow(Double(max(seed.listenUsers, 1)), -weights.discovery) }
             kept.append(GraphCandidate(recording: recording, rank: rank, weight: Double(neighbor.weight) / 255, sameArtist: sameCredit, signal: min(signal, 1.25)))
             if kept.count >= limit { break }
         }

@@ -144,6 +144,10 @@ nonisolated enum RecommendationSelector {
         var steering: RecommendationSessionSteering = .init()
         var songFatigue: [String: Double] = [:]
         var artistFatigue: [String: Double] = [:]
+        /// Radio stations tune these; everything else keeps the defaults.
+        var lambda = RecommendationSelector.lambda
+        var artistWindow = RecommendationSelector.artistWindow
+        var repetitionScale = 1.0
         // Extension point for later signals (embedding similarity, acoustic similarity).
         // Each returns a small additive relevance; absent signals cost nothing.
         var extraSignals: [@Sendable (RecommendationPoolEntry) -> Double] = []
@@ -154,8 +158,8 @@ nonisolated enum RecommendationSelector {
     static func relevance(_ entry: RecommendationPoolEntry, context: Context) -> Double {
         var value = entry.features.relevance + semanticBoost(entry.features, seed: context.seedFeatures)
         value += context.steering.adjustment(for: entry.features, artistKey: entry.artistKey)
-        value -= 0.35 * (context.songFatigue[entry.songKey] ?? 0)
-        value -= 0.25 * (context.artistFatigue[entry.artistKey] ?? 0)
+        value -= 0.35 * context.repetitionScale * (context.songFatigue[entry.songKey] ?? 0)
+        value -= 0.25 * context.repetitionScale * (context.artistFatigue[entry.artistKey] ?? 0)
         if context.seedArtistKeys.contains(entry.artistKey) { value -= 0.12 }
         for signal in context.extraSignals { value += signal(entry) }
         return value
@@ -204,14 +208,14 @@ nonisolated enum RecommendationSelector {
         }.sorted { $0.relevance > $1.relevance }.prefix(150).map { $0 }
         var selected: [RecommendationPoolEntry] = []
         while selected.count < limit, !remaining.isEmpty {
-            let recent = Set(selected.suffix(artistWindow - 1).map(\.artistKey))
+            let recent = Set(selected.suffix(context.artistWindow - 1).map(\.artistKey))
             var best = -1
             var bestScore = -Double.infinity
             var bestRelaxed = -1
             var bestRelaxedScore = -Double.infinity
             for index in remaining.indices {
                 let item = remaining[index]
-                let value = lambda * item.relevance - (1 - lambda) * item.redundancy
+                let value = context.lambda * item.relevance - (1 - context.lambda) * item.redundancy
                 if value > bestRelaxedScore { bestRelaxed = index; bestRelaxedScore = value }
                 if !recent.contains(item.entry.artistKey), value > bestScore { best = index; bestScore = value }
             }
@@ -326,8 +330,25 @@ nonisolated struct RecommendationEngine: Sendable {
         artist: String,
         title: String,
         steering: RecommendationSessionSteering = .init(),
-        limit: Int = RecommendationRadioPolicy.candidatePoolSize
+        limit: Int = RecommendationRadioPolicy.candidatePoolSize,
+        tuning: RadioTuning? = nil
     ) async throws -> [LastFMSimilarTrack] {
+        // A station's own tuning decides which intelligence sources run and how much each counts. Without one
+        // (Search, playlists, plain Radio) the global settings and validated weights apply exactly as before.
+        let profile = tuning.map(RadioRankingProfile.init)
+        var hybrid = self.hybrid
+        var graph = self.graph
+        var acoustic = self.acoustic
+        var steering = steering
+        if let profile {
+            hybrid.mode = { profile.useArtistModel ? .hybrid : .off }
+            hybrid.weights = profile.hybrid
+            graph?.mode = { profile.useGraph ? .on : .off }
+            graph?.weights = profile.graph
+            acoustic?.mode = { profile.useAcoustic ? .on : .off }
+            acoustic?.weights = profile.acoustic
+            if tuning?.adaptiveSteering == false { steering = .init() }
+        }
         let seedKey = SongNormalization.text(artist) + "\u{1F}" + SongNormalization.baseTitle(title)
         let cacheKey = "pool2|" + seedKey
         var pool: [RecommendationPoolEntry]
@@ -381,9 +402,17 @@ nonisolated struct RecommendationEngine: Sendable {
         }
         try Task.checkCancellation()
 
+        if let profile, profile.liveScale != 1 {
+            for index in pool.indices { pool[index].features.relevance *= profile.liveScale }
+        }
         var context = RecommendationSelector.Context(
             seedArtistKeys: seedArtistKeys, seedFeatures: seedFeatures, steering: steering
         )
+        if let profile {
+            context.lambda = profile.lambda
+            context.artistWindow = profile.artistWindow
+            context.repetitionScale = profile.repetitionAvoidance
+        }
         // Off by default and a no-op without an installed model: the Phase 2 pool and ranking
         // are used exactly as they are. No network request is made on this path.
         if let hybrid = await RecommendationHybrid.adjustments(
@@ -392,6 +421,11 @@ nonisolated struct RecommendationEngine: Sendable {
         ) {
             let adjustments = hybrid.adjustments
             context.extraSignals.append { adjustments[$0.artistKey] ?? 0 }
+            // Discovery: above the midpoint, lesser-known artists (within this pool) gain; below it, the well known do.
+            if let profile, abs(profile.novelty) > 0.001 {
+                let popularity = hybrid.popularity, novelty = profile.novelty
+                context.extraSignals.append { entry in popularity[entry.artistKey].map { novelty * (0.5 - $0) } ?? 0 }
+            }
         }
         // Acoustic closeness from what is already cached; the lookups for what is not run later in the
         // background. Nothing here waits for the network, and with the setting off it is skipped entirely.

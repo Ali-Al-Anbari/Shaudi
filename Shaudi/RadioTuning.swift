@@ -1,0 +1,180 @@
+//
+//  RadioTuning.swift
+//  Shaudi
+//
+
+import Foundation
+
+// What a listener can ask of a Radio station, and how each request changes ranking.
+//
+// Seven numbers in 0...1 and two switches. Four are everyday controls (closeness, personal taste, discovery,
+// variety); three are per-source influences (song graph, artist model, acoustic) that live under "Advanced Options".
+// 0.5 on an influence is the weight the engine was validated with, 0 turns the source off, 1 doubles it.
+// Every number reaches ranking through `RadioRankingProfile`, which is pure and tested, so a control that does
+// nothing cannot ship unnoticed.
+
+nonisolated enum RadioPreset: String, Codable, CaseIterable, Sendable, Identifiable {
+    case sameVibe, balanced, discovery, personal
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .sameVibe: "Same Vibe"
+        case .balanced: "Balanced"
+        case .discovery: "Discovery"
+        case .personal: "Personal"
+        }
+    }
+
+    var tagline: String {
+        switch self {
+        case .sameVibe: "Stays in the song’s world. Close in sound, familiar names."
+        case .balanced: "A steady mix of the familiar and the new."
+        case .discovery: "Drifts outward toward artists you haven’t met."
+        case .personal: "Leans on what you already love."
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .sameVibe: "waveform"
+        case .balanced: "circle.lefthalf.filled"
+        case .discovery: "sparkles"
+        case .personal: "heart.fill"
+        }
+    }
+
+    var tuning: RadioTuning {
+        switch self {
+        case .sameVibe:
+            RadioTuning(preset: self, closeness: 0.90, personalTaste: 0.35, discovery: 0.20, variety: 0.30,
+                        songInfluence: 0.70, artistInfluence: 0.50, acousticInfluence: 0.80)
+        case .balanced:
+            RadioTuning(preset: self, closeness: 0.50, personalTaste: 0.50, discovery: 0.50, variety: 0.50,
+                        songInfluence: 0.50, artistInfluence: 0.50, acousticInfluence: 0.50)
+        case .discovery:
+            RadioTuning(preset: self, closeness: 0.35, personalTaste: 0.35, discovery: 0.90, variety: 0.70,
+                        songInfluence: 0.50, artistInfluence: 0.35, acousticInfluence: 0.35)
+        case .personal:
+            RadioTuning(preset: self, closeness: 0.50, personalTaste: 0.95, discovery: 0.30, variety: 0.50,
+                        songInfluence: 0.40, artistInfluence: 0.80, acousticInfluence: 0.40)
+        }
+    }
+}
+
+nonisolated struct RadioTuning: Codable, Equatable, Sendable {
+    var preset: RadioPreset = .balanced
+    /// How tightly every pick stays tied to the station's song. Low lets Radio wander from song to song.
+    var closeness = 0.50
+    /// How much the listener's own taste outweighs the song's neighbourhood.
+    var personalTaste = 0.50
+    /// Low favours well-known artists, high favours lesser-known ones.
+    var discovery = 0.50
+    /// How hard Radio works to avoid the same artist and the same sound twice in a row.
+    var variety = 0.50
+    /// The recording graph: songs listeners play around this song.
+    var songInfluence = 0.50
+    /// The artist model: artists listeners share.
+    var artistInfluence = 0.50
+    /// Sound: energy, mood, rhythm and texture.
+    var acousticInfluence = 0.50
+    /// Re-ranks what's next from your skips and replays while you listen.
+    var adaptiveSteering = true
+    /// Lets plays on this station shape your taste profile.
+    var learnFromStation = true
+
+    static let standard = RadioPreset.balanced.tuning
+
+    /// Clamped so a stored or imported value can never push a weight out of range.
+    var clamped: RadioTuning {
+        var copy = self
+        func unit(_ value: Double) -> Double { value.isFinite ? min(1, max(0, value)) : 0.5 }
+        copy.closeness = unit(closeness); copy.personalTaste = unit(personalTaste)
+        copy.discovery = unit(discovery); copy.variety = unit(variety)
+        copy.songInfluence = unit(songInfluence); copy.artistInfluence = unit(artistInfluence)
+        copy.acousticInfluence = unit(acousticInfluence)
+        return copy
+    }
+
+    /// True when the numbers still match the preset they started from.
+    var matchesPreset: Bool {
+        let base = preset.tuning
+        let pairs = [(closeness, base.closeness), (personalTaste, base.personalTaste), (discovery, base.discovery),
+                     (variety, base.variety), (songInfluence, base.songInfluence),
+                     (artistInfluence, base.artistInfluence), (acousticInfluence, base.acousticInfluence)]
+        return pairs.allSatisfy { abs($0 - $1) < 0.005 }
+    }
+
+    /// Applies a preset's sliders and keeps the two switches the listener chose.
+    func applying(_ preset: RadioPreset) -> RadioTuning {
+        var next = preset.tuning
+        next.adaptiveSteering = adaptiveSteering
+        next.learnFromStation = learnFromStation
+        return next
+    }
+
+    /// The station keeps every pick tied to its own song, not to whatever played last.
+    var pinsAnchorToSeed: Bool { closeness >= 0.65 }
+
+    /// Compared on what ranking sees, not on the preset label.
+    func sameRanking(as other: RadioTuning) -> Bool {
+        var lhs = clamped, rhs = other.clamped
+        lhs.preset = .balanced; rhs.preset = .balanced
+        return lhs == rhs
+    }
+}
+
+/// The weights the engine actually uses for one request.
+nonisolated struct RadioRankingProfile: Equatable, Sendable {
+    /// Scales the live providers' relevance for the seed, and the graph's, which is merged into it first.
+    var liveScale: Double
+    var hybrid: RecommendationHybridWeights
+    var useArtistModel: Bool
+    var graph: RecommendationGraphWeights
+    var useGraph: Bool
+    var acoustic: AcousticWeights
+    var useAcoustic: Bool
+    /// Additive weight on "less well known than the rest of the pool" (negative favours the well known).
+    var novelty: Double
+    /// Multiplies how strongly recently played songs and artists are pushed down.
+    var repetitionAvoidance: Double
+    var lambda: Double
+    var artistWindow: Int
+
+    init(_ tuning: RadioTuning) {
+        let t = tuning.clamped
+        // Everything derived from the seed shares one factor: 0.2x at closeness 0, 1x at the midpoint, 1.8x at 1.
+        let seed = 0.2 + 1.6 * t.closeness
+        let song = 2 * t.songInfluence, artist = 2 * t.artistInfluence
+        // Sound is a deliberately small signal at its validated weight, so the top half of its slider reaches 3x.
+        let acousticFactor = t.acousticInfluence <= 0.5 ? 2 * t.acousticInfluence : 1 + 4 * (t.acousticInfluence - 0.5)
+        let personal = 2 * t.personalTaste
+
+        liveScale = seed
+        useArtistModel = t.artistInfluence > 0.001
+        let hybridBase = RecommendationHybridWeights.standard
+        hybrid = RecommendationHybridWeights(
+            seed: hybridBase.seed * artist * seed,
+            taste: hybridBase.taste * artist * personal,
+            avoid: hybridBase.avoid * artist * personal
+        )
+        useGraph = t.songInfluence > 0.001
+        var graphWeights = RecommendationGraphWeights.standard
+        graphWeights.relationship *= song
+        // Below the midpoint, favour what is already popular; above it, lesser-known songs.
+        let lean = 2 * t.discovery - 1
+        graphWeights.discovery = lean >= 0 ? 0.2 * lean : 0.1 * lean
+        graph = graphWeights
+        useAcoustic = t.acousticInfluence > 0.001
+        let base = AcousticWeights.standard
+        acoustic = AcousticWeights(
+            timbre: base.timbre * acousticFactor * seed, energy: base.energy * acousticFactor * seed,
+            mood: base.mood * acousticFactor * seed, rhythm: base.rhythm * acousticFactor * seed
+        )
+        novelty = 0.5 * lean
+        repetitionAvoidance = 0.6 + 0.8 * t.variety
+        lambda = 0.90 - 0.36 * t.variety
+        artistWindow = 4 + Int((t.variety * 4).rounded())
+    }
+}

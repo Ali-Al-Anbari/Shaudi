@@ -773,7 +773,8 @@ struct RecommendationService {
         excludingVideoIDs: Set<String>,
         excludingSongIdentities: Set<RecommendationSongIdentity>,
         context: RecommendationResolutionContext,
-        steering: RecommendationSessionSteering = .init()
+        steering: RecommendationSessionSteering = .init(),
+        tuning: RadioTuning? = nil
     ) async throws -> RecommendationBatch {
         let seedArtist = seed.cleanedArtist
         let seedTitle = seed.cleanedTitle
@@ -788,7 +789,8 @@ struct RecommendationService {
         let ranked = try await rankedCandidates(
             for: seed,
             excludingSongIdentities: excludingSongIdentities,
-            steering: steering
+            steering: steering,
+            tuning: tuning
         )
 #if DEBUG
         print("[Recommendations] candidates after diversity=\(ranked.count)")
@@ -1132,7 +1134,8 @@ struct RecommendationService {
     func rankedCandidates(
         for seed: RecommendationSeed,
         excludingSongIdentities: Set<RecommendationSongIdentity>,
-        steering: RecommendationSessionSteering = .init()
+        steering: RecommendationSessionSteering = .init(),
+        tuning: RadioTuning? = nil
     ) async throws -> [RankedSong] {
         if let radioEngine {
             // Radio's own engine replaces the Last.fm-first path entirely.
@@ -1141,7 +1144,8 @@ struct RecommendationService {
                 candidates = try await radioEngine.candidates(
                     artist: seed.cleanedArtist,
                     title: seed.cleanedTitle,
-                    steering: steering
+                    steering: steering,
+                    tuning: tuning
                 )
             } catch is CancellationError {
                 throw CancellationError()
