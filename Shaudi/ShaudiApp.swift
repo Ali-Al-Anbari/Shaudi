@@ -31,6 +31,7 @@ struct ShaudiApp: App {
                 try? await Task.sleep(for: .seconds(5))
                 await RecommendationBundleManager.shared.ensureBundledModel()
                 if RecommendationAcousticMode.current == .on { await AcousticFeatureService.shared.warm() }
+                if RecommendationGraphMode.current == .on { await RecommendationGraphManager.shared.ensureBundledGraph() }
             }
             .task {
                 try? await Task.sleep(for: .seconds(1.5))

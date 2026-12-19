@@ -301,19 +301,23 @@ nonisolated struct RecommendationEngine: Sendable {
     let hybrid: RecommendationHybridProvider
     /// Radio only: playlists and Search never use acoustic signals. Off by default.
     let acoustic: RecommendationAcousticProvider?
+    /// Radio only, like the acoustic signal. Off by default.
+    let graph: RecommendationGraphProvider?
 
     init(
         services: RecommendationEngineServices = .live(),
         cache: RecommendationChannelCache = .shared,
         budget: TimeInterval = 6,
         hybrid: RecommendationHybridProvider = .live,
-        acoustic: RecommendationAcousticProvider? = .live
+        acoustic: RecommendationAcousticProvider? = .live,
+        graph: RecommendationGraphProvider? = .live
     ) {
         self.services = services
         self.cache = cache
         self.budget = budget
         self.hybrid = hybrid
         self.acoustic = acoustic
+        self.graph = graph
     }
 
     // Runs off the main actor and below playback in priority.
@@ -326,7 +330,7 @@ nonisolated struct RecommendationEngine: Sendable {
     ) async throws -> [LastFMSimilarTrack] {
         let seedKey = SongNormalization.text(artist) + "\u{1F}" + SongNormalization.baseTitle(title)
         let cacheKey = "pool2|" + seedKey
-        let pool: [RecommendationPoolEntry]
+        var pool: [RecommendationPoolEntry]
         var seedFeatures = RecommendationCandidateFeatures()
         var seedArtistKeys: Set<String> = [SongNormalization.text(artist)]
 
@@ -367,6 +371,13 @@ nonisolated struct RecommendationEngine: Sendable {
             seedArtistKeys.formUnion(cached.seedArtistKeys)
         } else {
             pool = []
+        }
+        try Task.checkCancellation()
+
+        // Song-level neighbours from the on-device graph join the live pool as one more calibrated channel.
+        // Off by default; a seed the graph does not know, or no installed graph, leaves the pool as it was.
+        if let graph, !pool.isEmpty {
+            pool = await graph.merged(pool: pool, artist: artist, title: title, aliases: Array(seedArtistKeys))
         }
         try Task.checkCancellation()
 

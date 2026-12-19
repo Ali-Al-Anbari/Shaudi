@@ -359,7 +359,7 @@ final class PlaylistRecommendationService {
         rejectionStore: PlaylistRejectionStore,
         cache: PlaylistRecommendationCache
     ) {
-        let engine = RecommendationEngine(hybrid: .playlist, acoustic: nil)
+        let engine = RecommendationEngine(hybrid: .playlist, acoustic: nil, graph: nil)
         let recService = RecommendationService(
             feedbackStore: feedbackStore,
             personalizationStore: personalizationStore
