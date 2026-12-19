@@ -22,6 +22,8 @@ private func benchPercentile(_ values: [Double], _ p: Double) -> Double {
     return sorted[min(sorted.count - 1, Int(Double(sorted.count - 1) * p))]
 }
 
+private func ms(_ value: Double) -> String { value.isFinite ? String(Int(value)) : "n/a" }
+
 private func benchCPUSeconds() -> Double {
     var usage = rusage()
     getrusage(RUSAGE_SELF, &usage)
@@ -169,7 +171,7 @@ final class PreResolutionBenchmarkTests: XCTestCase {
     }
 
     private func line(_ name: String, _ values: [Double]) -> String {
-        "n=\(values.count) median=\(Int(benchPercentile(values, 0.5))) p95=\(Int(benchPercentile(values, 0.95))) ms [\(name)]"
+        "n=\(values.count) median=\(ms(benchPercentile(values, 0.5))) p95=\(ms(benchPercentile(values, 0.95))) ms [\(name)]"
     }
 
     // MARK: Cold vs pre-resolved, by location
@@ -208,16 +210,16 @@ final class PreResolutionBenchmarkTests: XCTestCase {
             for location in Location.allCases {
                 for isWarm in (round % 2 == 0 ? [false, true] : [true, false]) {
                     let trial = await runTrial(location, warm: isWarm, pool: nextPool(), container: container)
-                    guard let ms = trial.tapMs else { failures += 1; continue }
+                    guard let tap = trial.tapMs else { failures += 1; print("[preres-bench] round \(round + 1) \(location.rawValue) \(isWarm ? "warm" : "cold") FAILED to start within 25 s"); continue }
                     if isWarm {
-                        warm[location, default: []].append(ms)
+                        warm[location, default: []].append(tap)
                         warmBytes[location, default: []].append(Double(trial.bytes))
                         if let r = trial.resolveMs { resolve[location, default: []].append(r) }
                     } else {
-                        cold[location, default: []].append(ms)
+                        cold[location, default: []].append(tap)
                         coldBytes[location, default: []].append(Double(trial.bytes))
                     }
-                    print("[preres-bench] round \(round + 1) \(location.rawValue) \(isWarm ? "warm" : "cold") tap=\(Int(ms)) resolve=\(trial.resolveMs.map { Int($0) } ?? -1) bytes=\(trial.bytes)")
+                    print("[preres-bench] round \(round + 1) \(location.rawValue) \(isWarm ? "warm" : "cold") tap=\(Int(tap)) resolve=\(trial.resolveMs.map { Int($0) } ?? -1) bytes=\(trial.bytes)")
                 }
             }
         }
@@ -227,9 +229,9 @@ final class PreResolutionBenchmarkTests: XCTestCase {
         for location in Location.allCases {
             let c = cold[location] ?? [], w = warm[location] ?? []
             let delta = benchPercentile(c, 0.5) - benchPercentile(w, 0.5)
-            print("[preres-bench] \(location.rawValue): \(line("cold", c)) | \(line("pre-resolved", w)) | median saved=\(Int(delta)) ms | background resolve median=\(Int(benchPercentile(resolve[location] ?? [], 0.5))) ms | bytes cold median=\(Int(benchPercentile(coldBytes[location] ?? [], 0.5))) warm median=\(Int(benchPercentile(warmBytes[location] ?? [], 0.5)))")
+            print("[preres-bench] \(location.rawValue): \(line("cold", c)) | \(line("pre-resolved", w)) | median saved=\(ms(delta)) ms | background resolve median=\(ms(benchPercentile(resolve[location] ?? [], 0.5))) ms | bytes cold median=\(ms(benchPercentile(coldBytes[location] ?? [], 0.5))) warm median=\(ms(benchPercentile(warmBytes[location] ?? [], 0.5)))")
         }
-        print("[preres-bench] main-thread stall p99=\(Int(benchPercentile(stalls.gaps, 0.99))) ms max=\(Int(stalls.gaps.max() ?? 0)) ms; cpu=\(String(format: "%.2f", (benchCPUSeconds() - cpuStart) / wall)) cores; memory \(Int(memoryStart))→\(Int(benchResidentMegabytes())) MB")
+        print("[preres-bench] main-thread stall p99=\(ms(benchPercentile(stalls.gaps, 0.99))) ms max=\(ms(stalls.gaps.max() ?? 0)) ms; cpu=\(String(format: "%.2f", (benchCPUSeconds() - cpuStart) / wall)) cores; memory \(Int(memoryStart))→\(Int(benchResidentMegabytes())) MB")
         XCTAssertFalse(warm.isEmpty, "no warm trial produced a measurement")
     }
 
@@ -268,7 +270,7 @@ final class PreResolutionBenchmarkTests: XCTestCase {
         }
         let freshDelta = benchPercentile(fresh["flood"] ?? [], 0.5) - benchPercentile(fresh["clean"] ?? [], 0.5)
         let cachedDelta = benchPercentile(cached["flood"] ?? [], 0.5) - benchPercentile(cached["clean"] ?? [], 0.5)
-        print("[preres-bench] BUDGET network=\(network) fresh \(line("clean", fresh["clean"] ?? [])) vs \(line("flood", fresh["flood"] ?? [])) delta=\(Int(freshDelta)) ms (budget +100); cached \(line("clean", cached["clean"] ?? [])) vs \(line("flood", cached["flood"] ?? [])) delta=\(Int(cachedDelta)) ms (budget +20)")
+        print("[preres-bench] BUDGET network=\(network) fresh \(line("clean", fresh["clean"] ?? [])) vs \(line("flood", fresh["flood"] ?? [])) delta=\(ms(freshDelta)) ms (budget +100); cached \(line("clean", cached["clean"] ?? [])) vs \(line("flood", cached["flood"] ?? [])) delta=\(ms(cachedDelta)) ms (budget +20)")
         XCTAssertFalse((fresh["flood"] ?? []).isEmpty)
     }
 
@@ -306,7 +308,7 @@ final class PreResolutionBenchmarkTests: XCTestCase {
         let wall = Date().timeIntervalSince(wallStart)
         let stats = manager.preResolutionStats()["search"]
         print("[preres-bench] CHURN network=\(await networkKind()) started during typing=\(duringTyping?.started ?? 0) after settle started=\(stats?.started ?? 0) completed=\(stats?.completed ?? 0) failed=\(stats?.failed ?? 0) cancelled=\(stats?.cancelled ?? 0)")
-        print("[preres-bench] CHURN playback samples not playing=\(stalls.notPlaying)/\(stalls.samples); main-thread stall p99=\(Int(benchPercentile(stalls.gaps, 0.99))) ms max=\(Int(stalls.gaps.max() ?? 0)) ms; cpu=\(String(format: "%.2f", (benchCPUSeconds() - cpuStart) / wall)) cores; memory \(Int(memoryStart))→\(Int(benchResidentMegabytes())) MB; bytes=\(benchInterfaceBytes() &- bytesStart)")
+        print("[preres-bench] CHURN playback samples not playing=\(stalls.notPlaying)/\(stalls.samples); main-thread stall p99=\(ms(benchPercentile(stalls.gaps, 0.99))) ms max=\(ms(stalls.gaps.max() ?? 0)) ms; cpu=\(String(format: "%.2f", (benchCPUSeconds() - cpuStart) / wall)) cores; memory \(Int(memoryStart))→\(Int(benchResidentMegabytes())) MB; bytes=\(benchInterfaceBytes() &- bytesStart)")
         XCTAssertEqual(duringTyping?.started ?? 0, 0, "debounced typing must not start any resolution")
         manager.stop()
     }
