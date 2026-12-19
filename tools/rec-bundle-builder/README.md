@@ -108,3 +108,45 @@ python3 -I repackage_xz.py --dist dist --out dist/release
 Copy the `.tar.xz` and `manifest.json` (renamed `rec-model-manifest.json`) into
 `Shaudi/RecommendationModel/`; the app installs the model from its own bundle. See
 `docs/recommendations/phase-3.2-ios-integration.md`.
+
+---
+
+## Phase 4.1 Sparse Recording Relationship Graph (`shaudi-rec-graph-v1`)
+
+Reproducible offline pipeline for training, evaluating (`200k` vs. `300k` under strict `listened_at` temporal separation), and packaging Shaudi's memory-mapped sparse recording graph (`BM25-ItemKNN + Session NPMI`, `K=24`, cross-artist balanced) as an iOS app-bundle-ready deterministic `tar.xz` archive.
+
+### Commands
+
+```bash
+cd tools/rec-bundle-builder
+
+# 1. Stream 15 consecutive daily Spark dumps (strictly organic listens, deletes raw tars immediately)
+PYTHONPATH=. .venv/bin/python -u build_rec_graph.py --stage ingest
+
+# 2. Run strict listened_at temporal evaluation comparing 200,000 vs 300,000 recordings
+PYTHONPATH=. .venv/bin/python -u build_rec_graph.py --stage eval
+
+# 3. Train winning 200,000-recording K=24 configuration on full 15-day window & package iOS tar.xz
+PYTHONPATH=. .venv/bin/python -u build_rec_graph.py --stage train_package \
+  --target-recordings 200000 --cap-k 24 --max-same-artist 4 --max-per-other-artist 2
+
+# 4. Independent Python archive, strict ustar, SHA-256, SQLite, and CSR verification
+PYTHONPATH=. .venv/bin/python -u build_rec_graph.py --stage verify
+
+# 5. Unit tests & standalone native Swift Compression + SQLite3 + mmap verifier
+PYTHONPATH=. .venv/bin/python tests/test_rec_graph.py
+swiftc -O verify_swift_rec_graph.swift -o work/rec_graph/verify_swift_rec_graph -lsqlite3
+./work/rec_graph/verify_swift_rec_graph dist/rec-graph-manifest.json dist/shaudi-rec-graph-v1-1.0.0.tar.xz results/swift_rec_graph_verification.json
+```
+
+### Outputs
+
+- **Committed Reports (`results/`):**
+  - `rec_graph_provenance.json` — 15-day ListenBrainz Spark SHA-256 hashes and organic pool statistics.
+  - `rec_graph_200k_vs_300k_eval.json` — strict temporal `200k` vs. `300k` accuracy, diversity, coverage, and storage comparison.
+  - `rec_graph_manifest.json` — versioned bundle manifest (`rec_graph.csr`, `rec_catalog.sqlite`, `.tar.xz` SHA-256).
+  - `rec_graph_telemetry.json` — measured per-stage peak RSS, CPU %, peak working disk, and wall-clock duration.
+  - `rec_graph_verification.json` & `swift_rec_graph_verification.json` — Python & native Swift verification reports.
+- **Generated iOS App-Bundle Artifacts (`dist/`, gitignored):**
+  - `dist/shaudi-rec-graph-v1-1.0.0.tar.xz` — deterministic `USTAR_FORMAT` LZMA2 (`8 MB` dict) archive for `Shaudi/RecommendationModel/`.
+  - `dist/rec-graph-manifest.json` — release manifest shipped alongside the `.tar.xz`.

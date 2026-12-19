@@ -16,6 +16,7 @@ raw/
 
 # Built binary artifacts & packaged bundles (distributed via releases, not Git)
 dist/
+*.csr
 *.i8
 *.f16
 *.f32
@@ -24,5 +25,6 @@ dist/
 *.sqlite-journal
 *.sqlite-wal
 *.sqlite-shm
+*.xz
 *.zst
 *.log
