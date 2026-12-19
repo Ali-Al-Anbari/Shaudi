@@ -390,7 +390,7 @@ enum ArtworkStorage {
 
         if
             let data = playlistGIFData(for: artworkID),
-            let image = animatedGIFImage(from: data)
+            let image = animatedGIFImage(from: data, maximumEdge: playlistOutputSize.width)
         {
             let crop = playlistCrop(for: artworkID) ?? .default
             let media = PlaylistCoverMedia.animatedGIF(image, crop: crop)
@@ -428,7 +428,7 @@ enum ArtworkStorage {
                 maximumMegabytes: maximumPlaylistGIFSize / 1_024 / 1_024
             )
         }
-        guard isGIFData(data), let image = animatedGIFImage(from: data) else {
+        guard isGIFData(data), let image = animatedGIFImage(from: data, maximumEdge: playlistOutputSize.width) else {
             throw ArtworkStorageError.invalidGIF
         }
 
@@ -491,7 +491,7 @@ enum ArtworkStorage {
         let gifURL = directoryURL.appendingPathComponent(trackCoverGIFFilename(for: coverID))
         if
             let data = try? Data(contentsOf: gifURL),
-            let image = animatedGIFImage(from: data)
+            let image = animatedGIFImage(from: data, maximumEdge: playlistOutputSize.width)
         {
             let media = TrackCoverMedia.animatedGIF(image)
             cacheTrackCover(media, for: coverID)
@@ -520,7 +520,7 @@ enum ArtworkStorage {
                     maximumMegabytes: maximumPlaylistGIFSize / 1_024 / 1_024
                 )
             }
-            guard let image = animatedGIFImage(from: data) else {
+            guard let image = animatedGIFImage(from: data, maximumEdge: playlistOutputSize.width) else {
                 throw CocoaError(.fileReadCorruptFile)
             }
 
@@ -640,7 +640,8 @@ enum ArtworkStorage {
         data.starts(with: Data("GIF".utf8))
     }
 
-    static func animatedGIFImage(from data: Data) -> UIImage? {
+    /// Frames are decoded no larger than `maximumEdge` pixels (and the decoded-bytes budget): covers 900, the banner 1,080.
+    static func animatedGIFImage(from data: Data, maximumEdge: CGFloat = bannerOutputSize.width) -> UIImage? {
         guard
             data.count <= maximumPlaylistGIFSize,
             let source = CGImageSourceCreateWithData(data as CFData, nil),
@@ -658,7 +659,7 @@ enum ArtworkStorage {
 
         let retainedFrameCount = min(frameCount, maximumDecodedGIFFrames)
         let maximumPixelSize = min(
-            Int(max(playlistOutputSize.width, bannerOutputSize.width)),
+            Int(maximumEdge),
             Int(sqrt(Double(maximumDecodedGIFBytes) / (Double(retainedFrameCount) * 4)))
         )
         let options: [CFString: Any] = [
@@ -792,7 +793,7 @@ struct PickedArtwork {
             guard data.count <= ArtworkStorage.maximumPlaylistGIFSize else {
                 throw ArtworkStorageError.gifTooLarge(maximumMegabytes: ArtworkStorage.maximumPlaylistGIFSize / 1_024 / 1_024)
             }
-            guard let image = ArtworkStorage.animatedGIFImage(from: data) else { throw ArtworkStorageError.invalidGIF }
+            guard let image = ArtworkStorage.animatedGIFImage(from: data, maximumEdge: ArtworkStorage.playlistOutputSize.width) else { throw ArtworkStorageError.invalidGIF }
             return PickedArtwork(image: image, gifData: data)
         }
         guard let image = UIImage(data: data) else { throw PickedArtworkError.unsupported }
