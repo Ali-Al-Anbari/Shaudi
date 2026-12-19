@@ -73,6 +73,18 @@ final class PlaybackRegressionBenchmarkTests: XCTestCase {
         return nil
     }
 
+    private var acousticOnly: Bool { ProcessInfo.processInfo.environment["SHAUDI_ACOUSTIC"] == "1" }
+
+    private static let acousticSeeds: [(String, String)] = [
+        ("Queen", "Bohemian Rhapsody"), ("Radiohead", "Weird Fishes / Arpeggi"), ("Frank Ocean", "Nights"), ("The Weeknd", "After Hours"),
+        ("Fairuz", "Kifak Inta"), ("Amr Diab", "Tamally Maak"), ("Hikaru Utada", "First Love"), ("Burna Boy", "Last Last"),
+        ("Stromae", "Alors on danse"), ("Kendrick Lamar", "Not Like Us"), ("Billie Eilish", "BIRDS OF A FEATHER"), ("Chappell Roan", "Good Luck, Babe!"),
+        ("Khruangbin", "Time (You and I)"), ("Mk.gee", "Alesis"), ("Charli XCX", "360"), ("Tame Impala", "The Less I Know the Better"),
+        ("Daft Punk", "Get Lucky"), ("Adele", "Hello"), ("Coldplay", "Yellow"), ("Dua Lipa", "Levitating"), ("Bruno Mars", "Locked out of Heaven"),
+        ("Arctic Monkeys", "Do I Wanna Know?"), ("Rihanna", "Diamonds"), ("Nirvana", "Smells Like Teen Spirit"), ("Pink Floyd", "Time"),
+        ("Daft Punk", "One More Time"), ("Lorde", "Royals"), ("Imagine Dragons", "Believer"), ("Post Malone", "Circles"), ("Travis Scott", "SICKO MODE")
+    ]
+
     private var rebufferOnly: Bool { ProcessInfo.processInfo.environment["SHAUDI_REBUFFER_ONLY"] == "1" }
 
     private func runTrial(ids: (String, String)) async -> Sample {
@@ -186,6 +198,23 @@ final class PlaybackRegressionBenchmarkTests: XCTestCase {
                 let counter = LoadCounter()
                 var load: Task<Void, Never>?
                 if condition == "on" {
+                    if acousticOnly {
+                        // Real acoustic enrichment against Deezer and ReccoBeats with an empty cache, back to back,
+                        // under the production playback gate (waits for quiet playback like the app does).
+                        let service = AcousticFeatureService(fileURL: nil, configuration: .init(requestsPerHour: 100_000, quietWait: 60))
+                        let pairs = Self.acousticSeeds
+                        let offset = idIndex
+                        load = Task.detached(priority: .utility) {
+                            var n = offset
+                            while !Task.isCancelled {
+                                let items = (0..<13).map { pairs[(n + $0) % pairs.count] }.map {
+                                    AcousticCandidate(key: SongNormalization.text($0.0) + "\u{1F}" + SongNormalization.baseTitle($0.1), artist: $0.0, title: $0.1)
+                                }
+                                _ = await service.enrich(seed: items[0], candidates: Array(items.dropFirst()))
+                                counter.bump(); n += 13
+                            }
+                        }
+                    } else {
                     load = Task.detached(priority: .utility) { [provider] in
                         while !Task.isCancelled {
                             if !gate() { try? await Task.sleep(for: .milliseconds(20)); continue }
@@ -195,6 +224,7 @@ final class PlaybackRegressionBenchmarkTests: XCTestCase {
                             await taste.rebuild(from: events)
                             counter.bump()
                         }
+                    }
                     }
                 }
                 let gapBox = GapBox()
