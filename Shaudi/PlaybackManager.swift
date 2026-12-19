@@ -2002,6 +2002,7 @@ final class PlaybackManager: ObservableObject {
         guard time.isFinite else {
             return
         }
+        RecommendationPlaybackActivity.begin(.seeking)
 
         let playbackRange = effectivePlaybackRange(for: currentPlayableTrack)
         seek(to: playbackRange.startTime + time)
@@ -2020,7 +2021,6 @@ final class PlaybackManager: ObservableObject {
         ) else {
             return
         }
-        RecommendationPlaybackActivity.begin(.seeking)
 
         if isTrimPreviewActive {
             guard trimPreviewRange?.track === track else {
