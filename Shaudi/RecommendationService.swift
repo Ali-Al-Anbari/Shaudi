@@ -545,6 +545,8 @@ struct RecommendationBatch {
     let reservoirCandidates: [LastFMSimilarTrack]
     /// What was known about each chosen song when it was chosen, for "Why this song?".
     var evidence: [SongIdentity: RecommendationCandidateFeatures] = [:]
+    /// Seed Artist Preference is at 100% and the station's artists have no more songs to offer right now.
+    var seedArtistsExhausted = false
 }
 
 struct RecommendationReservoirResolution {
@@ -789,6 +791,8 @@ struct RecommendationService {
 #if DEBUG
         print("[Recommendations] primaryAnchor=\(seedArtist) - \(seedTitle)")
 #endif
+        // At 100% Seed Artist Preference means only the station's artists: no per-artist cap, no fallback.
+        let seedArtistsOnly = mix != nil && tuning.map { RadioSeedArtistPreference.isExclusive($0.seedArtistPreference) } == true
         let ranked = try await rankedCandidates(
             for: seed,
             excludingSongIdentities: excludingSongIdentities,
@@ -816,7 +820,7 @@ struct RecommendationService {
             }
 
             let normalizedArtist = SongNormalization.text(candidate.track.artist)
-            if artistCounts[normalizedArtist, default: 0] >= 2 {
+            if !seedArtistsOnly, artistCounts[normalizedArtist, default: 0] >= 2 {
                 deferredForDiversity.append(candidate)
                 continue
             }
@@ -924,7 +928,8 @@ struct RecommendationService {
         return RecommendationBatch(
             recommendations: selected,
             reservoirCandidates: reservoirCandidates,
-            evidence: evidence
+            evidence: evidence,
+            seedArtistsExhausted: seedArtistsOnly && selected.count < resultLimit
         )
     }
 
@@ -1180,12 +1185,14 @@ struct RecommendationService {
                 if tuning.seedArtistPreference > RadioSeedArtistPreference.addsSongsAbove {
                     let turn = lead.keys.sorted()
                     let start = mix.rotation % max(turn.count, 1)
-                    let picked = (turn[start...] + turn[..<start]).prefix(3)
-                    let seedSongs = Set(mix.seeds.map(\.songIdentity))
+                    // At 100% every seed artist is used (their lists are remembered, so this is one request each, once).
+                    let exclusive = RadioSeedArtistPreference.isExclusive(tuning.seedArtistPreference)
+                    let picked = (turn[start...] + turn[..<start]).prefix(exclusive ? 12 : 3)
+                    let seedSongs = exclusive ? [] : Set(mix.seeds.map(\.songIdentity))
                     extra = await radioEngine.seedArtistTracks(for: picked.map { key in
                         let song = mix.seeds.first { RecommendationEngine.leadArtistKey($0.cleanedArtist) == key }
                         return (song?.cleanedArtist ?? key, lead[key] ?? "")
-                    }).filter { !seedSongs.contains(SongIdentity(artist: $0.artist, title: $0.title)) }
+                    }, timebox: exclusive ? 4 : 1.5).filter { !seedSongs.contains(SongIdentity(artist: $0.artist, title: $0.title)) }
                 }
                 preferred = RadioSeedArtistPreference.apply(
                     to: preferred, preference: tuning.seedArtistPreference, seedArtistKeys: Set(lead.keys), extra: extra

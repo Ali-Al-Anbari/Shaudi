@@ -773,7 +773,7 @@ nonisolated struct RecommendationEngine: Sendable {
 
     /// The best-known songs of a station's own artists, fetched only when the listener asks for more of them. Time-boxed,
     /// a few artists at once, and empty on any failure: the station then simply plays what it already had.
-    func seedArtistTracks(for seeds: [(artist: String, title: String)], perArtist: Int = 20) async -> [LastFMSimilarTrack] {
+    func seedArtistTracks(for seeds: [(artist: String, title: String)], perArtist: Int = 100, timebox: Double = 1.5) async -> [LastFMSimilarTrack] {
         // One remembered list per artist, so dragging the slider or replanning costs no further requests.
         struct Stored: Codable { var songs: [[String]] }
         let found = await withTaskGroup(of: (Int, [[String]]).self) { group in
@@ -792,7 +792,7 @@ nonisolated struct RecommendationEngine: Sendable {
                 }
             }
             group.addTask(priority: .utility) {
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                try? await Task.sleep(nanoseconds: UInt64(timebox * 1_000_000_000))
                 return (-1, [])
             }
             var byIndex: [Int: [[String]]] = [:]

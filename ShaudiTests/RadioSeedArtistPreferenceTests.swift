@@ -34,11 +34,25 @@ final class RadioSeedArtistPreferenceTests: XCTestCase {
         XCTAssertLessThan(shares[2], shares[4])      // 0.25 below 0.5
     }
 
-    func testZeroRemovesSeedArtistsButNeverEmptiesTheList() {
+    func testZeroExcludesSeedArtistsEvenWhenNothingIsLeft() {
         let out = RadioSeedArtistPreference.apply(to: pool, preference: 0, seedArtistKeys: seeds)
         XCTAssertFalse(out.contains { ["A", "B"].contains($0.artist) })
-        let only = [track("A", "x", 0.9)]
-        XCTAssertEqual(RadioSeedArtistPreference.apply(to: only, preference: 0, seedArtistKeys: seeds), only)
+        XCTAssertTrue(RadioSeedArtistPreference.apply(to: [track("A", "x", 0.9)], preference: 0, seedArtistKeys: seeds).isEmpty)
+        XCTAssertFalse(RadioSeedArtistPreference.apply(to: pool, preference: 0.01, seedArtistKeys: seeds).isEmpty)
+    }
+
+    func testFullPreferenceIsExclusiveWithNoSpacingAndIncludesEverySeedArtist() {
+        let extra = (0..<10).map { track($0 < 7 ? "A" : "B", "top\($0)", 0.6 - Double($0) * 0.01) }
+        let out = RadioSeedArtistPreference.apply(to: pool, preference: 1, seedArtistKeys: seeds, extra: extra)
+        XCTAssertTrue(out.allSatisfy { ["A", "B"].contains($0.artist) }, "no unrelated artist, ever")
+        XCTAssertEqual(Set(out.map(\.artist)), ["A", "B"])
+        let order = out.sorted { $0.match > $1.match }.map(\.artist)
+        XCTAssertTrue(zip(order, order.dropFirst()).contains { $0 == $1 }, "back-to-back is allowed at 100%")
+        // Out of songs: the list simply shrinks (the service reports it) and nothing else is substituted.
+        XCTAssertTrue(RadioSeedArtistPreference.apply(to: [track("Z", "z", 0.9)], preference: 1, seedArtistKeys: seeds).isEmpty)
+        XCTAssertTrue(RadioSeedArtistPreference.isExclusive(1))
+        XCTAssertFalse(RadioSeedArtistPreference.isExclusive(0.99))
+        XCTAssertTrue(RadioSeedArtistPreference.apply(to: pool, preference: 0.99, seedArtistKeys: seeds).contains { $0.artist.hasPrefix("Other") })
     }
 
     func testHighPreferenceAddsSeedSongsWithoutDuplicatesAndBothSeedsAppear() {
@@ -84,8 +98,8 @@ final class RadioSeedArtistPreferenceTests: XCTestCase {
             return best
         }
         XCTAssertEqual(longestRun(0.75), 1)
-        XCTAssertLessThanOrEqual(longestRun(1), 2)
-        let top = RadioSeedArtistPreference.apply(to: pool, preference: 1, seedArtistKeys: ["a"], extra: extra)
+        XCTAssertLessThanOrEqual(longestRun(0.99), 2)
+        let top = RadioSeedArtistPreference.apply(to: pool, preference: 0.99, seedArtistKeys: ["a"], extra: extra)
             .sorted { $0.match > $1.match }.prefix(12)
         XCTAssertGreaterThanOrEqual(top.filter { $0.artist == "A" }.count, 7, "heavily favoured means the majority")
     }

@@ -226,7 +226,10 @@ nonisolated struct RadioRankingProfile: Equatable, Sendable {
 /// above it they rise, and their best-known songs join the pool so there is something to rise.
 nonisolated enum RadioSeedArtistPreference {
     /// Below this the slider is "never the station's artists".
-    static let excludeBelow = 0.02
+    static let excludeBelow = 0.005
+    /// What the slider shows as 100% (and 0%): "only" and "never", with no cap, spacing or fallback.
+    static let exclusiveFrom = 0.995
+    static func isExclusive(_ preference: Double) -> Bool { preference >= exclusiveFrom }
     /// Above this the pool is topped up with the seed artists' own songs.
     static let addsSongsAbove = 0.55
 
@@ -242,11 +245,15 @@ nonisolated enum RadioSeedArtistPreference {
         }
         let lean = 2 * min(1, max(0, preference)) - 1
         if lean < 0 {
-            if preference <= excludeBelow {
-                let others = candidates.filter { !isSeedArtist($0) }
-                return others.isEmpty ? candidates : others
-            }
+            // "Never" means never, even when that leaves Radio with nothing to offer.
+            if preference <= excludeBelow { return candidates.filter { !isSeedArtist($0) } }
             return candidates.map { isSeedArtist($0) ? rescored($0, $0.match * (1 + 0.9 * lean)) : $0 }
+        }
+        if isExclusive(preference) {
+            // Only the station's artists, in the order they already ranked, with no spacing or fallback.
+            var seen = Set<SongIdentity>()
+            return (candidates + extra).filter { isSeedArtist($0) && seen.insert(SongIdentity(artist: $0.artist, title: $0.title)).inserted }
+                .sorted { $0.match > $1.match }
         }
         var seen = Set(candidates.map { SongIdentity(artist: $0.artist, title: $0.title) })
         let added = extra.filter { isSeedArtist($0) && seen.insert(SongIdentity(artist: $0.artist, title: $0.title)).inserted }
