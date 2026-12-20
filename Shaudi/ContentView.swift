@@ -168,6 +168,18 @@ struct ContentView: View {
             playbackManager.configureListeningHistory(modelContext: modelContext)
             RadioStationStore.shared.connect(to: playbackManager)
         }
+        .task(priority: .utility) {
+            // Wait for launch and initial playback to settle before checking weekly automatic backup.
+            try? await Task.sleep(for: .seconds(12))
+            guard !Task.isCancelled else { return }
+            await ShaudiBackupService.shared.runAutomaticBackupIfDue(modelContext: modelContext)
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            guard newPhase == .active else { return }
+            Task(priority: .utility) {
+                await ShaudiBackupService.shared.runAutomaticBackupIfDue(modelContext: modelContext)
+            }
+        }
         .onChange(of: playbackManager.playbackStartEvent) { _, event in
             recordRecentlyPlayedPlaylist(for: event)
         }
