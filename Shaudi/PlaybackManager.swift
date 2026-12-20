@@ -1210,6 +1210,7 @@ final class PlaybackManager: ObservableObject {
                     OfficialArtworkService.shared.clearMemoryCaches()
                     YouTubeArtwork.shared.clearMemoryCache()
                     RadioArtworkLoader.shared.clearMemoryCache()
+                    ArtworkStorage.clearMemoryCaches()
                 }
             }
         )

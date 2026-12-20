@@ -29,6 +29,10 @@ nonisolated struct RecommendationNetworkSnapshot: Equatable, Sendable {
     var allowsGenerousPrefetch: Bool { !isUnavailable && !isConstrained && !isCellularOrExpensive }
 }
 
+extension Notification.Name {
+    nonisolated static let shaudiNetworkConditionsDidChange = Notification.Name("shaudi.networkConditionsDidChange")
+}
+
 nonisolated enum RecommendationNetworkConditions {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var snapshot = RecommendationNetworkSnapshot()
@@ -40,13 +44,18 @@ nonisolated enum RecommendationNetworkConditions {
     }
 
     static func update(route: PlaybackNetworkRoute, isExpensive: Bool, isConstrained: Bool) {
-        lock.lock()
-        snapshot = RecommendationNetworkSnapshot(
+        let updated = RecommendationNetworkSnapshot(
             route: route,
             isExpensive: isExpensive,
             isConstrained: isConstrained
         )
+        lock.lock()
+        let changed = snapshot != updated
+        snapshot = updated
         lock.unlock()
+        if changed {
+            NotificationCenter.default.post(name: .shaudiNetworkConditionsDidChange, object: nil)
+        }
     }
 
     static func reset() {

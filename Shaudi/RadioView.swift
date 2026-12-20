@@ -4,7 +4,6 @@
 //
 
 import Combine
-import Network
 import SwiftData
 import SwiftUI
 
@@ -137,17 +136,28 @@ final class RadioSearchModel: ObservableObject {
 
 @MainActor
 final class RadioConnectivity: ObservableObject {
-    @Published private(set) var isOnline = true
-    private let monitor = NWPathMonitor()
+    @Published private(set) var isOnline: Bool
+    private var observer: NSObjectProtocol?
 
     init() {
-        monitor.pathUpdateHandler = { [weak self] path in
-            Task { @MainActor in self?.isOnline = path.status == .satisfied }
+        isOnline = !RecommendationNetworkConditions.current.isUnavailable
+        let weakSelf = WeakReference(self)
+        observer = NotificationCenter.default.addObserver(
+            forName: .shaudiNetworkConditionsDidChange,
+            object: nil,
+            queue: .main
+        ) { _ in
+            Task { @MainActor in
+                weakSelf.value?.isOnline = !RecommendationNetworkConditions.current.isUnavailable
+            }
         }
-        monitor.start(queue: DispatchQueue(label: "shaudi.radio.path"))
     }
 
-    deinit { monitor.cancel() }
+    deinit {
+        if let observer {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
 }
 
 // MARK: - Radio tab

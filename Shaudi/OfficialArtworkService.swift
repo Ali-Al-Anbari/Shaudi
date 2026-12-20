@@ -1214,7 +1214,9 @@ final class OfficialArtworkService {
         cache.totalCostLimit = 32 * 1_024 * 1_024
         return cache
     }()
+    private static let maxKeyToURLCacheEntries = 1_000
     private var keyToURLCache: [String: URL] = [:]
+    private var keyToURLOrder: [String] = []
     private var inFlightImages: [String: Task<UIImage?, Never>] = [:]
     private var prefetchTasks: [String: Task<Void, Never>] = [:]
 
@@ -1312,13 +1314,13 @@ final class OfficialArtworkService {
         if let persistedURL = request.persistedOfficialURL {
             let targetURL = tier == .thumbnail ? Self.thumbnailVariantURL(for: persistedURL) : persistedURL
             if let image = await fetchDecodedImage(url: targetURL, tier: tier) {
-                keyToURLCache[cacheMappingKey(request.canonicalKey, tier: tier)] = targetURL
+                recordURLMapping(targetURL, forKey: cacheMappingKey(request.canonicalKey, tier: tier))
                 return ResolvedArtworkImage(image: image, isOfficial: true, source: nil, match: nil)
             }
             if targetURL != persistedURL,
                let image = await fetchDecodedImage(url: persistedURL, tier: tier)
             {
-                keyToURLCache[cacheMappingKey(request.canonicalKey, tier: tier)] = persistedURL
+                recordURLMapping(persistedURL, forKey: cacheMappingKey(request.canonicalKey, tier: tier))
                 return ResolvedArtworkImage(image: image, isOfficial: true, source: nil, match: nil)
             }
         }
@@ -1328,7 +1330,7 @@ final class OfficialArtworkService {
             if Task.isCancelled { return nil }
             let targetURL = match.url(for: tier)
             if let image = await fetchDecodedImage(url: targetURL, tier: tier) {
-                keyToURLCache[cacheMappingKey(request.canonicalKey, tier: tier)] = targetURL
+                recordURLMapping(targetURL, forKey: cacheMappingKey(request.canonicalKey, tier: tier))
                 return ResolvedArtworkImage(image: image, isOfficial: true, source: match.provider, match: match)
             }
             // If preferred tier URL failed, fall back to the alternate tier URL.
@@ -1336,7 +1338,7 @@ final class OfficialArtworkService {
             if alternateURL != targetURL,
                let image = await fetchDecodedImage(url: alternateURL, tier: tier)
             {
-                keyToURLCache[cacheMappingKey(request.canonicalKey, tier: tier)] = alternateURL
+                recordURLMapping(alternateURL, forKey: cacheMappingKey(request.canonicalKey, tier: tier))
                 return ResolvedArtworkImage(image: image, isOfficial: true, source: match.provider, match: match)
             }
         }
@@ -1402,6 +1404,21 @@ final class OfficialArtworkService {
     func clearMemoryCaches() {
         decodedCache.removeAllObjects()
         keyToURLCache.removeAll()
+        keyToURLOrder.removeAll()
+    }
+
+    private func recordURLMapping(_ url: URL, forKey key: String) {
+        if keyToURLCache[key] == nil {
+            keyToURLOrder.append(key)
+        }
+        keyToURLCache[key] = url
+        if keyToURLOrder.count > Self.maxKeyToURLCacheEntries {
+            let overflow = keyToURLOrder.count - Self.maxKeyToURLCacheEntries
+            for evicted in keyToURLOrder.prefix(overflow) {
+                keyToURLCache.removeValue(forKey: evicted)
+            }
+            keyToURLOrder.removeFirst(overflow)
+        }
     }
 
     private func fetchDecodedImage(url: URL, tier: ArtworkResolutionTier) async -> UIImage? {
@@ -1412,7 +1429,7 @@ final class OfficialArtworkService {
 
         let session = imageSession
         let maxPixels = tier.maxPixelSize
-        let task = Task<UIImage?, Never>(priority: .utility) {
+        let task = Task.detached(priority: .utility) { () -> UIImage? in
             do {
                 var req = URLRequest(url: url)
                 req.setValue(RecommendationProviderUserAgent.value, forHTTPHeaderField: "User-Agent")

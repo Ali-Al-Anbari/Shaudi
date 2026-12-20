@@ -46,6 +46,7 @@ struct NowPlayingView: View {
     }
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var appearanceSettings: AppearanceSettings
     @ObservedObject var playbackManager: PlaybackManager
     @Query(sort: \Playlist.dateCreated, order: .reverse)
@@ -78,11 +79,9 @@ struct NowPlayingView: View {
     private let dismissDistance: CGFloat = 120
     private let dismissPredictedDistance: CGFloat = 260
 
-    private let playbackClock = Timer.publish(
-        every: 0.25,
-        on: .main,
-        in: .common
-    ).autoconnect()
+    private var isPlaybackClockActive: Bool {
+        playbackManager.state == .playing && scenePhase == .active && !isScrubbing
+    }
 
     var body: some View {
         ZStack {
@@ -182,12 +181,18 @@ struct NowPlayingView: View {
             reloadAdjacentPages()
             updatePlaybackTime()
         }
-        .onReceive(playbackClock) { _ in
-            guard !isScrubbing, playbackManager.state == .playing else {
-                return
+        .task(id: isPlaybackClockActive) {
+            guard isPlaybackClockActive else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250), tolerance: .milliseconds(50))
+                guard !Task.isCancelled else { break }
+                updatePlaybackTime()
             }
-
-            updatePlaybackTime()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active, !isScrubbing {
+                updatePlaybackTime()
+            }
         }
         .onChange(of: playbackManager.state) { _, _ in
             guard !isScrubbing else { return }
@@ -390,6 +395,7 @@ struct NowPlayingView: View {
     private func artwork(_ content: PageContent) -> some View {
         SongArtworkView(
             request: content.request,
+            customCoverID: content.persistedTrack?.customCoverID,
             customCoverMedia: content.coverMedia,
             persistedTrack: content.persistedTrack,
             tier: .large,
@@ -663,7 +669,7 @@ struct NowPlayingView: View {
         }
 
         let coverMedia = track.customCoverID.flatMap {
-            ArtworkStorage.trackCover(for: $0)
+            ArtworkStorage.cachedTrackCover(for: $0)
         }
 
         return PageContent(
@@ -687,7 +693,17 @@ struct NowPlayingView: View {
             return
         }
 
-        customCoverMedia = ArtworkStorage.trackCover(for: coverID)
+        if let cached = ArtworkStorage.cachedTrackCover(for: coverID) {
+            customCoverMedia = cached
+            return
+        }
+
+        customCoverMedia = nil
+        Task {
+            let decoded = await ArtworkStorage.loadTrackCover(for: coverID)
+            guard currentTrack?.customCoverID == coverID else { return }
+            customCoverMedia = decoded
+        }
     }
 
     private func saveSelectedCover(_ selection: PhotosPickerItem?) {

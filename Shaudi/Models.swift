@@ -180,17 +180,24 @@ final class Playlist {
 }
 
 extension Playlist {
-    var tracksInPlaybackOrder: [Track] {
-        tracks.sorted { first, second in
-            if first.dateAdded != second.dateAdded {
-                return first.dateAdded > second.dateAdded
-            }
-
-            if first.youtubeVideoID != second.youtubeVideoID {
-                return first.youtubeVideoID < second.youtubeVideoID
-            }
-
-            return first.title.localizedStandardCompare(second.title) == .orderedAscending
+    private static func isOrderedBefore(_ first: Track, _ second: Track) -> Bool {
+        if first.dateAdded != second.dateAdded {
+            return first.dateAdded > second.dateAdded
         }
+
+        if first.youtubeVideoID != second.youtubeVideoID {
+            return first.youtubeVideoID < second.youtubeVideoID
+        }
+
+        return first.title.localizedStandardCompare(second.title) == .orderedAscending
+    }
+
+    var tracksInPlaybackOrder: [Track] {
+        tracks.sorted(by: Self.isOrderedBefore)
+    }
+
+    /// O(N) lead track without copying or sorting the playlist.
+    var leadTrackInPlaybackOrder: Track? {
+        tracks.min(by: Self.isOrderedBefore)
     }
 }

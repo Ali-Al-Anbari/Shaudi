@@ -68,6 +68,18 @@ extension View {
     }
 }
 
+private struct TabVisibilityKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    /// True when the enclosing root tab is currently on screen and not covered by Now Playing.
+    var isTabVisible: Bool {
+        get { self[TabVisibilityKey.self] }
+        set { self[TabVisibilityKey.self] = newValue }
+    }
+}
+
 struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
@@ -82,18 +94,23 @@ struct ContentView: View {
             VStack(spacing: 0) {
             TabView(selection: $selectedTab) {
                 LibraryView()
+                    .environment(\.isTabVisible, selectedTab == .library && !isShowingNowPlaying)
                     .tag(RootTab.library)
 
                 SearchView()
+                    .environment(\.isTabVisible, selectedTab == .search && !isShowingNowPlaying)
                     .tag(RootTab.search)
 
                 RadioView()
+                    .environment(\.isTabVisible, selectedTab == .radio && !isShowingNowPlaying)
                     .tag(RootTab.radio)
 
                 PlaylistsView()
+                    .environment(\.isTabVisible, selectedTab == .playlists && !isShowingNowPlaying)
                     .tag(RootTab.playlists)
 
                 SettingsView()
+                    .environment(\.isTabVisible, selectedTab == .settings && !isShowingNowPlaying)
                     .tag(RootTab.settings)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
@@ -167,10 +184,9 @@ struct ContentView: View {
         }
 
         do {
-            let playlists = try modelContext.fetch(FetchDescriptor<Playlist>())
-            guard let playlist = playlists.first(where: {
-                $0.persistentModelID == playlistID
-            }) else {
+            guard let playlist = modelContext.registeredModel(for: playlistID) as Playlist?
+                ?? (modelContext.model(for: playlistID) as? Playlist)
+            else {
                 return
             }
 

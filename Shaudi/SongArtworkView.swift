@@ -27,11 +27,21 @@ struct SongArtworkView<Placeholder: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var loadedImage: UIImage?
     @State private var loadedKey: String = ""
+    @State private var loadedCustomCover: TrackCoverMedia?
+    @State private var loadedCustomCoverID: UUID?
 
     private var activeCustomCover: TrackCoverMedia? {
         if let customCoverMedia { return customCoverMedia }
-        if let customCoverID { return ArtworkStorage.trackCover(for: customCoverID) }
-        return nil
+        guard let customCoverID else { return nil }
+        if loadedCustomCoverID == customCoverID, let loadedCustomCover {
+            return loadedCustomCover
+        }
+        return ArtworkStorage.cachedTrackCover(for: customCoverID)
+    }
+
+    private var isAwaitingCustomCover: Bool {
+        guard customCoverMedia == nil, let customCoverID else { return false }
+        return activeCustomCover == nil && loadedCustomCoverID != customCoverID
     }
 
     /// Synchronous cache read prevents placeholder flash on first render when artwork is already cached.
@@ -46,6 +56,8 @@ struct SongArtworkView<Placeholder: View>: View {
         ZStack {
             if let cover = activeCustomCover {
                 customCoverView(cover)
+            } else if isAwaitingCustomCover {
+                placeholder()
             } else if let image = displayedImage {
                 Image(uiImage: image)
                     .resizable()
@@ -57,10 +69,35 @@ struct SongArtworkView<Placeholder: View>: View {
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: displayedImage != nil)
         .task(id: "\(customCoverID?.uuidString ?? "")|\(request.stableViewKey)|\(tier.rawValue)") {
-            guard activeCustomCover == nil else {
+            if customCoverMedia != nil {
                 loadedImage = nil
                 loadedKey = request.stableViewKey
                 return
+            }
+
+            if let customCoverID {
+                if let cached = ArtworkStorage.cachedTrackCover(for: customCoverID) {
+                    loadedCustomCover = cached
+                    loadedCustomCoverID = customCoverID
+                    loadedImage = nil
+                    loadedKey = request.stableViewKey
+                    return
+                }
+                if loadedCustomCoverID != customCoverID {
+                    loadedCustomCover = nil
+                }
+                let decoded = await ArtworkStorage.loadTrackCover(for: customCoverID)
+                guard !Task.isCancelled else { return }
+                loadedCustomCover = decoded
+                loadedCustomCoverID = customCoverID
+                if decoded != nil {
+                    loadedImage = nil
+                    loadedKey = request.stableViewKey
+                    return
+                }
+            } else {
+                loadedCustomCover = nil
+                loadedCustomCoverID = nil
             }
 
             let targetKey = request.stableViewKey

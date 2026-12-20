@@ -11,7 +11,7 @@ import ImageIO
 import UIKit
 import UniformTypeIdentifiers
 
-struct ArtworkCrop: Codable, Equatable {
+nonisolated struct ArtworkCrop: Codable, Equatable, Sendable {
     var scale: Double
     var normalizedOffsetX: Double
     var normalizedOffsetY: Double
@@ -69,7 +69,7 @@ struct GIFDataTransferable: Transferable {
     }
 }
 
-enum PlaylistCoverMedia {
+nonisolated enum PlaylistCoverMedia: @unchecked Sendable {
     case image(UIImage)
     case animatedGIF(UIImage, crop: ArtworkCrop)
 
@@ -81,7 +81,7 @@ enum PlaylistCoverMedia {
     }
 }
 
-enum BannerMedia {
+nonisolated enum BannerMedia: @unchecked Sendable {
     case image(UIImage)
     case animatedGIF(UIImage, crop: ArtworkCrop)
 
@@ -93,7 +93,7 @@ enum BannerMedia {
     }
 }
 
-enum ArtworkStorageError: LocalizedError {
+nonisolated enum ArtworkStorageError: LocalizedError, Sendable {
     case invalidGIF
     case gifTooLarge(maximumMegabytes: Int)
 
@@ -107,21 +107,23 @@ enum ArtworkStorageError: LocalizedError {
     }
 }
 
-enum TrackCoverMedia {
+nonisolated enum TrackCoverMedia: @unchecked Sendable {
     case image(UIImage)
     case animatedGIF(UIImage)
 }
 
-enum ArtworkStorage {
+nonisolated enum ArtworkStorage {
     static let bannerAspectRatio: CGFloat = 360 / 148
     static let bannerOutputSize = CGSize(width: 1_080, height: 444)
     static let playlistOutputSize = CGSize(width: 900, height: 900)
+    /// Preserves crisp 3x Retina rendering (up to 400pt square) while capping 48MP photos to ~5.5 MB RAM.
+    static let trackCoverMaxPixelSize: Int = 1_200
     static let maximumPlaylistGIFSize = 25 * 1_024 * 1_024
     static let maximumDecodedGIFBytes = 24 * 1_024 * 1_024
     static let maximumDecodedGIFFrames = 120
     static let maximumSourceGIFFrames = 2_000
 
-    private final class PlaylistCoverCacheEntry {
+    private final class PlaylistCoverCacheEntry: @unchecked Sendable {
         let media: PlaylistCoverMedia
 
         init(_ media: PlaylistCoverMedia) {
@@ -129,13 +131,13 @@ enum ArtworkStorage {
         }
     }
 
-    private static let playlistCoverCache: NSCache<NSString, PlaylistCoverCacheEntry> = {
+    private nonisolated(unsafe) static let playlistCoverCache: NSCache<NSString, PlaylistCoverCacheEntry> = {
         let cache = NSCache<NSString, PlaylistCoverCacheEntry>()
         cache.totalCostLimit = 96 * 1_024 * 1_024
         return cache
     }()
 
-    private final class TrackCoverCacheEntry {
+    private final class TrackCoverCacheEntry: @unchecked Sendable {
         let media: TrackCoverMedia
 
         init(_ media: TrackCoverMedia) {
@@ -143,7 +145,7 @@ enum ArtworkStorage {
         }
     }
 
-    private static let trackCoverCache: NSCache<NSString, TrackCoverCacheEntry> = {
+    private nonisolated(unsafe) static let trackCoverCache: NSCache<NSString, TrackCoverCacheEntry> = {
         let cache = NSCache<NSString, TrackCoverCacheEntry>()
         cache.totalCostLimit = 96 * 1_024 * 1_024
         return cache
@@ -154,7 +156,7 @@ enum ArtworkStorage {
     private static let bannerGIFFilename = "library-banner.gif"
     private static let bannerCropFilename = "library-banner.crop.json"
 
-    private final class BannerCacheEntry {
+    private final class BannerCacheEntry: @unchecked Sendable {
         let media: BannerMedia
 
         init(_ media: BannerMedia) {
@@ -162,11 +164,24 @@ enum ArtworkStorage {
         }
     }
 
-    private static let bannerCache: NSCache<NSString, BannerCacheEntry> = {
+    private nonisolated(unsafe) static let bannerCache: NSCache<NSString, BannerCacheEntry> = {
         let cache = NSCache<NSString, BannerCacheEntry>()
         cache.totalCostLimit = 48 * 1_024 * 1_024
         return cache
     }()
+
+    static func cachedBannerMedia() -> BannerMedia? {
+        bannerCache.object(forKey: "banner")?.media
+    }
+
+    static func loadBannerMedia() async -> BannerMedia? {
+        if let cached = cachedBannerMedia() {
+            return cached
+        }
+        return await Task.detached(priority: .userInitiated) {
+            bannerMedia()
+        }.value
+    }
 
     static func bannerMedia() -> BannerMedia? {
         if let cached = bannerCache.object(forKey: "banner") {
@@ -382,6 +397,20 @@ enum ArtworkStorage {
         try? FileManager.default.removeItem(at: url)
     }
 
+    static func cachedPlaylistCover(for artworkID: UUID) -> PlaylistCoverMedia? {
+        let cacheKey = artworkID.uuidString.lowercased() as NSString
+        return playlistCoverCache.object(forKey: cacheKey)?.media
+    }
+
+    static func loadPlaylistCover(for artworkID: UUID) async -> PlaylistCoverMedia? {
+        if let cached = cachedPlaylistCover(for: artworkID) {
+            return cached
+        }
+        return await Task.detached(priority: .userInitiated) {
+            playlistCover(for: artworkID)
+        }.value
+    }
+
     static func playlistCover(for artworkID: UUID) -> PlaylistCoverMedia? {
         let cacheKey = artworkID.uuidString.lowercased() as NSString
         if let cached = playlistCoverCache.object(forKey: cacheKey) {
@@ -482,6 +511,20 @@ enum ArtworkStorage {
         return type.conforms(to: .gif)
     }
 
+    static func cachedTrackCover(for coverID: UUID) -> TrackCoverMedia? {
+        let cacheKey = coverID.uuidString.lowercased() as NSString
+        return trackCoverCache.object(forKey: cacheKey)?.media
+    }
+
+    static func loadTrackCover(for coverID: UUID) async -> TrackCoverMedia? {
+        if let cached = cachedTrackCover(for: coverID) {
+            return cached
+        }
+        return await Task.detached(priority: .userInitiated) {
+            trackCover(for: coverID)
+        }.value
+    }
+
     static func trackCover(for coverID: UUID) -> TrackCoverMedia? {
         let cacheKey = coverID.uuidString.lowercased() as NSString
         if let cached = trackCoverCache.object(forKey: cacheKey) {
@@ -498,7 +541,10 @@ enum ArtworkStorage {
             return media
         }
 
-        guard let image = image(filename: trackCoverImageFilename(for: coverID)) else {
+        let imageURL = directoryURL.appendingPathComponent(trackCoverImageFilename(for: coverID))
+        guard let image = downsampledImage(at: imageURL, maxPixelSize: trackCoverMaxPixelSize)
+            ?? image(filename: trackCoverImageFilename(for: coverID))
+        else {
             return nil
         }
 
@@ -536,7 +582,9 @@ enum ArtworkStorage {
             return
         }
 
-        guard let image = UIImage(data: data) else {
+        guard let image = downsampledImage(from: data, maxPixelSize: trackCoverMaxPixelSize)
+            ?? UIImage(data: data)
+        else {
             throw CocoaError(.fileReadCorruptFile)
         }
         try save(image, filename: trackCoverImageFilename(for: coverID))
@@ -560,6 +608,43 @@ enum ArtworkStorage {
 
     static func clearTrackCoverCache() {
         trackCoverCache.removeAllObjects()
+    }
+
+    /// Evicts in-memory decoded artwork caches on memory warning; never deletes saved files on disk.
+    static func clearMemoryCaches() {
+        playlistCoverCache.removeAllObjects()
+        trackCoverCache.removeAllObjects()
+        bannerCache.removeAllObjects()
+    }
+
+    static func downsampledImage(from data: Data, maxPixelSize: Int) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return decodeDownsampled(from: source, maxPixelSize: maxPixelSize)
+    }
+
+    static func downsampledImage(at url: URL, maxPixelSize: Int) -> UIImage? {
+        guard FileManager.default.fileExists(atPath: url.path),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil)
+        else { return nil }
+        return decodeDownsampled(from: source, maxPixelSize: maxPixelSize)
+    }
+
+    private static func decodeDownsampled(from source: CGImageSource, maxPixelSize: Int) -> UIImage? {
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let width = properties?[kCGImagePropertyPixelWidth] as? Int ?? 0
+        let height = properties?[kCGImagePropertyPixelHeight] as? Int ?? 0
+        let maxDimension = max(width, height)
+        let targetMax = maxDimension > 0 ? min(maxDimension, maxPixelSize) : maxPixelSize
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: targetMax
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        return UIImage(cgImage: cgImage)
     }
 
     private static func image(filename: String) -> UIImage? {
@@ -793,10 +878,17 @@ struct PickedArtwork {
             guard data.count <= ArtworkStorage.maximumPlaylistGIFSize else {
                 throw ArtworkStorageError.gifTooLarge(maximumMegabytes: ArtworkStorage.maximumPlaylistGIFSize / 1_024 / 1_024)
             }
-            guard let image = ArtworkStorage.animatedGIFImage(from: data, maximumEdge: ArtworkStorage.playlistOutputSize.width) else { throw ArtworkStorageError.invalidGIF }
+            let decoded = await Task.detached(priority: .userInitiated) {
+                ArtworkStorage.animatedGIFImage(from: data, maximumEdge: ArtworkStorage.playlistOutputSize.width)
+            }.value
+            guard let image = decoded else { throw ArtworkStorageError.invalidGIF }
             return PickedArtwork(image: image, gifData: data)
         }
-        guard let image = UIImage(data: data) else { throw PickedArtworkError.unsupported }
+        let decoded = await Task.detached(priority: .userInitiated) {
+            ArtworkStorage.downsampledImage(from: data, maxPixelSize: ArtworkStorage.trackCoverMaxPixelSize)
+                ?? UIImage(data: data)
+        }.value
+        guard let image = decoded else { throw PickedArtworkError.unsupported }
         return PickedArtwork(image: image, gifData: nil)
     }
 }

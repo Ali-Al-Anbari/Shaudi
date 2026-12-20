@@ -518,25 +518,37 @@ struct LibraryView: View {
     }
 
     private func loadBannerImage() {
-        if let storedMedia = ArtworkStorage.bannerMedia() {
-            heroMedia = storedMedia
+        if let cached = ArtworkStorage.cachedBannerMedia() {
+            heroMedia = cached
             return
         }
 
-        guard let legacyImage = ArtworkStorage.migratedLegacyBannerImage() else {
-            heroMedia = nil
-            return
-        }
+        Task {
+            if let storedMedia = await ArtworkStorage.loadBannerMedia() {
+                heroMedia = storedMedia
+                return
+            }
 
-        do {
-            try ArtworkStorage.saveBannerImage(legacyImage)
-            heroMedia = .image(legacyImage)
-            ArtworkStorage.clearLegacyBannerStorage()
-        } catch {
+            let legacyImage = await Task.detached(priority: .utility) {
+                ArtworkStorage.migratedLegacyBannerImage()
+            }.value
+            guard let legacyImage else {
+                heroMedia = nil
+                return
+            }
+
+            do {
+                try await Task.detached(priority: .utility) {
+                    try ArtworkStorage.saveBannerImage(legacyImage)
+                    ArtworkStorage.clearLegacyBannerStorage()
+                }.value
+                heroMedia = .image(legacyImage)
+            } catch {
 #if DEBUG
-            print("[Artwork] Banner migration failed: \(error.localizedDescription)")
+                print("[Artwork] Banner migration failed: \(error.localizedDescription)")
 #endif
-            heroMedia = .image(legacyImage)
+                heroMedia = .image(legacyImage)
+            }
         }
     }
 

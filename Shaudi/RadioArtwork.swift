@@ -47,7 +47,7 @@ final class RadioPalette {
 
     /// The glow for what the station actually shows: the listener's own cover if it has one, else its song's official artwork.
     func color(for station: RadioStation) async -> Color? {
-        if let id = station.artworkID, let cover = ArtworkStorage.playlistCover(for: id) {
+        if let id = station.artworkID, let cover = await ArtworkStorage.loadPlaylistCover(for: id) {
             let image: UIImage
             switch cover {
             case .image(let value): image = value
@@ -130,7 +130,9 @@ final class RadioArtworkLoader {
         if let hit = cache.object(forKey: key as NSString) { return hit }
         guard let source = await YouTubeArtwork.shared.image(videoID: videoID, fallback: url) else { return nil }
         let trimmed = await Task.detached(priority: .utility) { Self.trimLetterbox(source) }.value
-        cache.setObject(trimmed, forKey: key as NSString)
+        let byteCost = trimmed.cgImage.map { $0.bytesPerRow * $0.height }
+            ?? Int(trimmed.size.width * trimmed.scale * trimmed.size.height * trimmed.scale) * 4
+        cache.setObject(trimmed, forKey: key as NSString, cost: max(1, byteCost))
         return trimmed
     }
 
@@ -273,14 +275,20 @@ struct RadioOnAirBars: View {
     var isPlaying: Bool
     var tint: Color = ShaudiTheme.accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isTabVisible) private var isTabVisible
+
+    private var shouldAnimate: Bool {
+        isPlaying && !reduceMotion && scenePhase == .active && isTabVisible
+    }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: !isPlaying || reduceMotion)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: !shouldAnimate)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             HStack(alignment: .center, spacing: 2.5) {
                 ForEach(0..<4, id: \.self) { index in
                     let phase = t * (2.2 + Double(index) * 0.55) + Double(index) * 1.3
-                    let level = isPlaying && !reduceMotion ? 0.35 + 0.65 * abs(sin(phase)) : 0.4
+                    let level = shouldAnimate ? 0.35 + 0.65 * abs(sin(phase)) : 0.4
                     Capsule().fill(tint).frame(width: 3, height: 4 + 12 * level)
                 }
             }
@@ -350,20 +358,62 @@ struct RadioStationArtwork: View {
     let station: RadioStation
     var cornerRadius: CGFloat = 22
 
+    @State private var loadedCover: PlaylistCoverMedia?
+    @State private var loadedArtworkID: UUID?
+
+    private var activeCustomCover: PlaylistCoverMedia? {
+        guard let artworkID = station.artworkID else { return nil }
+        if loadedArtworkID == artworkID, let loadedCover {
+            return loadedCover
+        }
+        return ArtworkStorage.cachedPlaylistCover(for: artworkID)
+    }
+
+    private var isAwaitingCustomCover: Bool {
+        guard let artworkID = station.artworkID else { return false }
+        return activeCustomCover == nil && loadedArtworkID != artworkID
+    }
+
     var body: some View {
-        if let artworkID = station.artworkID, let cover = ArtworkStorage.playlistCover(for: artworkID) {
-            RadioCustomCover(media: cover, cornerRadius: cornerRadius)
-        } else if station.seeds.count > 1 {
-            RadioCollage(seeds: Array(station.seeds.prefix(4)), cornerRadius: cornerRadius)
-        } else {
-            RadioArtwork(
-                artist: station.seedArtist,
-                title: station.seedTitle,
-                videoID: station.seedVideoID,
-                url: station.artworkURL,
-                cornerRadius: cornerRadius,
-                priority: .high
-            )
+        Group {
+            if let cover = activeCustomCover {
+                RadioCustomCover(media: cover, cornerRadius: cornerRadius)
+            } else if isAwaitingCustomCover {
+                Color.clear
+                    .aspectRatio(1, contentMode: .fit)
+                    .background(ShaudiTheme.dashboardPlaceholder)
+                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            } else if station.seeds.count > 1 {
+                RadioCollage(seeds: Array(station.seeds.prefix(4)), cornerRadius: cornerRadius)
+            } else {
+                RadioArtwork(
+                    artist: station.seedArtist,
+                    title: station.seedTitle,
+                    videoID: station.seedVideoID,
+                    url: station.artworkURL,
+                    cornerRadius: cornerRadius,
+                    priority: .high
+                )
+            }
+        }
+        .task(id: station.artworkID) {
+            guard let artworkID = station.artworkID else {
+                loadedCover = nil
+                loadedArtworkID = nil
+                return
+            }
+            if let cached = ArtworkStorage.cachedPlaylistCover(for: artworkID) {
+                loadedCover = cached
+                loadedArtworkID = artworkID
+                return
+            }
+            if loadedArtworkID != artworkID {
+                loadedCover = nil
+            }
+            let decoded = await ArtworkStorage.loadPlaylistCover(for: artworkID)
+            guard !Task.isCancelled else { return }
+            loadedCover = decoded
+            loadedArtworkID = artworkID
         }
     }
 }

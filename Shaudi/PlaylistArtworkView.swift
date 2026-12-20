@@ -11,24 +11,42 @@ struct PlaylistArtworkView: View {
 
     let playlist: Playlist
 
+    @State private var loadedCover: PlaylistCoverMedia?
+    @State private var loadedArtworkID: UUID?
+
+    private var activeCustomCover: PlaylistCoverMedia? {
+        guard let artworkID = playlist.artworkID else { return nil }
+        if loadedArtworkID == artworkID, let loadedCover {
+            return loadedCover
+        }
+        return ArtworkStorage.cachedPlaylistCover(for: artworkID)
+    }
+
+    private var isAwaitingCustomCover: Bool {
+        guard let artworkID = playlist.artworkID else { return false }
+        return activeCustomCover == nil && loadedArtworkID != artworkID
+    }
+
     var body: some View {
         GeometryReader { geometry in
+            let artworkTier: ArtworkResolutionTier = max(geometry.size.width, geometry.size.height) <= 96
+                ? .thumbnail
+                : .large
             ZStack {
                 ShaudiTheme.dashboardCard
 
-                if
-                    let artworkID = playlist.artworkID,
-                    let cover = ArtworkStorage.playlistCover(for: artworkID)
-                {
+                if let cover = activeCustomCover {
                     playlistCover(cover, in: geometry.size)
                         .frame(width: geometry.size.width, height: geometry.size.height)
                         .clipped()
-                } else if let leadTrack = playlist.tracksInPlaybackOrder.first {
+                } else if isAwaitingCustomCover {
+                    placeholder
+                } else if let leadTrack = playlist.leadTrackInPlaybackOrder {
                     SongArtworkView(
                         request: ArtworkLookupRequest(track: leadTrack),
                         customCoverID: leadTrack.customCoverID,
                         persistedTrack: leadTrack,
-                        tier: .large,
+                        tier: artworkTier,
                         priority: .normal
                     ) {
                         placeholder
@@ -41,6 +59,25 @@ struct PlaylistArtworkView: View {
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
             .clipped()
+        }
+        .task(id: playlist.artworkID) {
+            guard let artworkID = playlist.artworkID else {
+                loadedCover = nil
+                loadedArtworkID = nil
+                return
+            }
+            if let cached = ArtworkStorage.cachedPlaylistCover(for: artworkID) {
+                loadedCover = cached
+                loadedArtworkID = artworkID
+                return
+            }
+            if loadedArtworkID != artworkID {
+                loadedCover = nil
+            }
+            let decoded = await ArtworkStorage.loadPlaylistCover(for: artworkID)
+            guard !Task.isCancelled else { return }
+            loadedCover = decoded
+            loadedArtworkID = artworkID
         }
     }
 
@@ -171,7 +208,10 @@ struct AnimatedPlaylistCoverImage: UIViewRepresentable {
         )
 #endif
         let frames = image.images
-        if !showsFirstFrameOnly, let frames, frames.count > 1 {
+        let shouldPause = showsFirstFrameOnly
+            || context.environment.scenePhase != .active
+            || !context.environment.isTabVisible
+        if !shouldPause, let frames, frames.count > 1 {
             // Use the UIImageView animation API — setting UIImage.animatedImage on
             // the .image property does NOT reliably start animation in UIKit.
             if imageView.animationImages?.count != frames.count
