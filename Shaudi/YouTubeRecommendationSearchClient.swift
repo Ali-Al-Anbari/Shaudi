@@ -121,13 +121,24 @@ final class YouTubeRecommendationResolver {
         case parser
     }
 
+    private struct PersistedWebCircuit: Codable {
+        let openUntil: Date
+    }
+
     private let primarySearch: SearchOperation
     private let dataAPISearch: SearchOperation
     private let fallbackBudget: RecommendationDataAPIFallbackBudget
     private let now: () -> Date
+    private let circuitStateFileURL: URL?
     private(set) var webCircuitState: WebCircuitState = .closed
     private var isHalfOpenProbeInFlight = false
     private(set) var isDataAPIQuotaCircuitOpen = false
+
+    static func defaultCircuitStateFileURL() -> URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("Shaudi/Recommendations/web-circuit.json")
+    }
 
     var isWebSearchCircuitOpen: Bool {
         switch webCircuitState {
@@ -142,7 +153,8 @@ final class YouTubeRecommendationResolver {
 
     init(
         structuredSearchClient: YouTubeStructuredSearchClient? = nil,
-        dataAPIClient: YouTubeMetadataClient? = nil
+        dataAPIClient: YouTubeMetadataClient? = nil,
+        circuitStateFileURL: URL? = nil
     ) {
         let structuredSearchClient = structuredSearchClient
             ?? YouTubeStructuredSearchClient()
@@ -155,18 +167,52 @@ final class YouTubeRecommendationResolver {
         }
         fallbackBudget = RecommendationDataAPIFallbackBudget()
         now = Date.init
+        let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        self.circuitStateFileURL = circuitStateFileURL ?? (isRunningTests ? nil : Self.defaultCircuitStateFileURL())
+        restorePersistedWebCircuit()
     }
 
     init(
         primarySearch: @escaping SearchOperation,
         dataAPISearch: @escaping SearchOperation,
         fallbackBudget: RecommendationDataAPIFallbackBudget? = nil,
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = Date.init,
+        circuitStateFileURL: URL? = nil
     ) {
         self.primarySearch = primarySearch
         self.dataAPISearch = dataAPISearch
         self.fallbackBudget = fallbackBudget ?? RecommendationDataAPIFallbackBudget()
         self.now = now
+        self.circuitStateFileURL = circuitStateFileURL
+        restorePersistedWebCircuit()
+    }
+
+    private func restorePersistedWebCircuit() {
+        guard let url = circuitStateFileURL,
+              let data = try? Data(contentsOf: url),
+              let persisted = try? JSONDecoder().decode(PersistedWebCircuit.self, from: data) else {
+            return
+        }
+        if now() < persisted.openUntil {
+            webCircuitState = .open(until: persisted.openUntil)
+        } else {
+            webCircuitState = .halfOpen
+        }
+    }
+
+    private func persistWebCircuit(openUntil: Date?) {
+        guard let url = circuitStateFileURL else { return }
+        guard let openUntil else {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let data = try JSONEncoder().encode(PersistedWebCircuit(openUntil: openUntil))
+            try data.write(to: url, options: .atomic)
+        } catch {
+            // Persistence is best-effort.
+        }
     }
 
     func primaryOutcome(
@@ -212,6 +258,7 @@ final class YouTubeRecommendationResolver {
             if isHalfOpenProbe {
                 isHalfOpenProbeInFlight = false
                 webCircuitState = .closed
+                persistWebCircuit(openUntil: nil)
 #if DEBUG
                 print("[RecommendationResolver] webCircuit recovered=true")
 #endif
@@ -260,6 +307,7 @@ final class YouTubeRecommendationResolver {
     private func openWebCircuit(for duration: TimeInterval) {
         let until = now().addingTimeInterval(duration)
         webCircuitState = .open(until: until)
+        persistWebCircuit(openUntil: until)
 #if DEBUG
         print("[RecommendationResolver] webCircuit state=open cooldownRemaining=\(Int(duration))")
 #endif

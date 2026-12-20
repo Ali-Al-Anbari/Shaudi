@@ -538,7 +538,7 @@
 			repositoryURL = "https://github.com/Ali-Al-Anbari/YouTubeKit";
 			requirement = {
 				kind = revision;
-				revision = 13a90ce2b9c1815147bec9e74c1472c7269ddd0c;
+				revision = 53aeda7679508883bb3958ff8558d75aa55342ff;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
