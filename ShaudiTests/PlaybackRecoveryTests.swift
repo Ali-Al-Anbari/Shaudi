@@ -221,22 +221,25 @@ final class PlaybackRecoveryTests: XCTestCase {
         XCTAssertEqual(manager.state, .loading) // The test sink stops before item creation.
     }
 
-    func testMeaningfulNetworkChangeEvictsOnlySpeculativeURLs() {
+    func testMeaningfulNetworkChangeEvictsSpeculativeAndStaleRouteURLsWhilePreservingActive() {
         let current = track("video000001")
         let (manager, _, _) = seededManager(tracks: [current], state: .playing, hasStarted: true)
         let currentPlayer = manager.currentPlayerForTesting
+        manager.changeNetworkRouteForTesting(to: .wifi)
         manager.seedSignedStreamForTesting(videoID: current.youtubeVideoID, url: signedURL(), speculative: true)
         manager.seedSignedStreamForTesting(videoID: "lookahead01", url: signedURL(), speculative: true)
         manager.seedSignedStreamForTesting(videoID: "prepared001", url: signedURL(), speculative: true)
         manager.seedSignedStreamForTesting(videoID: "foreground1", url: signedURL())
         manager.protectPreparedVideoForTesting("prepared001")
 
-        manager.changeNetworkRouteForTesting(to: .wifi)
+        // Switching Wi-Fi -> Cellular eagerly evicts IP-bound Wi-Fi speculative/prepared/other URLs,
+        // keeps the actively playing song undisturbed, and prevents stale Wi-Fi URL reuse on cellular.
         manager.changeNetworkRouteForTesting(to: .cellular)
-        XCTAssertNil(manager.cachedStreamURLForTesting("lookahead01"))
-        XCTAssertNotNil(manager.cachedStreamURLForTesting(current.youtubeVideoID))
-        XCTAssertNotNil(manager.cachedStreamURLForTesting("prepared001"))
-        XCTAssertNotNil(manager.cachedStreamURLForTesting("foreground1"))
+        XCTAssertFalse(manager.hasRawCachedStreamForTesting("lookahead01"))
+        XCTAssertFalse(manager.hasRawCachedStreamForTesting("prepared001"))
+        XCTAssertFalse(manager.hasRawCachedStreamForTesting("foreground1"))
+        XCTAssertTrue(manager.hasRawCachedStreamForTesting(current.youtubeVideoID))
+        XCTAssertNil(manager.cachedStreamURLForTesting(current.youtubeVideoID))
         XCTAssertTrue(manager.currentPlayerForTesting === currentPlayer)
         XCTAssertEqual(manager.retriedRequestIDForTesting, nil)
     }

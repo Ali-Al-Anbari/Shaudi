@@ -226,7 +226,9 @@ struct PlayableTrack: Identifiable, Hashable {
             thumbnailURL: track.thumbnailURL,
             duration: track.duration,
             playbackStartTime: track.playbackStartTime,
-            playbackEndTime: track.playbackEndTime
+            playbackEndTime: track.playbackEndTime,
+            originalTitle: MusicMetadataText.decoded(track.title),
+            originalChannel: track.channelTitle.map(MusicMetadataText.decoded)
         )
     }
 }
@@ -393,7 +395,7 @@ final class PlaybackManager: ObservableObject {
 
     private struct InFlightResolution {
         let id: UUID
-        let source: StreamResolutionSource
+        var source: StreamResolutionSource
         let task: Task<URL, Error>
     }
 
@@ -409,6 +411,7 @@ final class PlaybackManager: ObservableObject {
         let track: Track
         let videoID: String
         let streamURL: URL
+        let route: PlaybackNetworkRoute
         let resolvedAt: Date
         let expiresAt: Date?
         let item: AVPlayerItem
@@ -1186,7 +1189,10 @@ final class PlaybackManager: ObservableObject {
     func preResolutionStatsReset() { preResolver.resetStats() }
 
     private func cancelSpeculativeResolution(_ videoID: String) {
-        guard !nonSpeculativeStreamIDs.contains(videoID), !isNeededByActivePlayback(videoID) else { return }
+        guard !nonSpeculativeStreamIDs.contains(videoID),
+              !isNeededByActivePlayback(videoID),
+              inFlightResolutions[videoID]?.source == .speculative
+        else { return }
         inFlightResolutions[videoID]?.task.cancel()
     }
 
@@ -2042,17 +2048,26 @@ final class PlaybackManager: ObservableObject {
         }
 
         var preparedPlayback = preparedPlayback
-        if let prepared = preparedPlayback,
-           let rejection = SignedStreamURLPolicy.rejection(
-               resolvedAt: prepared.resolvedAt,
-               expiresAt: prepared.expiresAt
-           ) {
-            recoveryLog("prepared item discarded videoID=\(videoID) reason=\(rejection.rawValue)")
-            if resolvedStreamCache[videoID]?.url == prepared.streamURL {
-                removeCachedStream(for: videoID)
+        if let prepared = preparedPlayback {
+            let routeMismatch: String? = {
+                guard let currentRoute = activeNetworkRoute,
+                      currentRoute != .unavailable,
+                      prepared.route != currentRoute
+                else { return nil }
+                return "route-mismatch(\(prepared.route.rawValue)->\(currentRoute.rawValue))"
+            }()
+            let rejectionReason = SignedStreamURLPolicy.rejection(
+                resolvedAt: prepared.resolvedAt,
+                expiresAt: prepared.expiresAt
+            )?.rawValue ?? routeMismatch
+            if let rejectionReason {
+                recoveryLog("prepared item discarded videoID=\(videoID) reason=\(rejectionReason)")
+                if resolvedStreamCache[videoID]?.url == prepared.streamURL {
+                    removeCachedStream(for: videoID)
+                }
+                discard(prepared)
+                preparedPlayback = nil
             }
-            discard(prepared)
-            preparedPlayback = nil
         }
 
         if
@@ -3113,22 +3128,28 @@ final class PlaybackManager: ObservableObject {
         }
 #endif
         let activeVideoID = normalizedVideoID(currentPlayableTrack?.youtubeVideoID ?? "")
-        let preparedVideoID = preparedNextPlayback?.videoID ?? preparedNextVideoID
 
         // Even on the very first NWPathMonitor callback (previous == nil), evict persisted URLs
         // cached under a different network route so IP-bound signed URLs never cross Wi-Fi/cellular.
         if previous == nil {
             guard route != .unavailable else { return }
+            let stalePrepared = invalidateStalePreparedNext(
+                for: route,
+                activeVideoID: activeVideoID,
+                cancelInFlightOnOldRoute: false
+            )
             let mismatched = resolvedStreamCache.compactMap { videoID, entry -> String? in
                 guard videoID != activeVideoID,
-                      videoID != preparedVideoID,
                       entry.route != route
                 else { return nil }
                 return videoID
             }
             for videoID in mismatched { removeCachedStream(for: videoID) }
-            if !mismatched.isEmpty {
-                recoveryLog("initial network path \(route.rawValue) evictedRouteMismatchedURLs=\(mismatched.count)")
+            if stalePrepared {
+                reprepareNextTrackAfterRouteChange(for: route)
+            }
+            if !mismatched.isEmpty || stalePrepared {
+                recoveryLog("initial network path \(route.rawValue) evictedRouteMismatchedURLs=\(mismatched.count) invalidatedPrepared=\(stalePrepared)")
             }
             return
         }
@@ -3137,9 +3158,17 @@ final class PlaybackManager: ObservableObject {
               PlaybackNetworkRoute.shouldInvalidateSpeculativeURLs(from: previous, to: route)
         else { return }
 
+        // Signed googlevideo.com URLs are IP-bound: a prepared-next player/URL resolved on the old
+        // route (e.g., Wi-Fi) will fail with HTTP 403 after switching to cellular. Discard and
+        // re-prepare it cleanly on the new route without disturbing active playback.
+        let invalidatedPrepared = invalidateStalePreparedNext(
+            for: route,
+            activeVideoID: activeVideoID,
+            cancelInFlightOnOldRoute: true
+        )
+
         let evicted = resolvedStreamCache.compactMap { videoID, entry -> String? in
             guard videoID != activeVideoID,
-                  videoID != preparedVideoID,
                   isSpeculativeStreamSource(entry.source) || entry.route != route
             else { return nil }
             return videoID
@@ -3148,7 +3177,6 @@ final class PlaybackManager: ObservableObject {
 
         let cancelled = inFlightResolutions.compactMap { videoID, resolution -> String? in
             guard videoID != activeVideoID,
-                  videoID != preparedVideoID,
                   isSpeculativeStreamSource(resolution.source)
             else { return nil }
             return videoID
@@ -3156,7 +3184,50 @@ final class PlaybackManager: ObservableObject {
         for videoID in cancelled {
             inFlightResolutions.removeValue(forKey: videoID)?.task.cancel()
         }
-        recoveryLog("network path \(previous)->\(route) evictedSpeculativeURLs=\(evicted.count) cancelledSpeculativeResolutions=\(cancelled.count) activePreserved=true preparedPreserved=true")
+
+        if invalidatedPrepared {
+            reprepareNextTrackAfterRouteChange(for: route)
+        }
+        recoveryLog("network path \(previous)->\(route) evictedSpeculativeURLs=\(evicted.count) cancelledSpeculativeResolutions=\(cancelled.count) activePreserved=true invalidatedPrepared=\(invalidatedPrepared)")
+    }
+
+    private func invalidateStalePreparedNext(
+        for route: PlaybackNetworkRoute,
+        activeVideoID: String,
+        cancelInFlightOnOldRoute: Bool
+    ) -> Bool {
+        let preparedVideoID = preparedNextPlayback?.videoID ?? preparedNextVideoID
+        guard let preparedVideoID else { return false }
+
+        let isPreparedItemStale = preparedNextPlayback.map { $0.route != route } ?? false
+        let isInFlightPreparedStale = preparedNextPlayback == nil && cancelInFlightOnOldRoute
+        guard isPreparedItemStale || isInFlightPreparedStale else { return false }
+
+        cancelUpcomingPreResolutionObservation()
+        if preparedVideoID != activeVideoID {
+            if let entry = resolvedStreamCache[preparedVideoID], entry.route != route {
+                removeCachedStream(for: preparedVideoID)
+            }
+            if cancelInFlightOnOldRoute,
+               let inFlight = inFlightResolutions[preparedVideoID],
+               inFlight.source != .foreground {
+                inFlightResolutions.removeValue(forKey: preparedVideoID)?.task.cancel()
+            }
+        }
+        return true
+    }
+
+    private func reprepareNextTrackAfterRouteChange(for route: PlaybackNetworkRoute) {
+        guard route != .unavailable,
+              currentIndex != nil,
+              repeatMode != .one
+        else { return }
+        switch state {
+        case .playing, .paused, .loading:
+            beginPreResolvingNextTrack()
+        case .idle, .resolving, .failed:
+            break
+        }
     }
 
     private func normalizedVideoID(_ videoID: String) -> String {
@@ -3191,7 +3262,17 @@ final class PlaybackManager: ObservableObject {
             recoveryLog("cancelled older in-flight resolution videoID=\(videoID)")
         }
 
-        if let existingResolution = inFlightResolutions[videoID] {
+        if var existingResolution = inFlightResolutions[videoID] {
+            // Promote a joined speculative resolution so foreground/prepared-next callers are never
+            // cancelled by speculative eviction and `foregroundBusy` reflects active playback immediately.
+            if existingResolution.source == .speculative && source != .speculative {
+                existingResolution.source = source
+                inFlightResolutions[videoID] = existingResolution
+                preResolver.conditionsChanged()
+            } else if existingResolution.source == .preResolution && source == .foreground {
+                existingResolution.source = .foreground
+                inFlightResolutions[videoID] = existingResolution
+            }
 #if DEBUG
             log("[PlaybackProbe] resolution.join videoID=\(videoID) resolutionID=\(existingResolution.id) source=\(source.rawValue)")
 #endif
@@ -3205,13 +3286,22 @@ final class PlaybackManager: ObservableObject {
             let task = Task { @MainActor [weak self] () throws -> URL in
                 guard let self else { throw CancellationError() }
                 defer {
+                    let finalSource = inFlightResolutions[videoID]?.id == resolutionID
+                        ? inFlightResolutions[videoID]?.source ?? source
+                        : source
                     if inFlightResolutions[videoID]?.id == resolutionID {
                         inFlightResolutions[videoID] = nil
+                    }
+                    if finalSource == .foreground || finalSource == .preResolution {
+                        preResolver.conditionsChanged()
                     }
                 }
                 let url = try await testStreamURLProvider(videoID)
                 try Task.checkCancellation()
                 guard allowHLS else { return url }
+                let effectiveSource = inFlightResolutions[videoID]?.id == resolutionID
+                    ? inFlightResolutions[videoID]?.source ?? source
+                    : source
                 let now = Date.now
                 let diagnostics = StreamDiagnostics(
                     fileExtension: url.pathExtension,
@@ -3223,7 +3313,7 @@ final class PlaybackManager: ObservableObject {
                     approximateDuration: nil,
                     resolvedAt: now,
                     expiresAt: SignedStreamURLPolicy.expirationDate(in: url),
-                    source: source,
+                    source: effectiveSource,
                     resolutionID: resolutionID
                 )
                 resolvedStreamCache[videoID] = CachedStream(
@@ -3231,11 +3321,11 @@ final class PlaybackManager: ObservableObject {
                     resolvedAt: now,
                     expiresAt: SignedStreamURLPolicy.expirationDate(in: url),
                     route: activeNetworkRoute ?? .wifi,
-                    source: source,
+                    source: effectiveSource,
                     diagnostics: diagnostics
                 )
                 trimResolvedStreamCache()
-                scheduleStreamCachePersist(immediate: source != .speculative)
+                scheduleStreamCachePersist(immediate: effectiveSource != .speculative)
                 return url
             }
             inFlightResolutions[videoID] = InFlightResolution(
@@ -3252,10 +3342,13 @@ final class PlaybackManager: ObservableObject {
             }
 
             defer {
+                let finalSource = inFlightResolutions[videoID]?.id == resolutionID
+                    ? inFlightResolutions[videoID]?.source ?? source
+                    : source
                 if inFlightResolutions[videoID]?.id == resolutionID {
                     inFlightResolutions[videoID] = nil
                 }
-                if source == .foreground || source == .preResolution {
+                if finalSource == .foreground || finalSource == .preResolution {
                     preResolver.conditionsChanged()
                 }
             }
@@ -3283,6 +3376,8 @@ final class PlaybackManager: ObservableObject {
                         await LyricsCaptionTrackStore.shared.record(harvestedCaptions, forVideoID: videoID)
                     }
                 }
+            } catch is CancellationError {
+                throw CancellationError()
             } catch YouTubeKitError.videoAgeRestricted {
                 // YouTubeKit maps every UNPLAYABLE or LOGIN_REQUIRED answer (bot checks,
                 // region blocks) to this; the cached watch page says whether it is age.
@@ -3355,7 +3450,10 @@ final class PlaybackManager: ObservableObject {
                 audioBitrate: stream.bitrate ?? stream.averageBitrate
             )
 #endif
-            logSelectedStream(videoID: videoID, diagnostics: diagnostics, source: source)
+            let effectiveSource = inFlightResolutions[videoID]?.id == resolutionID
+                ? inFlightResolutions[videoID]?.source ?? source
+                : source
+            logSelectedStream(videoID: videoID, diagnostics: diagnostics, source: effectiveSource)
             // An M4A-only fallback serves this request alone; caching it would keep later plays off HLS.
             guard allowHLS else { return url }
             resolvedStreamCache[videoID] = CachedStream(
@@ -3363,11 +3461,11 @@ final class PlaybackManager: ObservableObject {
                 resolvedAt: .now,
                 expiresAt: SignedStreamURLPolicy.expirationDate(in: url),
                 route: activeNetworkRoute ?? .wifi,
-                source: source,
+                source: effectiveSource,
                 diagnostics: diagnostics
             )
             trimResolvedStreamCache()
-            scheduleStreamCachePersist(immediate: source != .speculative)
+            scheduleStreamCachePersist(immediate: effectiveSource != .speculative)
             return url
         }
 
@@ -3539,8 +3637,6 @@ final class PlaybackManager: ObservableObject {
 #endif
         let playbackRange = effectivePlaybackRange(for: PlayableTrack(track: track))
         applyEffectiveEndTime(to: item, playbackRange: playbackRange)
-        item.preferredForwardBufferDuration =
-            PlaybackBufferPolicy.activeForwardBuffer(for: preResolutionConditions)
 
         let preparationPlayer = AVPlayer(playerItem: item)
 #if DEBUG
@@ -3552,6 +3648,7 @@ final class PlaybackManager: ObservableObject {
             track: track,
             videoID: videoID,
             streamURL: streamURL,
+            route: cachedStream.route,
             resolvedAt: cachedStream.resolvedAt,
             expiresAt: cachedStream.expiresAt,
             item: item,
@@ -7307,6 +7404,10 @@ final class PlaybackManager: ObservableObject {
         reusableCachedStream(for: videoID)?.url
     }
 
+    func hasRawCachedStreamForTesting(_ videoID: String) -> Bool {
+        resolvedStreamCache[videoID] != nil
+    }
+
     func configureRecoveryForTesting(
         requestID: UUID,
         origin: PlaybackOrigin,
@@ -7361,18 +7462,26 @@ final class PlaybackManager: ObservableObject {
         applyEffectiveEndTime(to: item, playbackRange: effectivePlaybackRange(for: currentPlayableTrack))
     }
 
-    func seedPreparedNextForTesting(track: Track, queueIndex: Int, url: URL) -> (AVPlayer, AVPlayerItem) {
+    func seedPreparedNextForTesting(
+        track: Track,
+        queueIndex: Int,
+        url: URL,
+        route: PlaybackNetworkRoute? = nil
+    ) -> (AVPlayer, AVPlayerItem) {
         let preparationID = UUID()
         let item = AVPlayerItem(url: url)
         let preparedPlayer = AVPlayer(playerItem: item)
         let range = effectivePlaybackRange(for: PlayableTrack(track: track))
         applyEffectiveEndTime(to: item, playbackRange: range)
+        item.preferredForwardBufferDuration =
+            PlaybackBufferPolicy.preparedNextForwardBuffer(for: preResolutionConditions)
         preparedNextPlayback = PreparedNextPlayback(
             preparationID: preparationID,
             queueIndex: queueIndex,
             track: track,
             videoID: track.youtubeVideoID,
             streamURL: url,
+            route: route ?? activeNetworkRoute ?? .wifi,
             resolvedAt: .now,
             expiresAt: SignedStreamURLPolicy.expirationDate(in: url),
             item: item,
@@ -7384,6 +7493,38 @@ final class PlaybackManager: ObservableObject {
         activePreResolutionID = preparationID
         preparedNextVideoID = track.youtubeVideoID
         return (preparedPlayer, item)
+    }
+
+    var preparedNextBufferDurationForTesting: TimeInterval? {
+        preparedNextPlayback?.item.preferredForwardBufferDuration
+    }
+
+    var preparedNextRouteForTesting: PlaybackNetworkRoute? {
+        preparedNextPlayback?.route
+    }
+
+    func beginPreResolvingNextTrackForTesting() {
+        beginPreResolvingNextTrack()
+    }
+
+    func resolveStreamURLForTesting(
+        _ videoID: String,
+        speculative: Bool,
+        allowHLS: Bool = true
+    ) async throws -> URL {
+        try await resolutionTask(
+            for: videoID,
+            source: speculative ? .speculative : .foreground,
+            allowHLS: allowHLS
+        ).value
+    }
+
+    func cancelSpeculativeResolutionForTesting(_ videoID: String) {
+        cancelSpeculativeResolution(videoID)
+    }
+
+    var isForegroundResolutionBusyForTesting: Bool {
+        inFlightResolutions.values.contains { $0.source == .foreground || $0.source == .preResolution }
     }
 
     func takePreparedNextForTesting(queueIndex: Int, track: Track) -> (AVPlayer, AVPlayerItem)? {
