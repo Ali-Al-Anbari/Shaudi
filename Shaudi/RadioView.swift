@@ -86,7 +86,11 @@ final class RadioSearchModel: ObservableObject {
             do {
                 let page = try await client.search(query: text)
                 guard !Task.isCancelled, trimmed == text else { return }
-                let found = Array(page.results.prefix(8))
+                let knowledge = await SearchLocalKnowledge.live()
+                guard !Task.isCancelled, trimmed == text else { return }
+                let outcome = SearchRelevanceFilter.process(query: text, results: page.results, knowledge: knowledge)
+                let ranked = outcome.rankedResults.isEmpty ? page.results : outcome.rankedResults
+                let found = Array(ranked.prefix(8))
                 cache[text.lowercased()] = found
                 results = found
                 phase = found.isEmpty ? .empty : .results
