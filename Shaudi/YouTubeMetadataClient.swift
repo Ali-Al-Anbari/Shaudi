@@ -24,12 +24,14 @@ struct YouTubeMetadata {
     }
 }
 
-struct YouTubeSearchResult: Identifiable, Hashable {
+nonisolated struct YouTubeSearchResult: Identifiable, Hashable, Sendable {
     let youtubeVideoID: String
     let title: String
     let channelTitle: String
     let thumbnailURL: URL?
     let duration: TimeInterval?
+    let snippetDescription: String?
+    let isLiveBroadcast: Bool
 
     var id: String {
         youtubeVideoID
@@ -46,7 +48,9 @@ struct YouTubeSearchResult: Identifiable, Hashable {
             title: title,
             channelTitle: channelTitle,
             thumbnailURL: thumbnailURL,
-            duration: nil
+            duration: nil,
+            snippetDescription: nil,
+            isLiveBroadcast: false
         )
     }
 
@@ -55,17 +59,21 @@ struct YouTubeSearchResult: Identifiable, Hashable {
         title: String,
         channelTitle: String,
         thumbnailURL: URL?,
-        duration: TimeInterval?
+        duration: TimeInterval?,
+        snippetDescription: String? = nil,
+        isLiveBroadcast: Bool = false
     ) {
         self.youtubeVideoID = youtubeVideoID
         self.title = MusicMetadataText.decoded(title)
         self.channelTitle = MusicMetadataText.decoded(channelTitle)
         self.thumbnailURL = thumbnailURL
         self.duration = duration
+        self.snippetDescription = snippetDescription.map(MusicMetadataText.decoded)
+        self.isLiveBroadcast = isLiveBroadcast
     }
 }
 
-struct YouTubeSearchPage {
+nonisolated struct YouTubeSearchPage: Sendable {
     let results: [YouTubeSearchResult]
     let nextPageToken: String?
 }
@@ -117,7 +125,7 @@ struct YouTubeMetadataClient {
             URLQueryItem(name: "maxResults", value: "15"),
             URLQueryItem(
                 name: "fields",
-                value: "nextPageToken,items(id/videoId,snippet(title,channelTitle,thumbnails(default(url),medium(url),high(url))))"
+                value: "nextPageToken,items(id/videoId,snippet(title,channelTitle,description,liveBroadcastContent,thumbnails(default(url),medium(url),high(url))))"
             )
         ]
 
@@ -158,11 +166,19 @@ struct YouTubeMetadataClient {
                 return nil
             }
 
+            let description = item.snippet?.description?.trimmingCharacters(
+                in: .whitespacesAndNewlines
+            )
+            let broadcast = item.snippet?.liveBroadcastContent?.lowercased() ?? "none"
+
             return YouTubeSearchResult(
                 youtubeVideoID: videoID,
                 title: title,
                 channelTitle: channelTitle,
-                thumbnailURL: item.snippet?.thumbnails?.preferredURL
+                thumbnailURL: item.snippet?.thumbnails?.preferredURL,
+                duration: nil,
+                snippetDescription: description?.isEmpty == false ? description : nil,
+                isLiveBroadcast: broadcast == "live" || broadcast == "upcoming"
             )
         }
 
@@ -345,6 +361,8 @@ private struct SearchItemID: Decodable {
 private struct SearchSnippet: Decodable {
     let title: String?
     let channelTitle: String?
+    let description: String?
+    let liveBroadcastContent: String?
     let thumbnails: Thumbnails?
 }
 

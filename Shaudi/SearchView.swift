@@ -8,31 +8,52 @@ import SwiftData
 import SwiftUI
 
 @MainActor
-private final class SearchViewModel: ObservableObject {
+final class SearchViewModel: ObservableObject {
+    typealias SearchOperation = @Sendable (String, String?) async throws -> YouTubeSearchPage
+
     private struct CachedSearch {
+        let rawResults: [YouTubeSearchResult]
         let results: [YouTubeSearchResult]
+        let filteredResults: [FilteredSearchResult]
         let nextPageToken: String?
         let searchedDeeper: Bool
     }
 
     @Published var query = ""
     @Published private(set) var results: [YouTubeSearchResult] = []
+    @Published private(set) var filteredResults: [FilteredSearchResult] = []
+    @Published var isShowingFilteredResults = false
     @Published private(set) var visibleCount = 0
     @Published private(set) var isLoading = false
     @Published private(set) var isLoadingDeeper = false
     @Published private(set) var errorMessage: String?
 
-    private let metadataClient = YouTubeMetadataClient()
+    private let metadataClient: YouTubeMetadataClient
+    private let searchOperation: SearchOperation
+    private let knowledgeProvider: @Sendable () async -> SearchLocalKnowledge
     private let maximumCachedQueries = 20
     private var cache: [String: CachedSearch] = [:]
     private var cacheOrder: [String] = []
     private var metadataCache: [String: YouTubeMetadata] = [:]
+    private var rawResults: [YouTubeSearchResult] = []
     private var normalizedQuery = ""
     private var requestQuery = ""
     private var nextPageToken: String?
     private var searchedDeeper = false
     private var activeRequestID = UUID()
     private var searchTask: Task<Void, Never>?
+
+    init(
+        metadataClient: YouTubeMetadataClient = YouTubeMetadataClient(),
+        searchOperation: SearchOperation? = nil,
+        knowledgeProvider: @escaping @Sendable () async -> SearchLocalKnowledge = { await SearchLocalKnowledge.live() }
+    ) {
+        self.metadataClient = metadataClient
+        self.searchOperation = searchOperation ?? { query, pageToken in
+            try await metadataClient.search(query: query, pageToken: pageToken)
+        }
+        self.knowledgeProvider = knowledgeProvider
+    }
 
     var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -42,12 +63,28 @@ private final class SearchViewModel: ObservableObject {
         !trimmedQuery.isEmpty && trimmedQuery.count < 3
     }
 
+    var hasFilteredResults: Bool {
+        !filteredResults.isEmpty
+    }
+
+    var nonMusicFilteredCount: Int {
+        filteredResults.reduce(0) { $0 + ($1.reason == .nonMusic ? 1 : 0) }
+    }
+
+    var cleanVersionFilteredCount: Int {
+        filteredResults.reduce(0) { $0 + ($1.reason == .cleanVersion ? 1 : 0) }
+    }
+
+    var hasAnyResults: Bool {
+        !results.isEmpty || !filteredResults.isEmpty
+    }
+
     var canShowMore: Bool {
         visibleCount < results.count
     }
 
     var canSearchDeeper: Bool {
-        !results.isEmpty
+        hasAnyResults
             && visibleCount >= results.count
             && nextPageToken != nil
             && !searchedDeeper
@@ -56,6 +93,14 @@ private final class SearchViewModel: ObservableObject {
 
     var visibleResults: ArraySlice<YouTubeSearchResult> {
         results.prefix(visibleCount)
+    }
+
+    func setShowingFilteredResults(_ show: Bool) {
+        isShowingFilteredResults = show
+    }
+
+    func toggleFilteredResults() {
+        isShowingFilteredResults.toggle()
     }
 
     func queryDidChange() {
@@ -69,7 +114,10 @@ private final class SearchViewModel: ObservableObject {
         activeRequestID = UUID()
         searchTask?.cancel()
         searchTask = nil
+        rawResults = []
         results = []
+        filteredResults = []
+        isShowingFilteredResults = false
         visibleCount = 0
         nextPageToken = nil
         searchedDeeper = false
@@ -110,6 +158,40 @@ private final class SearchViewModel: ObservableObject {
         }
     }
 
+    /// Runs search immediately without debounce (useful for explicit submit or deterministic tests).
+    func searchNow() async {
+        let newNormalizedQuery = Self.normalize(query)
+        guard !newNormalizedQuery.isEmpty, trimmedQuery.count >= 3 else {
+            return
+        }
+        if newNormalizedQuery == normalizedQuery, hasAnyResults {
+            return
+        }
+        normalizedQuery = newNormalizedQuery
+        requestQuery = trimmedQuery
+        activeRequestID = UUID()
+        searchTask?.cancel()
+        searchTask = nil
+        rawResults = []
+        results = []
+        filteredResults = []
+        isShowingFilteredResults = false
+        visibleCount = 0
+        nextPageToken = nil
+        searchedDeeper = false
+        errorMessage = nil
+        if let cachedSearch = cache[newNormalizedQuery] {
+            apply(cachedSearch)
+            return
+        }
+        isLoading = true
+        await performSearch(
+            requestQuery: requestQuery,
+            normalizedQuery: newNormalizedQuery,
+            requestID: activeRequestID
+        )
+    }
+
     func showMore() {
         visibleCount = min(visibleCount + 5, results.count)
     }
@@ -132,26 +214,35 @@ private final class SearchViewModel: ObservableObject {
             }
 
             do {
-                let page = try await metadataClient.search(
-                    query: requestQuery,
-                    pageToken: pageToken
-                )
+                let page = try await searchOperation(requestQuery, pageToken)
                 guard isCurrent(requestID: requestID, normalizedQuery: normalizedQuery) else {
                     searchLog("Stale query response discarded")
                     return
                 }
 
-                let existingVideoIDs = Set(results.map(\.youtubeVideoID))
+                let existingVideoIDs = Set(rawResults.map(\.youtubeVideoID))
                 let uniqueResults = page.results.filter {
                     !existingVideoIDs.contains($0.youtubeVideoID)
                 }
-                results.append(contentsOf: uniqueResults)
+                rawResults.append(contentsOf: uniqueResults)
+                let knowledge = await knowledgeProvider()
+                guard isCurrent(requestID: requestID, normalizedQuery: normalizedQuery) else {
+                    return
+                }
+                let outcome = SearchRelevanceFilter.process(
+                    query: requestQuery,
+                    results: rawResults,
+                    knowledge: knowledge
+                )
+                results = outcome.rankedResults
+                filteredResults = outcome.filteredResults
+                visibleCount = min(max(visibleCount, 5), results.count)
                 searchedDeeper = true
                 nextPageToken = nil
                 isLoadingDeeper = false
                 searchTask = nil
                 cacheSearch(for: normalizedQuery)
-                searchLog("Query completed with \(results.count) results")
+                searchLog("Query completed with \(results.count) ranked and \(filteredResults.count) filtered results")
             } catch is CancellationError {
                 return
             } catch {
@@ -189,20 +280,32 @@ private final class SearchViewModel: ObservableObject {
         searchLog("Query started: \(normalizedQuery)")
 
         do {
-            let page = try await metadataClient.search(query: requestQuery)
+            let page = try await searchOperation(requestQuery, nil)
             guard isCurrent(requestID: requestID, normalizedQuery: normalizedQuery) else {
                 searchLog("Stale query response discarded")
                 return
             }
 
-            results = page.results
+            let knowledge = await knowledgeProvider()
+            guard isCurrent(requestID: requestID, normalizedQuery: normalizedQuery) else {
+                return
+            }
+
+            rawResults = page.results
+            let outcome = SearchRelevanceFilter.process(
+                query: requestQuery,
+                results: page.results,
+                knowledge: knowledge
+            )
+            results = outcome.rankedResults
+            filteredResults = outcome.filteredResults
             visibleCount = min(5, results.count)
             nextPageToken = page.nextPageToken
             searchedDeeper = false
             isLoading = false
             searchTask = nil
             cacheSearch(for: normalizedQuery)
-            searchLog("Query completed with \(results.count) results")
+            searchLog("Query completed with \(results.count) ranked and \(filteredResults.count) filtered results")
         } catch is CancellationError {
             return
         } catch {
@@ -222,7 +325,10 @@ private final class SearchViewModel: ObservableObject {
     }
 
     private func apply(_ cachedSearch: CachedSearch) {
+        rawResults = cachedSearch.rawResults
         results = cachedSearch.results
+        filteredResults = cachedSearch.filteredResults
+        isShowingFilteredResults = false
         visibleCount = min(5, results.count)
         nextPageToken = cachedSearch.nextPageToken
         searchedDeeper = cachedSearch.searchedDeeper
@@ -230,7 +336,9 @@ private final class SearchViewModel: ObservableObject {
 
     private func cacheSearch(for normalizedQuery: String) {
         cache[normalizedQuery] = CachedSearch(
+            rawResults: rawResults,
             results: results,
+            filteredResults: filteredResults,
             nextPageToken: nextPageToken,
             searchedDeeper: searchedDeeper
         )
@@ -408,7 +516,7 @@ struct SearchView: View {
                 description: Text("Enter at least 3 characters to search.")
             )
             .padding(.top, 56)
-        } else if viewModel.isLoading, viewModel.results.isEmpty {
+        } else if viewModel.isLoading, !viewModel.hasAnyResults {
             VStack(spacing: 12) {
                 ProgressView()
                 Text("Searching YouTube…")
@@ -416,14 +524,14 @@ struct SearchView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.top, 72)
-        } else if let searchError = viewModel.errorMessage, viewModel.results.isEmpty {
+        } else if let searchError = viewModel.errorMessage, !viewModel.hasAnyResults {
             ContentUnavailableView(
                 "Search Unavailable",
                 systemImage: "wifi.exclamationmark",
                 description: Text(searchError)
             )
             .padding(.top, 48)
-        } else if viewModel.results.isEmpty {
+        } else if !viewModel.hasAnyResults {
             ContentUnavailableView.search(text: viewModel.trimmedQuery)
                 .padding(.top, 48)
         } else {
@@ -458,6 +566,10 @@ struct SearchView: View {
                 .foregroundStyle(.secondary)
             }
 
+            if viewModel.hasFilteredResults {
+                filteredResultsSection
+            }
+
             if let searchError = viewModel.errorMessage {
                 Text(searchError)
                     .font(.footnote)
@@ -465,6 +577,43 @@ struct SearchView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+
+    private var filteredResultsSection: some View {
+        VStack(spacing: 10) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    viewModel.toggleFilteredResults()
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: viewModel.isShowingFilteredResults ? "eye.slash" : "eye")
+                        .font(.caption)
+                    Text(
+                        viewModel.isShowingFilteredResults
+                            ? "Hide \(viewModel.filteredResults.count) filtered \(viewModel.filteredResults.count == 1 ? "result" : "results")"
+                            : "Show \(viewModel.filteredResults.count) filtered \(viewModel.filteredResults.count == 1 ? "result" : "results")"
+                    )
+                    .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote))
+                }
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 6)
+            }
+            .buttonStyle(.plain)
+
+            if viewModel.isShowingFilteredResults {
+                ForEach(viewModel.filteredResults) { filtered in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(filtered.reason.label)
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                        searchResultRow(filtered.result)
+                    }
+                }
+            }
+        }
+        .padding(.top, 4)
     }
 
     private func searchResultRow(_ result: YouTubeSearchResult) -> some View {
