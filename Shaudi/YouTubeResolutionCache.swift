@@ -185,14 +185,20 @@ final class PersistentYouTubeResolutionCache: YouTubeResolutionCaching {
     private let fileURL: URL
     private let legacyFileURL: URL?
     private let policy: Policy
+    private let persistDebounce: Duration
     private var entries: [String: StoredResult] = [:]
+    private var keysByVideoID: [String: Set<String>] = [:]
     private var hasLoaded = false
+    private var dirty = false
+    private var persistTask: Task<Void, Never>?
+    private var writeSerialQueue = DispatchQueue(label: "Shaudi.YouTubeResolutionCache.Write", qos: .utility)
 
-    init(fileURL: URL? = nil, policy: Policy = .standard) {
+    init(fileURL: URL? = nil, policy: Policy = .standard, persistDebounce: Duration? = nil) {
         self.policy = policy
         if let fileURL {
             self.fileURL = fileURL
             legacyFileURL = nil
+            self.persistDebounce = persistDebounce ?? .zero
         } else {
             let fileManager = FileManager.default
             let applicationSupport = fileManager.urls(
@@ -209,6 +215,7 @@ final class PersistentYouTubeResolutionCache: YouTubeResolutionCaching {
             legacyFileURL = cachesDirectory
                 .appendingPathComponent("Shaudi", isDirectory: true)
                 .appendingPathComponent("youtube-resolution-cache.json")
+            self.persistDebounce = persistDebounce ?? .milliseconds(800)
         }
     }
 
@@ -226,9 +233,11 @@ final class PersistentYouTubeResolutionCache: YouTubeResolutionCaching {
     func learnedIdentity(forVideoID videoID: String) async -> SongIdentity? {
         loadIfNeeded()
         let normalizedVideoID = videoID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !normalizedVideoID.isEmpty else { return nil }
-        let matches = entries.values
-            .filter { $0.videoID == normalizedVideoID }
+        guard !normalizedVideoID.isEmpty,
+              let candidateKeys = keysByVideoID[normalizedVideoID],
+              !candidateKeys.isEmpty
+        else { return nil }
+        let matches = candidateKeys.compactMap { entries[$0] }
             .sorted { lhs, rhs in
                 let lhsPriority = Self.knowledgePriority(lhs.source)
                 let rhsPriority = Self.knowledgePriority(rhs.source)
@@ -274,8 +283,12 @@ final class PersistentYouTubeResolutionCache: YouTubeResolutionCaching {
             return false
         }
 
-        let existing = entries[identity.cacheKey]
-        entries[identity.cacheKey] = StoredResult(
+        let key = identity.cacheKey
+        let existing = entries[key]
+        if let oldVideoID = existing?.videoID, oldVideoID != normalizedVideoID {
+            removeIndex(cacheKey: key, videoID: oldVideoID)
+        }
+        entries[key] = StoredResult(
             videoID: normalizedVideoID,
             canonicalArtist: identity.artist,
             canonicalTitle: identity.title,
@@ -292,8 +305,9 @@ final class PersistentYouTubeResolutionCache: YouTubeResolutionCaching {
             lastAccessedAt: now,
             lastValidatedAt: now
         )
+        keysByVideoID[normalizedVideoID, default: []].insert(key)
         evictOverflowIfNeeded()
-        persist()
+        schedulePersist()
 #if DEBUG
         print("[IDResolver] cached=true source=\(source.rawValue)")
 #endif
@@ -316,15 +330,34 @@ final class PersistentYouTubeResolutionCache: YouTubeResolutionCaching {
 
     func remove(_ identity: SongIdentity) async {
         loadIfNeeded()
-        guard entries.removeValue(forKey: identity.cacheKey) != nil else {
+        let key = identity.cacheKey
+        guard let removed = entries.removeValue(forKey: key) else {
             return
         }
-        persist()
+        removeIndex(cacheKey: key, videoID: removed.videoID)
+        schedulePersist()
     }
 
     func entryCount() async -> Int {
         loadIfNeeded()
         return entries.count
+    }
+
+    /// Writes any pending changes immediately (used on app background and tests).
+    func flush() {
+        persistTask?.cancel()
+        persistTask = nil
+        guard dirty else { return }
+        dirty = false
+        let snapshot = entries
+        let targetURL = fileURL
+        if persistDebounce == .zero {
+            Self.writeSnapshot(snapshot, to: targetURL)
+        } else {
+            writeSerialQueue.async {
+                Self.writeSnapshot(snapshot, to: targetURL)
+            }
+        }
     }
 
     private func loadIfNeeded() {
@@ -351,10 +384,24 @@ final class PersistentYouTubeResolutionCache: YouTubeResolutionCaching {
             return
         }
         entries = decoded
+        rebuildVideoIDIndex()
         evictOverflowIfNeeded()
         if migratedLegacyFile {
-            persist()
+            schedulePersist()
         }
+    }
+
+    private func rebuildVideoIDIndex() {
+        keysByVideoID.removeAll(keepingCapacity: true)
+        for (key, value) in entries {
+            keysByVideoID[value.videoID, default: []].insert(key)
+        }
+    }
+
+    private func removeIndex(cacheKey: String, videoID: String) {
+        guard var keys = keysByVideoID[videoID] else { return }
+        keys.remove(cacheKey)
+        keysByVideoID[videoID] = keys.isEmpty ? nil : keys
     }
 
     private func evictOverflowIfNeeded() {
@@ -365,11 +412,29 @@ final class PersistentYouTubeResolutionCache: YouTubeResolutionCaching {
         for key in entries.sorted(by: {
             $0.value.lastAccessedAt < $1.value.lastAccessedAt
         }).prefix(overflow).map(\.key) {
-            entries[key] = nil
+            if let removed = entries.removeValue(forKey: key) {
+                removeIndex(cacheKey: key, videoID: removed.videoID)
+            }
         }
     }
 
-    private func persist() {
+    private func schedulePersist() {
+        dirty = true
+        guard persistDebounce > .zero else {
+            dirty = false
+            Self.writeSnapshot(entries, to: fileURL)
+            return
+        }
+        guard persistTask == nil else { return }
+        let delay = persistDebounce
+        persistTask = Task(priority: .utility) { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.flush()
+        }
+    }
+
+    nonisolated private static func writeSnapshot(_ entries: [String: StoredResult], to fileURL: URL) {
         do {
             let directory = fileURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(

@@ -113,16 +113,36 @@ actor RecommendationTasteStore {
             entry.last = max(entry.last, event.startedAt)
             history[key] = entry
         }
-        for key in state.artists.keys { state.artists[key]?.history = 0; state.artists[key]?.negative = 0 }
+        var updatedArtists = state.artists
+        for key in updatedArtists.keys { updatedArtists[key]?.history = 0; updatedArtists[key]?.negative = 0 }
         for (key, entry) in history {
-            var evidence = state.artists[key] ?? TasteEvidence(name: entry.name)
+            var evidence = updatedArtists[key] ?? TasteEvidence(name: entry.name)
             evidence.history = entry.positive
             evidence.negative = entry.negative
             evidence.updated = max(evidence.updated, entry.last)
-            state.artists[key] = evidence
+            updatedArtists[key] = evidence
         }
-        trim()
+        if updatedArtists.count > Self.maximumArtists {
+            let keep = updatedArtists.sorted {
+                ($0.value.history + abs($0.value.explicit) + $0.value.negative) > ($1.value.history + abs($1.value.explicit) + $1.value.negative)
+            }.prefix(Self.maximumArtists)
+            updatedArtists = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
+        }
+        guard !Self.areEquivalent(state.artists, updatedArtists) else { return }
+        state.artists = updatedArtists
         touch()
+    }
+
+    private static func areEquivalent(_ lhs: [String: TasteEvidence], _ rhs: [String: TasteEvidence]) -> Bool {
+        guard lhs.count == rhs.count else { return false }
+        for (key, a) in lhs {
+            guard let b = rhs[key],
+                  abs(a.history - b.history) < 1e-4,
+                  abs(a.negative - b.negative) < 1e-4,
+                  abs(a.explicit - b.explicit) < 1e-4
+            else { return false }
+        }
+        return true
     }
 
     private static func outcome(for event: RecommendationListeningEvent) -> RecommendationSessionSteering.Outcome? {

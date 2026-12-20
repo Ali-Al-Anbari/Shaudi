@@ -61,21 +61,32 @@ nonisolated struct OpenGenreTagService: GenreTagFetching {
 @MainActor
 enum GenreBackfill {
     static let batchSize = 20
+    static let cellularBatchSize = 5
 
     static func run(
         tracks: [Track],
         fetcher: any GenreTagFetching = OpenGenreTagService(),
-        coordinator: GenreLookupCoordinator = GenreLookupCoordinator()
+        coordinator: GenreLookupCoordinator = GenreLookupCoordinator(),
+        allowsWork: @escaping () -> Bool = {
+            RecommendationResourcePolicy.current.allowsOptionalChannels
+                && !RecommendationPlaybackActivity.isAudioCritical
+                && RecommendationNetworkConditions.current.allowsOptionalNetwork
+        },
+        isCellular: @escaping () -> Bool = {
+            RecommendationNetworkConditions.current.isCellularOrExpensive
+        }
     ) async {
+        guard allowsWork() else { return }
+        let limit = isCellular() ? cellularBatchSize : batchSize
         let due = tracks
             .filter {
                 $0.totalListenedDuration >= GenreStatsPolicy.meaningfulListeningThreshold
                     && $0.genreTagCacheState.lookupDecision() == .lookup
             }
             .sorted { $0.totalListenedDuration > $1.totalListenedDuration }
-            .prefix(batchSize)
+            .prefix(limit)
         for track in due {
-            guard !Task.isCancelled, track.modelContext != nil else { return }
+            guard !Task.isCancelled, track.modelContext != nil, allowsWork() else { return }
             let identity = RecommendationSeed(persistedTrack: track).songIdentity
             guard !identity.artist.isEmpty, !identity.title.isEmpty else { continue }
             let result = await coordinator.lookup(

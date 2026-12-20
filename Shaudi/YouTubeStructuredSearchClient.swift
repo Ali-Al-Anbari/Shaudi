@@ -105,7 +105,7 @@ struct YouTubeStructuredSearchClient {
     private static let maximumTraversalNodes = 20_000
     private let loadData: DataLoader
 
-    init(session: URLSession = .shared) {
+    init(session: URLSession = RecommendationNetwork.speculativeSession) {
         loadData = { request in
             try await session.data(for: request)
         }

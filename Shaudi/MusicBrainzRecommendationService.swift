@@ -64,6 +64,53 @@ actor MusicBrainzRecordingCache {
     }
 }
 
+actor MusicBrainzArtistProfileCache {
+    static let shared = MusicBrainzArtistProfileCache()
+
+    private struct Entry {
+        let profile: MusicBrainzArtistProfile?
+        let storedAt: Date
+    }
+
+    private let positiveTTL: TimeInterval
+    private let negativeTTL: TimeInterval
+    private let entryLimit: Int
+    private var entries: [String: Entry] = [:]
+
+    init(positiveTTL: TimeInterval = 24 * 3_600, negativeTTL: TimeInterval = 3_600, entryLimit: Int = 256) {
+        self.positiveTTL = positiveTTL
+        self.negativeTTL = negativeTTL
+        self.entryLimit = entryLimit
+    }
+
+    enum Lookup {
+        case hit(MusicBrainzArtistProfile?)
+        case miss
+    }
+
+    func value(for key: String, now: Date = .now) -> Lookup {
+        guard let entry = entries[key] else { return .miss }
+        let ttl = entry.profile == nil ? negativeTTL : positiveTTL
+        if now.timeIntervalSince(entry.storedAt) >= ttl {
+            entries.removeValue(forKey: key)
+            return .miss
+        }
+        return .hit(entry.profile)
+    }
+
+    func store(_ profile: MusicBrainzArtistProfile?, for key: String, now: Date = .now) {
+        entries[key] = Entry(profile: profile, storedAt: now)
+        if entries.count > entryLimit,
+           let oldest = entries.min(by: { $0.value.storedAt < $1.value.storedAt })?.key {
+            entries.removeValue(forKey: oldest)
+        }
+    }
+
+    func clear() {
+        entries.removeAll()
+    }
+}
+
 nonisolated struct MusicBrainzRecommendationService {
     private struct SearchResponse: Decodable {
         let recordings: [Recording]
@@ -154,17 +201,20 @@ nonisolated struct MusicBrainzRecommendationService {
 
     private let session: URLSession
     private let cache: MusicBrainzRecordingCache
+    private let artistCache: MusicBrainzArtistProfileCache?
     private let rateLimiter: MusicBrainzRequestRateLimiter?
     private let retryDelayNanoseconds: UInt64
 
     init(
         session: URLSession = .shared,
         cache: MusicBrainzRecordingCache = .shared,
+        artistCache: MusicBrainzArtistProfileCache? = .shared,
         rateLimiter: MusicBrainzRequestRateLimiter? = .shared,
         retryDelayNanoseconds: UInt64 = 500_000_000
     ) {
         self.session = session
         self.cache = cache
+        self.artistCache = artistCache
         self.rateLimiter = rateLimiter
         self.retryDelayNanoseconds = retryDelayNanoseconds
     }
@@ -236,7 +286,11 @@ nonisolated struct MusicBrainzRecommendationService {
     func artistProfile(named name: String) async throws -> MusicBrainzArtistProfile? {
         try Task.checkCancellation()
         let cleaned = SongNormalization.artist(name)
-        guard !cleaned.isEmpty else { return nil }
+        let cacheKey = SongNormalization.text(cleaned)
+        guard !cleaned.isEmpty, !cacheKey.isEmpty else { return nil }
+        if let artistCache, case .hit(let cached) = await artistCache.value(for: cacheKey) {
+            return cached
+        }
         var components = URLComponents(string: "https://musicbrainz.org/ws/2/artist/")!
         components.queryItems = [
             URLQueryItem(name: "query", value: "artist:\"\(Self.luceneQuoted(cleaned))\""),
@@ -256,10 +310,12 @@ nonisolated struct MusicBrainzRecommendationService {
                 guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                     throw LookupError.malformedResponse
                 }
-                return MusicBrainzArtistProfile.best(
+                let profile = MusicBrainzArtistProfile.best(
                     from: object["artists"] as? [[String: Any]] ?? [],
                     matching: cleaned
                 )
+                await artistCache?.store(profile, for: cacheKey)
+                return profile
             } catch let error as URLError {
                 try Task.checkCancellation()
                 if error.code == .cancelled { throw CancellationError() }

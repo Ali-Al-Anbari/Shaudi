@@ -15,6 +15,45 @@ nonisolated enum RecommendationNetwork {
     }()
 }
 
+// Shared live network state fed by PlaybackManager's single NWPathMonitor so background
+// subsystems (artwork, acoustic enrichment, genre backfill) respect cellular and Low Data Mode
+// without spawning extra monitors or tripping provider circuit breakers on doomed requests.
+nonisolated struct RecommendationNetworkSnapshot: Equatable, Sendable {
+    var route: PlaybackNetworkRoute = .wifi
+    var isExpensive = false
+    var isConstrained = false
+
+    var isUnavailable: Bool { route == .unavailable }
+    var isCellularOrExpensive: Bool { route == .cellular || isExpensive }
+    var allowsOptionalNetwork: Bool { !isUnavailable && !isConstrained }
+    var allowsGenerousPrefetch: Bool { !isUnavailable && !isConstrained && !isCellularOrExpensive }
+}
+
+nonisolated enum RecommendationNetworkConditions {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var snapshot = RecommendationNetworkSnapshot()
+
+    static var current: RecommendationNetworkSnapshot {
+        lock.lock()
+        defer { lock.unlock() }
+        return snapshot
+    }
+
+    static func update(route: PlaybackNetworkRoute, isExpensive: Bool, isConstrained: Bool) {
+        lock.lock()
+        snapshot = RecommendationNetworkSnapshot(
+            route: route,
+            isExpensive: isExpensive,
+            isConstrained: isConstrained
+        )
+        lock.unlock()
+    }
+
+    static func reset() {
+        update(route: .wifi, isExpensive: false, isConstrained: false)
+    }
+}
+
 // One place decides how much optional work a device may do right now. Radio uses it to trim
 // optional channels; the later embedding and acoustic stages must pass the same gate and
 // additionally stay off cellular and off live playback.
@@ -58,20 +97,26 @@ actor RecommendationCooldownStore {
     private let fileURL: URL
     private let songTimeConstant: TimeInterval
     private let artistTimeConstant: TimeInterval
+    private let persistDebounce: Duration
     private let entryLimit = 2_000
     private var snapshot: Snapshot?
+    private var dirty = false
+    private var persistTask: Task<Void, Never>?
 
     init(
         fileURL: URL? = nil,
         songTimeConstant: TimeInterval = 10 * 86_400,
-        artistTimeConstant: TimeInterval = 86_400
+        artistTimeConstant: TimeInterval = 86_400,
+        persistDebounce: Duration? = nil
     ) {
         if let fileURL {
             self.fileURL = fileURL
+            self.persistDebounce = persistDebounce ?? .zero
         } else {
             let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
                 ?? FileManager.default.temporaryDirectory
             self.fileURL = base.appendingPathComponent("Shaudi/Recommendations/cooldown.json")
+            self.persistDebounce = persistDebounce ?? .milliseconds(800)
         }
         self.songTimeConstant = songTimeConstant
         self.artistTimeConstant = artistTimeConstant
@@ -97,7 +142,31 @@ actor RecommendationCooldownStore {
         snapshot?.songs[songKey] = now
         snapshot?.artists[artistKey] = now
         prune(now: now)
+        schedulePersist()
+    }
+
+    func flush() {
+        persistTask?.cancel()
+        persistTask = nil
+        guard dirty else { return }
+        dirty = false
         persist()
+    }
+
+    private func schedulePersist() {
+        dirty = true
+        guard persistDebounce > .zero else {
+            dirty = false
+            persist()
+            return
+        }
+        guard persistTask == nil else { return }
+        let delay = persistDebounce
+        persistTask = Task(priority: .utility) { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            await self?.flush()
+        }
     }
 
     private func prune(now: Date) {
@@ -142,16 +211,25 @@ actor RecommendationChannelCache {
 
     private let fileURL: URL
     private let timeToLive: TimeInterval
+    private let persistDebounce: Duration
     private let entryLimit = 120
     private var entries: [String: Entry]?
+    private var dirty = false
+    private var persistTask: Task<Void, Never>?
 
-    init(fileURL: URL? = nil, timeToLive: TimeInterval = 6 * 3_600) {
+    init(
+        fileURL: URL? = nil,
+        timeToLive: TimeInterval = 6 * 3_600,
+        persistDebounce: Duration? = nil
+    ) {
         if let fileURL {
             self.fileURL = fileURL
+            self.persistDebounce = persistDebounce ?? .zero
         } else {
             let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
                 ?? FileManager.default.temporaryDirectory
             self.fileURL = base.appendingPathComponent("Shaudi/Recommendations/channel-cache.json")
+            self.persistDebounce = persistDebounce ?? .milliseconds(800)
         }
         self.timeToLive = timeToLive
     }
@@ -169,6 +247,14 @@ actor RecommendationChannelCache {
            let oldest = entries?.min(by: { $0.value.storedAt < $1.value.storedAt })?.key {
             entries?.removeValue(forKey: oldest)
         }
+        schedulePersist()
+    }
+
+    func flush() {
+        persistTask?.cancel()
+        persistTask = nil
+        guard dirty, let entries else { return }
+        dirty = false
         do {
             try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONEncoder().encode(entries).write(to: fileURL, options: .atomic)
@@ -176,6 +262,21 @@ actor RecommendationChannelCache {
 #if DEBUG
             print("[Recommendations] channel cache write failed reason=\(error.localizedDescription)")
 #endif
+        }
+    }
+
+    private func schedulePersist() {
+        dirty = true
+        guard persistDebounce > .zero else {
+            flush()
+            return
+        }
+        guard persistTask == nil else { return }
+        let delay = persistDebounce
+        persistTask = Task(priority: .utility) { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            await self?.flush()
         }
     }
 

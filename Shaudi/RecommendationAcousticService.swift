@@ -210,8 +210,10 @@ actor AcousticFeatureService {
     static let maxBatch = ReccoBeatsAcousticProvider.maxBatch
 
     struct Configuration: Sendable {
-        /// Unknown recordings looked up per pass; the rest wait for the next one.
+        /// Unknown recordings looked up per pass on Wi-Fi; the rest wait for the next one.
         var lookupsPerPass = 12
+        /// Reduced lookup budget per pass on cellular/expensive networks to save data without disabling acoustic intelligence.
+        var cellularLookupsPerPass = 4
         /// Concurrent identity lookups (Deezer is also spaced by its own guard).
         var identityConcurrency = 3
         /// Requests of every kind allowed per rolling hour.
@@ -225,6 +227,7 @@ actor AcousticFeatureService {
     private let resolver: any AcousticIdentityResolving
     private let provider: any AcousticFeatureProviding
     private let gate: @Sendable () -> Bool
+    private let isCellular: @Sendable () -> Bool
     private let now: @Sendable () -> Date
     private let configuration: Configuration
     private var cache = AcousticFeatureCache()
@@ -238,7 +241,12 @@ actor AcousticFeatureService {
         resolver: any AcousticIdentityResolving = DeezerAcousticIdentityResolver(),
         provider: any AcousticFeatureProviding = ReccoBeatsAcousticProvider(),
         gate: @escaping @Sendable () -> Bool = {
-            RecommendationResourcePolicy.current.allowsOptionalChannels && !RecommendationPlaybackActivity.isAudioCritical
+            RecommendationResourcePolicy.current.allowsOptionalChannels
+                && !RecommendationPlaybackActivity.isAudioCritical
+                && RecommendationNetworkConditions.current.allowsOptionalNetwork
+        },
+        isCellular: @escaping @Sendable () -> Bool = {
+            RecommendationNetworkConditions.current.isCellularOrExpensive
         },
         now: @escaping @Sendable () -> Date = { Date() },
         configuration: Configuration = .init()
@@ -247,6 +255,7 @@ actor AcousticFeatureService {
         self.resolver = resolver
         self.provider = provider
         self.gate = gate
+        self.isCellular = isCellular
         self.now = now
         self.configuration = configuration
     }
@@ -311,7 +320,10 @@ actor AcousticFeatureService {
         let date = now()
         var seen = Set<String>()
         let wanted = ([seed] + candidates).filter { seen.insert($0.key).inserted && !cache.knows($0.key, now: date) }
-        let pass = Array(wanted.prefix(configuration.lookupsPerPass))
+        let passLimit = isCellular()
+            ? min(configuration.lookupsPerPass, configuration.cellularLookupsPerPass)
+            : configuration.lookupsPerPass
+        let pass = Array(wanted.prefix(passLimit))
         report.requested = pass.count
         guard !pass.isEmpty else { report.skipped = "nothing to look up"; return report }
 
