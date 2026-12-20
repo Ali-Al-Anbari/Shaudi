@@ -121,6 +121,7 @@ struct LibraryView: View {
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 loadBannerImage()
+                registerLibraryArtists()
             }
             .onChange(of: appearanceSettings.bannerRevision) {
                 loadBannerImage()
@@ -156,7 +157,10 @@ struct LibraryView: View {
             .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .background(ShaudiTheme.dashboardBackground)
-        .onChange(of: tracks.count) { if search.isActive { prepareSearch() } }
+        .onChange(of: tracks.count) {
+            registerLibraryArtists()
+            if search.isActive { prepareSearch() }
+        }
         .onChange(of: playlists.count) { if search.isActive { prepareSearch() } }
         .onChange(of: radioStations.stations) { if search.isActive { prepareSearch() } }
         .onChange(of: dashboardPlaylistIDs) {
@@ -225,6 +229,12 @@ struct LibraryView: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .buttonStyle(.plain)
+    }
+
+    /// Lets the online searches leave your own artists alone and recognise them when misspelled. Cheap: unique credits only.
+    private func registerLibraryArtists() {
+        let credits = Set(tracks.compactMap(\.displayArtist))
+        Task.detached(priority: .utility) { QueryProtectedNames.shared.update(artistCredits: credits) }
     }
 
     private func prepareSearch() {

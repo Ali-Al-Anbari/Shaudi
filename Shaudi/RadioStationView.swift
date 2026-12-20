@@ -506,6 +506,7 @@ struct RadioSeedPicker: View {
                     case .empty: Text("Nothing by that name").foregroundStyle(ShaudiTheme.dashboardSecondaryText).padding(.top, 20)
                     case .failed: Text("Search is unavailable right now").foregroundStyle(ShaudiTheme.dashboardSecondaryText).padding(.top, 20)
                     case .results:
+                        if let correction = search.correction { SearchCorrectionNotice(correction: correction, searchOriginal: search.searchOriginal) }
                         ForEach(search.results + (search.showsFiltered ? search.filtered.map(\.result) : [])) { result in
                             Button { pick(result) } label: {
                                 HStack(spacing: 12) {

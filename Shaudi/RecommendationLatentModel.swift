@@ -147,6 +147,22 @@ nonisolated final class RecommendationBundle: @unchecked Sendable {
         return result
     }
 
+    /// The few thousand best-known artists (name as displayed, folded name, listeners), for correcting an obviously
+    /// misspelled search before it is sent. A small read, not the 150,000-row catalog.
+    func popularArtists(minimumListeners: Int) -> [(name: String, norm: String, listeners: Int)] {
+        lock.lock(); defer { lock.unlock() }
+        var found: [(name: String, norm: String, listeners: Int)] = []
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT name, norm_name, listen_users FROM artists WHERE listen_users >= ?1", -1, &statement, nil) == SQLITE_OK else { return [] }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_int64(statement, 1, Int64(minimumListeners))
+        while sqlite3_step(statement) == SQLITE_ROW {
+            guard let name = Self.text(statement, 0), let norm = Self.text(statement, 1) else { continue }
+            found.append((name, norm, Int(sqlite3_column_int64(statement, 2))))
+        }
+        return found
+    }
+
     func artist(row: Int) -> CatalogArtist? {
         lock.lock(); defer { lock.unlock() }
         return firstArtist("SELECT a.row_id, a.name, a.iso_country, a.era_decade, a.listen_users, a.is_collab FROM artists a WHERE a.row_id = ?1", row)

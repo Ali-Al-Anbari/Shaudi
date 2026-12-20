@@ -69,38 +69,61 @@ final class RadioSearchModel: ObservableObject {
     @Published private(set) var filtered: [FilteredSearchResult] = []
     @Published var showsFiltered = false
     @Published private(set) var phase: Phase = .idle
+    /// Set when what was sent to YouTube is a confident spelling correction of what was typed.
+    @Published private(set) var correction: QueryCorrection?
 
     private let client = YouTubeMetadataClient()
+    private let correctionProvider: @Sendable (String) async -> QueryCorrection?
     private var task: Task<Void, Never>?
-    private var cache: [String: (results: [YouTubeSearchResult], filtered: [FilteredSearchResult])] = [:]
+    private var cache: [String: (results: [YouTubeSearchResult], filtered: [FilteredSearchResult], correction: QueryCorrection?)] = [:]
+    private var uncorrected: Set<String> = []
 
-    private func show(_ results: [YouTubeSearchResult], _ filtered: [FilteredSearchResult]) {
+    init(correctionProvider: @escaping @Sendable (String) async -> QueryCorrection? = { await QueryLexiconStore.shared.correction(for: $0) }) {
+        self.correctionProvider = correctionProvider
+    }
+
+    private func show(_ results: [YouTubeSearchResult], _ filtered: [FilteredSearchResult], correction: QueryCorrection? = nil) {
+        self.correction = correction
         self.results = results; self.filtered = filtered; showsFiltered = false
         phase = results.isEmpty && filtered.isEmpty ? .empty : .results
     }
 
     var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    /// "Search instead for what I typed": one deliberate extra request, never made on its own.
+    func searchOriginal() {
+        guard correction != nil else { return }
+        uncorrected.insert(trimmed.lowercased())
+        cache.removeValue(forKey: trimmed.lowercased())
+        queryChanged()
+    }
+
     func queryChanged() {
         task?.cancel()
         let text = trimmed
+        correction = nil
         guard !text.isEmpty else { results = []; filtered = []; phase = .idle; return }
         guard text.count >= 3 else { results = []; filtered = []; phase = .tooShort; return }
-        if let cached = cache[text.lowercased()] { show(cached.results, cached.filtered); return }
+        if let cached = cache[text.lowercased()] { show(cached.results, cached.filtered, correction: cached.correction); return }
         phase = .loading
         task = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(600))
             guard let self, !Task.isCancelled else { return }
             do {
-                let page = try await client.search(query: text)
+                // A confident correction replaces the words of this one request; it never adds a request.
+                var applied: QueryCorrection?
+                if !uncorrected.contains(text.lowercased()) { applied = await correctionProvider(text) }
+                guard !Task.isCancelled, trimmed == text else { return }
+                let sent = applied?.corrected ?? text
+                let page = try await client.search(query: sent)
                 guard !Task.isCancelled, trimmed == text else { return }
                 let knowledge = await SearchLocalKnowledge.live()
                 guard !Task.isCancelled, trimmed == text else { return }
-                let outcome = SearchRelevanceFilter.process(query: text, results: page.results, knowledge: knowledge)
+                let outcome = SearchRelevanceFilter.process(query: sent, results: page.results, knowledge: knowledge)
                 // Rejected results stay rejected: they are only ever revealed by the listener.
                 let found = Array(outcome.rankedResults.prefix(8))
-                cache[text.lowercased()] = (found, outcome.filteredResults)
-                show(found, outcome.filteredResults)
+                cache[text.lowercased()] = (found, outcome.filteredResults, applied)
+                show(found, outcome.filteredResults, correction: applied)
             } catch is CancellationError {
                 return
             } catch {
@@ -333,6 +356,7 @@ struct RadioView: View {
                  symbol: "wifi.exclamationmark")
         case .results:
             VStack(alignment: .leading, spacing: 8) {
+                if let correction = search.correction { SearchCorrectionNotice(correction: correction, searchOriginal: search.searchOriginal) }
                 Text("Pick the song to start from")
                     .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
                     .foregroundStyle(ShaudiTheme.dashboardSecondaryText)

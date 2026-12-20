@@ -17,6 +17,8 @@ final class SearchViewModel: ObservableObject {
         let filteredResults: [FilteredSearchResult]
         let nextPageToken: String?
         let searchedDeeper: Bool
+        let correction: QueryCorrection?
+        let requestQuery: String
     }
 
     @Published var query = ""
@@ -28,10 +30,14 @@ final class SearchViewModel: ObservableObject {
     @Published private(set) var isLoading = false
     @Published private(set) var isLoadingDeeper = false
     @Published private(set) var errorMessage: String?
+    /// Set when the words sent to YouTube are a correction of what was typed; the listener can search the original instead.
+    @Published private(set) var correction: QueryCorrection?
 
     private let metadataClient: YouTubeMetadataClient
     private let searchOperation: SearchOperation
     private let knowledgeProvider: @Sendable () async -> SearchLocalKnowledge
+    private let correctionProvider: @Sendable (String) async -> QueryCorrection?
+    private var uncorrectedQueries: Set<String> = []
     private let maximumCachedQueries = 20
     private var cache: [String: CachedSearch] = [:]
     private var cacheOrder: [String] = []
@@ -47,13 +53,15 @@ final class SearchViewModel: ObservableObject {
     init(
         metadataClient: YouTubeMetadataClient = YouTubeMetadataClient(),
         searchOperation: SearchOperation? = nil,
-        knowledgeProvider: @escaping @Sendable () async -> SearchLocalKnowledge = { await SearchLocalKnowledge.live() }
+        knowledgeProvider: @escaping @Sendable () async -> SearchLocalKnowledge = { await SearchLocalKnowledge.live() },
+        correctionProvider: @escaping @Sendable (String) async -> QueryCorrection? = { await QueryLexiconStore.shared.correction(for: $0) }
     ) {
         self.metadataClient = metadataClient
         self.searchOperation = searchOperation ?? { query, pageToken in
             try await metadataClient.search(query: query, pageToken: pageToken)
         }
         self.knowledgeProvider = knowledgeProvider
+        self.correctionProvider = correctionProvider
     }
 
     var trimmedQuery: String {
@@ -138,6 +146,7 @@ final class SearchViewModel: ObservableObject {
         nextPageToken = nil
         searchedDeeper = false
         errorMessage = nil
+        correction = nil
         isLoading = false
         isLoadingDeeper = false
 
@@ -196,6 +205,7 @@ final class SearchViewModel: ObservableObject {
         nextPageToken = nil
         searchedDeeper = false
         errorMessage = nil
+        correction = nil
         if let cachedSearch = cache[newNormalizedQuery] {
             apply(cachedSearch)
             return
@@ -206,6 +216,16 @@ final class SearchViewModel: ObservableObject {
             normalizedQuery: newNormalizedQuery,
             requestID: activeRequestID
         )
+    }
+
+    /// "Search instead for what I typed": one deliberate extra request, never made on its own.
+    func searchOriginal() {
+        guard correction != nil, !normalizedQuery.isEmpty else { return }
+        uncorrectedQueries.insert(normalizedQuery)
+        cache.removeValue(forKey: normalizedQuery)
+        cacheOrder.removeAll { $0 == normalizedQuery }
+        normalizedQuery = ""
+        Task { await searchNow() }
     }
 
     func showMore() {
@@ -296,11 +316,22 @@ final class SearchViewModel: ObservableObject {
         searchLog("Query started: \(normalizedQuery)")
 
         do {
+            // A confident spelling correction replaces the words of this one request; it never adds a request.
+            var requestQuery = requestQuery
+            var applied: QueryCorrection?
+            if !uncorrectedQueries.contains(normalizedQuery), let found = await correctionProvider(requestQuery) {
+                guard isCurrent(requestID: requestID, normalizedQuery: normalizedQuery) else { return }
+                applied = found
+                requestQuery = found.corrected
+                self.requestQuery = requestQuery
+                searchLog("Query corrected before sending")
+            }
             let page = try await searchOperation(requestQuery, nil)
             guard isCurrent(requestID: requestID, normalizedQuery: normalizedQuery) else {
                 searchLog("Stale query response discarded")
                 return
             }
+            correction = applied
 
             let knowledge = await knowledgeProvider()
             guard isCurrent(requestID: requestID, normalizedQuery: normalizedQuery) else {
@@ -348,6 +379,8 @@ final class SearchViewModel: ObservableObject {
         visibleCount = min(5, activeResults.count)
         nextPageToken = cachedSearch.nextPageToken
         searchedDeeper = cachedSearch.searchedDeeper
+        correction = cachedSearch.correction
+        requestQuery = cachedSearch.requestQuery
     }
 
     private func cacheSearch(for normalizedQuery: String) {
@@ -356,7 +389,9 @@ final class SearchViewModel: ObservableObject {
             results: results,
             filteredResults: filteredResults,
             nextPageToken: nextPageToken,
-            searchedDeeper: searchedDeeper
+            searchedDeeper: searchedDeeper,
+            correction: correction,
+            requestQuery: requestQuery
         )
         cacheOrder.removeAll { $0 == normalizedQuery }
         cacheOrder.append(normalizedQuery)
@@ -563,6 +598,10 @@ struct SearchView: View {
 
     private var resultsContent: some View {
         VStack(spacing: 12) {
+            if let correction = viewModel.correction {
+                SearchCorrectionNotice(correction: correction, searchOriginal: viewModel.searchOriginal)
+                    .padding(.horizontal, 4)
+            }
             if !viewModel.isFilteringEnabled {
                 Label("Filter off for this search · showing all \(viewModel.activeResults.count) results", systemImage: "line.3.horizontal.decrease.circle")
                     .font(ShaudiTheme.bodyFont(size: 13, relativeTo: .footnote))
