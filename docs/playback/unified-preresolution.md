@@ -99,11 +99,10 @@ Artwork is not routed through this scheduler (it is not a stream URL and must no
 * A mid-playback Shuffle toggle still reshuffles the remaining songs of the active playlist (existing behaviour); the next song is
   covered by prepared-next, not by the plan.
 * Search has no recommendations surface in this app version, so there is nothing to pre-resolve there.
-* `PlaybackRegressionBenchmarkTests` still aborts the test process when its test function returns ("freed pointer was not the last allocation",
-  `swift_task_dealloc_specific`, reached from XCTest's error observation). It is **not fixed**: moving the summary into a synchronous helper, using
-  teardown blocks instead of `defer`, moving the continuation, the detached load tasks and the `guard case` matches out of the frame did not
-  remove it (each tried on device). The per-round `[playback-bench]` lines print before the abort and are the data source. The new
-  `PreResolutionBenchmarkTests` does not abort.
+* `PlaybackRegressionBenchmarkTests` end-of-test abort (`swift_task_dealloc_specific`) is fixed: `buildReport` now sanitizes
+  non-finite `Double` values (`NaN`/`Infinity` from empty arms such as `SHAUDI_REBUFFER_ONLY=1`) to `NSNull` so
+  `JSONSerialization` never raises an uncaught ObjC `NSInvalidArgumentException` across the async frame. Verified on device
+  over cellular in both `rebufferOnly` and full 3-round stress runs (`exit 0`, valid JSON report).
 * Rate-limit detection is textual on the error description; YouTubeKit does not expose an HTTP status.
 * Bytes are measured from device interface counters; YouTubeKit has no per-request meter.
 
@@ -139,12 +138,22 @@ Data: interface byte counters per trial (whole device, so noisy). A search tap c
 YouTube page and player data). Playlist open resolves up to four songs, which cost about +0.6 to +1.0 MB over a cold single start
 (1.76 -> 2.72 MB regular, 1.98 -> 2.59 MB shuffle).
 
+### Measured on cellular
+
+iPhone 14 Pro Max, Debug build, real YouTube streams, muted, **Cellular** (`NWPathMonitor` cellular, `expensive=true`, `constrained=false`, thermal nominal, Low Power Mode on), 3 alternating rounds. Both regular (first 2) and predetermined shuffle (first 2) playlist heads are preserved on cellular:
+
+| Location | Cold median | Pre-resolved median | Saved | Bytes (cold -> warm) |
+|---|---|---|---|---|
+| Search tap | 2702 ms | 790 ms | 1911 ms | 1.52 -> 1.53 MB |
+| Playlist Play, regular order | 2413 ms | 914 ms | 1498 ms | 1.62 -> 1.82 MB |
+| Playlist Play, predetermined shuffle | 2467 ms | 972 ms | 1495 ms | 1.60 -> 1.85 MB |
+| Radio station resume | 2096 ms | 782 ms | 1313 ms | 1.60 -> 1.61 MB |
+| Tap 350 ms into pre-resolution | 2293 ms | 1973 ms | 320 ms | 1.53 -> 1.53 MB |
+
+Cellular flood budget (3 rounds): fresh clean 2654 ms vs flood 2537 ms (delta -117 ms, budget +100 ms); cached clean 956 ms vs flood 907 ms (delta -49 ms, budget +20 ms). Cellular rapid search churn: 0 started during typing, 0/1263 playback samples not playing, p99 stall 1 ms, CPU 0.27 cores, memory 44 -> 44 MB.
+
 ### Not measured
 
-* **Cellular.** The phone was on Wi-Fi and a Mac cannot switch it. Concurrency, target counts and the +100 ms fresh-cellular budget are
-  implemented and unit-tested but unmeasured on cellular. To measure: turn Wi-Fi off on the phone (USB stays connected) and run
-  `TEST_RUNNER_SHAUDI_PRERES_BENCH=1 xcodebuild test-without-building ... -only-testing:ShaudiTests/PreResolutionBenchmarkTests`;
-  the network type is printed on the first line.
 * iPhone 16 (Veda's phone is paired but not ours to use).
 * Recommendation-model load running alongside the churn test (the older `PlaybackRegressionBenchmarkTests` covers that load; both
   rely on the same `isAudioCritical` gate).

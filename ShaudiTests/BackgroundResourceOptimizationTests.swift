@@ -561,4 +561,110 @@ final class BackgroundResourceOptimizationTests: XCTestCase {
         let cellularCalls = await cellularFetcher.count
         XCTAssertEqual(cellularCalls, GenreBackfill.cellularBatchSize, "Cellular GenreBackfill must cap batch size to 5")
     }
+
+    // MARK: - 8. Seed Artist Top Tracks Harvesting & Low Power Mode Behavior
+
+    nonisolated private final class DeezerTopStubURLProtocol: URLProtocol, @unchecked Sendable {
+        private static let lock = NSLock()
+        nonisolated(unsafe) private static var payload = Data()
+
+        static func setPayload(_ data: Data) {
+            lock.lock(); payload = data; lock.unlock()
+        }
+
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+        override func startLoading() {
+            Self.lock.lock(); let data = Self.payload; Self.lock.unlock()
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+
+        override func stopLoading() {}
+    }
+
+    private actor TopCallCounter {
+        var count = 0
+        func bump() { count += 1 }
+    }
+
+    func testDeezerTopTracksHarvestsArtworkWithZeroExtraRequests() async throws {
+        let topJSON: [String: Any] = [
+            "data": [
+                [
+                    "title": "Bohemian Rhapsody",
+                    "isrc": "GBUM71029604",
+                    "artist": ["id": 412, "name": "Queen"],
+                    "album": [
+                        "title": "A Night at the Opera",
+                        "cover_xl": "https://cdn-images.dzcdn.net/images/cover/top1/1000x1000.jpg",
+                        "cover_big": "https://cdn-images.dzcdn.net/images/cover/top1/500x500.jpg",
+                        "cover_medium": "https://cdn-images.dzcdn.net/images/cover/top1/250x250.jpg"
+                    ]
+                ],
+                [
+                    "title": "We Will Rock You",
+                    "isrc": "GBUM71029605",
+                    "artist": ["id": 412, "name": "Queen"],
+                    "album": [
+                        "title": "Greatest Hits",
+                        "cover_xl": "https://cdn-images.dzcdn.net/images/cover/topcomp/1000x1000.jpg",
+                        "cover_big": "https://cdn-images.dzcdn.net/images/cover/topcomp/500x500.jpg",
+                        "cover_medium": "https://cdn-images.dzcdn.net/images/cover/topcomp/250x250.jpg"
+                    ]
+                ]
+            ]
+        ]
+        DeezerTopStubURLProtocol.setPayload(try JSONSerialization.data(withJSONObject: topJSON))
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [DeezerTopStubURLProtocol.self]
+
+        let client = DeezerRecommendationClient(session: URLSession(configuration: config))
+        let items = try await client.topTracks(for: .init(id: 412, name: "Queen"), limit: 100)
+        XCTAssertEqual(items.count, 2)
+
+        let cachedISRC = await OfficialArtworkResolver.shared.cachedISRC(artist: "Queen", title: "Bohemian Rhapsody")
+        XCTAssertEqual(cachedISRC, "GBUM71029604", "Deezer topTracks must harvest verified track covers and ISRCs for free")
+    }
+
+    func testSeedArtistTracksWorksInLowPowerModeAndCachesPerArtist() async {
+        let cacheURL = FileManager.default.temporaryDirectory.appendingPathComponent("seedtop-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: cacheURL) }
+        let cache = RecommendationChannelCache(fileURL: cacheURL)
+        let counter = TopCallCounter()
+
+        let services = RecommendationEngineServices(
+            artistProfile: { _ in nil },
+            recordingSearch: { _ in [] },
+            recordingLookup: { _, _ in nil },
+            similarRecordings: { _, _ in [] },
+            artistRadio: { _ in [] },
+            recordingMetadata: { _ in [:] },
+            deezerArtist: { names, _ in .init(id: 77, name: names.first ?? "Queen") },
+            deezerRadio: { _, _ in [] },
+            deezerRelated: { _ in [] },
+            fatigue: { keys in keys.map { _ in (0.0, 0.0) } },
+            resourcePolicy: { RecommendationResourcePolicy(isLowPowerMode: true, thermalState: .nominal) },
+            deezerTop: { artist in
+                await counter.bump()
+                return [
+                    RecommendationChannelItem(artist: artist.name, title: "Song 1"),
+                    RecommendationChannelItem(artist: artist.name, title: "Song 2"),
+                    RecommendationChannelItem(artist: artist.name, title: "Song 3")
+                ]
+            }
+        )
+        let hybridOff = RecommendationHybridProvider(mode: { .off }, bundle: { nil }, taste: { nil }, allowsWork: { false })
+        let engine = RecommendationEngine(services: services, cache: cache, hybrid: hybridOff, acoustic: nil, graph: nil)
+
+        let first = await engine.seedArtistTracks(for: [("Queen", "Bohemian Rhapsody")])
+        let second = await engine.seedArtistTracks(for: [("Queen", "Bohemian Rhapsody")])
+        let topCalls = await counter.count
+        XCTAssertEqual(first.count, 3, "User-requested seed artist top tracks must still load in Low Power Mode")
+        XCTAssertEqual(second.count, 3)
+        XCTAssertEqual(topCalls, 1, "Repeated slider drags/replans must reuse cached artist/top without repeat Deezer requests")
+    }
 }

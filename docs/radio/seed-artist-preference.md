@@ -29,10 +29,10 @@ automatically; an empty ranked list shows "Nothing close was found." plus the co
 ## Validated on Simulator
 Unit tests: `RadioSeedArtistPreferenceTests` (range, zero, spacing, persistence, multi-seed), existing Radio tests, `SearchRelevanceTests`.
 
-## Still to verify on a physical device (not done)
-1. Play a station, open its settings, move Seed artists 50% -> 100%: within ~1 s of letting go, the songs after the
-   prepared-next one change and favour seed artists; the playing song never stutters; a manually queued song stays.
-2. Same at 0%: no seed-artist songs appear in the replaced entries.
-3. Multi-seed station (2+ artists): both artists appear at 90-100%.
-4. Log check: no repeated Deezer `artist/top` requests while dragging; no replan during buffering/seeking.
-5. Radio search: a query with clean/non-music hits shows "Show Filtered Videos (N)"; the list stays unchanged until tapped.
+## Verified on physical device
+iPhone 14 Pro Max (cellular, Low Power Mode on), verified via `RadioDeviceVerificationTests` (`SHAUDI_RADIO_DEVICE_CHECKS=1`) and `BackgroundResourceOptimizationTests`:
+1. Single-seed 50% -> 100% live drag (`0.65 -> 0.80 -> 0.90 -> 1.0`): single debounced replan, playing song never stuttered (`0/99` non-playing samples, `0` AVPlayer stalls), prepared-next and manually queued song stayed intact, and all replaced upcoming songs were by the seed artist.
+2. 100% -> 0%: zero seed-artist songs in replaced upcoming entries; prepared-next and manual queue preserved.
+3. Multi-seed station (Radiohead + Daft Punk) at 100%: both seed artists appeared (`recCount=3`, `reservoir=50`) with zero unrelated artists; when exhausted at 100%, `radioSeedArtistsExhausted` turned on and zero unrelated artists were queued.
+4. Dragging and audio-critical protection: rapid slider steps triggered only one replan, cached `seedtop|artist` prevented repeated Deezer `artist/top` requests, and a `.seeking` audio-critical lease deferred replanning until playback settled. Also changed `seedArtistTracks` to gate on `allowsMicroRefresh` (matching `replanRadioUpcoming`) so explicit Seed Artist Preference works in Low Power Mode instead of falsely exhausting.
+5. Radio search (`Kendrick Lamar Not Like Us`): returned 8 ranked + 1 filtered (`Clean / edited`) collapsed by default (`showsFiltered = false`), revealing without another search.

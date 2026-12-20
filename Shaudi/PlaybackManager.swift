@@ -927,6 +927,7 @@ final class PlaybackManager: ObservableObject {
         )
         recommendationRadioSession = session
         recommendationSeenSongIdentities = session.globalPlayedSongIdentities
+        radioSeedArtistsExhausted = false
         activeRadioStationID = stationID
         recommendationLog("radio station started id=\(stationID) seeds=\(max(seeds.count, 1)) pinned=\(tuning.pinsAnchorToSeed)")
     }
@@ -967,7 +968,10 @@ final class PlaybackManager: ObservableObject {
         if !exclusions.isEmpty {
             removeUpcomingAutomaticRecommendations(preservingNext: true, forgetRemoved: false, refill: true) { exclusions.excludes($0) }
         }
-        if before != seeds.map(\.songIdentity) { scheduleRadioReplan(after: .milliseconds(900)) }
+        if before != seeds.map(\.songIdentity) {
+            radioSeedArtistsExhausted = false
+            scheduleRadioReplan(after: .milliseconds(900))
+        }
     }
 
     /// Chooses the upcoming songs again, keeping the playing song, the prepared-next song and everything the
@@ -5764,6 +5768,7 @@ final class PlaybackManager: ObservableObject {
         recommendationRadioSession = nil
         radioTuningTask?.cancel()
         radioTuningTask = nil
+        radioSeedArtistsExhausted = false
         activeRadioStationID = nil
         recommendationSeenVideoIDs = []
         recommendationSeenVideoIDOrder = []

@@ -783,7 +783,7 @@ nonisolated struct RecommendationEngine: Sendable {
                     if let data = await cache.value(for: key, allowStale: false), let stored = try? JSONDecoder().decode(Stored.self, from: data) {
                         return (index, stored.songs)
                     }
-                    guard services.resourcePolicy().allowsOptionalChannels,
+                    guard services.resourcePolicy().allowsMicroRefresh,
                           let artist = try? await services.deezerArtist([seed.artist], seed.title),
                           let top = try? await services.deezerTop(artist) else { return (index, []) }
                     let songs = top.prefix(perArtist).map { [$0.artist, $0.title] }

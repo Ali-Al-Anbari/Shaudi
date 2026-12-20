@@ -87,8 +87,14 @@ nonisolated struct DeezerRecommendationClient: Sendable {
     }
 
     /// The artist's own most played songs, for stations whose listener wants more of their seed artists.
+    /// Harvests verified covers and ISRCs from the same response for free.
     func topTracks(for artist: Artist, limit: Int = 100) async throws -> [RecommendationChannelItem] {
-        try await rows(path: "artist/\(artist.id)/top", query: ["limit": String(limit)]).compactMap(Self.item(from:))
+        let fetched = try await rows(path: "artist/\(artist.id)/top", query: ["limit": String(limit)])
+        let harvested = Self.harvestableArtworkMatches(from: fetched)
+        if !harvested.isEmpty {
+            await OfficialArtworkResolver.shared.recordExternalDeezerMatches(harvested)
+        }
+        return fetched.compactMap(Self.item(from:))
     }
 
     // Tracks two to four of each related artist: the top track is usually the hit everyone
