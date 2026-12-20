@@ -25,3 +25,11 @@ durations unknown, and unknown is never hidden. `SearchRelevanceFilter` hides > 
 `SearchViewModel.isFilteringEnabled` (default on, reset on every distinct search, never persisted) switches between the ranked list
 and the raw results with no request; pagination uses the active list. One toggle sits between Add by URL and Import Playlist;
 Radio search keeps its own reveal control.
+
+## Consistency (verified in `MetadataConsistencyTests`)
+Library rows, playlists, queue, listening-stats rows, mini-player, Now Playing and the lock screen all read `Track.displayTitle/Artist`
+or a `PlayableTrack` built from them (`PlayableTrack(track:)`) or from YouTube metadata (`PlayableTrack(youtubeTitle:...)`, which
+keeps `originalTitle/originalChannel`; saving to the library, recommendation seeds and resolution learning use those originals).
+Radio, recommendations and listening history show the canonical identity from `RecommendationSeedIdentity`, which was already
+cleaned by the earlier rules and agrees with the new ones on the Ice Cube / Tame Impala examples; stored identities are not rewritten.
+The Settings clean-up asks for confirmation first and says that songs renamed before this feature may also be tidied.

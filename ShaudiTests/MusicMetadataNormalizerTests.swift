@@ -119,3 +119,52 @@ final class MetadataCleanupTests: XCTestCase {
         XCTAssertEqual(t.displayArtist, "Tame Impala", "the artist is still the cleaned one")
     }
 }
+
+/// The two examples that define the feature, followed through every surface that shows or identifies a song.
+@MainActor
+final class MetadataConsistencyTests: XCTestCase {
+    private let examples: [(rawTitle: String, channel: String, title: String, artist: String)] = [
+        ("Ice Cube - It Was A Good Day", "IceCubeVEVO", "It Was A Good Day", "Ice Cube"),
+        ("Tame Impala - Dracula (Official Video)", "Tame Impala", "Dracula", "Tame Impala")
+    ]
+
+    func testEverySurfaceShowsTheCleanedNamesAndIdentificationKeepsTheOriginals() throws {
+        let container = try ModelContainer(for: Track.self, Playlist.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = ModelContext(container)
+        for (index, example) in examples.enumerated() {
+            let id = "exampleid\(index)0"
+            // Library row, playlist, queue, history rows, Settings: all read Track.displayTitle / displayArtist.
+            let track = Track(title: example.rawTitle, youtubeURL: URL(string: "https://www.youtube.com/watch?v=\(id)")!, youtubeVideoID: id, channelTitle: example.channel)
+            context.insert(track)
+            XCTAssertEqual(track.displayTitle, example.title)
+            XCTAssertEqual(track.displayArtist, example.artist)
+            XCTAssertEqual(track.title, example.rawTitle, "the original is retained")
+            XCTAssertEqual(track.channelTitle, example.channel)
+
+            // Now Playing, mini-player, lock screen: PlayableTrack built from a library track...
+            let fromTrack = PlayableTrack(track: track)
+            XCTAssertEqual(fromTrack.title, example.title)
+            XCTAssertEqual(fromTrack.channelTitle, example.artist)
+            // ...and from a song that is only a search result.
+            let result = YouTubeSearchResult(youtubeVideoID: id, title: example.rawTitle, channelTitle: example.channel, thumbnailURL: nil)
+            XCTAssertEqual(result.cleanedTitle, example.title)
+            XCTAssertEqual(result.cleanedArtist, example.artist)
+            let fromSearch = PlayableTrack(youtubeVideoID: id, youtubeTitle: example.rawTitle, youtubeChannel: example.channel, thumbnailURL: nil, duration: nil)
+            XCTAssertEqual(fromSearch.title, example.title)
+            XCTAssertEqual(fromSearch.channelTitle, example.artist)
+            XCTAssertEqual(fromSearch.sourceTitle, example.rawTitle, "identification and saving read the original")
+            XCTAssertEqual(fromSearch.sourceChannel, example.channel)
+
+            // Saving what is playing to the library stores the originals and shows the cleaned names.
+            let saved = PlaybackManager().makeTransientTrack(from: fromSearch)
+            XCTAssertEqual(saved.title, example.rawTitle)
+            XCTAssertEqual(saved.displayTitle, example.title)
+            XCTAssertEqual(saved.displayArtist, example.artist)
+
+            // Radio and recommendations identify the song from the original metadata, and agree on the cleaned names.
+            let seed = RecommendationSeed(youtubeVideoID: id, rawTitle: example.rawTitle, displayedArtist: nil, sourceChannel: example.channel, userArtistOverride: nil)
+            XCTAssertEqual(seed.cleanedTitle, example.title)
+            XCTAssertEqual(seed.cleanedArtist, example.artist)
+        }
+    }
+}

@@ -143,8 +143,8 @@ enum TrackPersistence {
               let url = URL(string: "https://www.youtube.com/watch?v=\(videoID)")
         else { throw TrackPersistenceError.invalidVideoID }
         let track = Track(
-            title: playableTrack.title, youtubeURL: url, youtubeVideoID: videoID,
-            channelTitle: playableTrack.channelTitle, thumbnailURL: playableTrack.thumbnailURL,
+            title: playableTrack.sourceTitle, youtubeURL: url, youtubeVideoID: videoID,
+            channelTitle: playableTrack.sourceChannel, thumbnailURL: playableTrack.thumbnailURL,
             duration: playableTrack.duration, metadataLastRefreshed: .now,
             playbackStartTime: playableTrack.playbackStartTime,
             playbackEndTime: playableTrack.playbackEndTime

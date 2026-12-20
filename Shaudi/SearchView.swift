@@ -780,8 +780,8 @@ struct SearchView: View {
 
                 let playableTrack = PlayableTrack(
                     youtubeVideoID: result.youtubeVideoID,
-                    title: metadata.title,
-                    channelTitle: metadata.channelTitle,
+                    youtubeTitle: metadata.title,
+                    youtubeChannel: metadata.channelTitle,
                     thumbnailURL: metadata.thumbnailURL ?? result.thumbnailURL,
                     duration: metadata.duration
                 )
@@ -962,7 +962,7 @@ private func searchLog(_ message: String) {
 }
 
 /// The Search screen's single filter control: filled and badged while it is hiding results, outlined when off.
-private struct SearchFilterToggle: View {
+struct SearchFilterToggle: View {
     let isOn: Bool
     let hidden: Int
     let action: () -> Void

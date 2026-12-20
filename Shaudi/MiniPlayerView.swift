@@ -150,7 +150,7 @@ struct MiniPlayerView: View {
         }
         let source = playbackManager.currentTrack
         return PageContent(
-            title: track.title,
+            title: source?.displayTitle ?? track.title,
             // A saved Track can carry an explicit artist override. Prefer that
             // display identity over the transient playback channel value.
             artist: source?.displayArtist ?? track.channelTitle,

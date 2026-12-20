@@ -580,7 +580,7 @@ struct NowPlayingView: View {
         }
 
         return PageContent(
-            title: track.title,
+            title: currentTrack?.displayTitle ?? track.title,
             artist: currentTrack?.displayArtist ?? track.channelTitle ?? "Unknown artist",
             request: ArtworkLookupRequest(playable: track, track: currentTrack),
             persistedTrack: currentTrack,

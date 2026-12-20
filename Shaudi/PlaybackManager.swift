@@ -168,9 +168,32 @@ struct PlayableTrack: Identifiable, Hashable {
     let duration: TimeInterval?
     let playbackStartTime: TimeInterval?
     let playbackEndTime: TimeInterval?
+    /// What YouTube called it, when `title` / `channelTitle` above are the cleaned presentation. Identification,
+    /// recommendations and saving to the library keep reading these.
+    let originalTitle: String?
+    let originalChannel: String?
 
     var id: String {
         youtubeVideoID
+    }
+
+    var sourceTitle: String { originalTitle ?? title }
+    var sourceChannel: String? { originalChannel ?? channelTitle }
+
+    /// A song straight from YouTube metadata: shown the way a music service would, identified by the original.
+    init(
+        youtubeVideoID: String,
+        youtubeTitle: String,
+        youtubeChannel: String?,
+        thumbnailURL: URL?,
+        duration: TimeInterval?
+    ) {
+        let cleaned = MusicMetadataNormalizer.normalize(title: youtubeTitle, channel: youtubeChannel)
+        self.init(
+            youtubeVideoID: youtubeVideoID, title: cleaned.title, channelTitle: cleaned.artist ?? youtubeChannel,
+            thumbnailURL: thumbnailURL, duration: duration,
+            originalTitle: MusicMetadataText.decoded(youtubeTitle), originalChannel: youtubeChannel.map(MusicMetadataText.decoded)
+        )
     }
 
     init(
@@ -180,8 +203,12 @@ struct PlayableTrack: Identifiable, Hashable {
         thumbnailURL: URL?,
         duration: TimeInterval?,
         playbackStartTime: TimeInterval? = nil,
-        playbackEndTime: TimeInterval? = nil
+        playbackEndTime: TimeInterval? = nil,
+        originalTitle: String? = nil,
+        originalChannel: String? = nil
     ) {
+        self.originalTitle = originalTitle
+        self.originalChannel = originalChannel
         self.youtubeVideoID = youtubeVideoID
         self.title = MusicMetadataText.decoded(title)
         self.channelTitle = channelTitle.map(MusicMetadataText.decoded)
@@ -1477,10 +1504,10 @@ final class PlaybackManager: ObservableObject {
         var components = URLComponents(string: "https://www.youtube.com/watch")!
         components.queryItems = [URLQueryItem(name: "v", value: playableTrack.youtubeVideoID)]
         return Track(
-            title: playableTrack.title,
+            title: playableTrack.sourceTitle,
             youtubeURL: components.url!,
             youtubeVideoID: playableTrack.youtubeVideoID,
-            channelTitle: playableTrack.channelTitle,
+            channelTitle: playableTrack.sourceChannel,
             thumbnailURL: playableTrack.thumbnailURL,
             duration: playableTrack.duration,
             metadataLastRefreshed: .now,
@@ -5241,7 +5268,9 @@ final class PlaybackManager: ObservableObject {
             thumbnailURL: metadata.thumbnailURL ?? updatedPlayable.thumbnailURL,
             duration: authoritativeDuration ?? updatedPlayable.duration,
             playbackStartTime: updatedPlayable.playbackStartTime,
-            playbackEndTime: updatedPlayable.playbackEndTime
+            playbackEndTime: updatedPlayable.playbackEndTime,
+            originalTitle: updatedPlayable.originalTitle,
+            originalChannel: updatedPlayable.originalChannel
         )
         if authoritativeDuration != nil {
             updateActivePlaybackRange(effectivePlaybackRange(for: currentPlayableTrack))
@@ -5682,8 +5711,8 @@ final class PlaybackManager: ObservableObject {
             return
         }
         let metadata = YouTubeResolutionMetadata(
-            title: playableTrack.title,
-            channel: playableTrack.channelTitle,
+            title: playableTrack.sourceTitle,
+            channel: playableTrack.sourceChannel,
             thumbnailURL: playableTrack.thumbnailURL,
             duration: playableTrack.duration
         )
@@ -5712,9 +5741,9 @@ final class PlaybackManager: ObservableObject {
         Task {
             await YouTubeResolutionKnowledgeTeacher.learnIfConfident(
                 videoID: videoID,
-                rawTitle: track?.title ?? playableTrack.title,
+                rawTitle: track?.title ?? playableTrack.sourceTitle,
                 displayedArtist: track?.displayArtist ?? playableTrack.channelTitle,
-                sourceChannel: track?.channelTitle ?? playableTrack.channelTitle,
+                sourceChannel: track?.channelTitle ?? playableTrack.sourceChannel,
                 userArtistOverride: track?.userArtistOverride,
                 metadata: metadata,
                 source: source
@@ -5737,9 +5766,9 @@ final class PlaybackManager: ObservableObject {
         }
         return RecommendationSeed(
             youtubeVideoID: videoID,
-            rawTitle: currentTrack?.title ?? playableTrack.title,
+            rawTitle: currentTrack?.title ?? playableTrack.sourceTitle,
             displayedArtist: currentTrack?.displayArtist ?? playableTrack.channelTitle,
-            sourceChannel: currentTrack?.channelTitle ?? playableTrack.channelTitle,
+            sourceChannel: currentTrack?.channelTitle ?? playableTrack.sourceChannel,
             userArtistOverride: currentTrack?.userArtistOverride
         ).confidentSongIdentityForCaching
     }
@@ -5893,9 +5922,9 @@ final class PlaybackManager: ObservableObject {
         }
         return RecommendationSeed(
             youtubeVideoID: videoID,
-            rawTitle: sourceTrack?.title ?? playableTrack.title,
+            rawTitle: sourceTrack?.title ?? playableTrack.sourceTitle,
             displayedArtist: sourceTrack?.displayArtist ?? playableTrack.channelTitle,
-            sourceChannel: sourceTrack?.channelTitle ?? playableTrack.channelTitle,
+            sourceChannel: sourceTrack?.channelTitle ?? playableTrack.sourceChannel,
             userArtistOverride: sourceTrack?.userArtistOverride
         )
     }

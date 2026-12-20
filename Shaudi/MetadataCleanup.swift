@@ -51,7 +51,9 @@ final class MetadataCleanupModel: ObservableObject {
         case failed(String)
     }
 
-    @Published private(set) var phase: Phase = .idle
+    @Published private(set) var phase: Phase
+
+    init(phase: Phase = .idle) { self.phase = phase }
 
     var isRunning: Bool { if case .running = phase { return true } else { return false } }
 
@@ -75,12 +77,18 @@ final class MetadataCleanupModel: ObservableObject {
 /// Settings > Your Library: one action, with progress and a plain-language result.
 struct MetadataCleanupSection: View {
     @Environment(\.modelContext) private var modelContext
-    @StateObject private var model = MetadataCleanupModel()
+    @StateObject private var model: MetadataCleanupModel
+    @State private var isConfirming = false
+
+    @MainActor
+    init(model: MetadataCleanupModel? = nil) {
+        _model = StateObject(wrappedValue: model ?? MetadataCleanupModel())
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Button {
-                Task { await model.run(in: modelContext) }
+                isConfirming = true
             } label: {
                 Label("Clean Up Song Titles", systemImage: "wand.and.stars")
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -92,6 +100,7 @@ struct MetadataCleanupSection: View {
             Text("Tidies names the way a music service would (“Artist - Song (Official Video)” becomes “Song” by Artist). Works offline, keeps your edits, and can be run again any time.")
                 .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote))
                 .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                .fixedSize(horizontal: false, vertical: true)
 
             switch model.phase {
             case .idle:
@@ -114,6 +123,12 @@ struct MetadataCleanupSection: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: model.phase)
+        .confirmationDialog("Clean up song titles?", isPresented: $isConfirming, titleVisibility: .visible) {
+            Button("Clean Up Titles") { Task { await model.run(in: modelContext) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Titles and artists will be tidied the way a music service shows them. Songs you renamed yourself may be tidied too if their wording still looks like a YouTube title (for example “(Official Video)”). Original YouTube names are kept, so playlists, history, Radio stations and artwork are unaffected. Artists you set by hand are never changed.")
+        }
     }
 
     private var finishedToken: Int {
