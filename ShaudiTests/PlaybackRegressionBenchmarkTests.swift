@@ -35,7 +35,7 @@ nonisolated private func percentile(_ values: [Double], _ p: Double) -> Double {
 
 @MainActor private final class GapBox { var values: [Double] = [] }
 
-private final class LoadCounter: @unchecked Sendable {
+nonisolated private final class LoadCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var value = 0
     func bump() { lock.lock(); value += 1; lock.unlock() }
@@ -97,7 +97,7 @@ final class PlaybackRegressionBenchmarkTests: XCTestCase {
         var start = Date()
         manager.play(x, in: [x, y], origin: .library)
         sample.fresh = await timeToPlaying(manager, id: ids.0, after: start)
-        guard sample.fresh != nil else { manager.pause(); return sample }
+        guard sample.fresh != nil else { manager.stop(); return sample }
 
         try? await Task.sleep(for: .seconds(4))
         let length = manager.currentPlayerForTesting?.currentItem?.duration.seconds ?? 0
@@ -114,7 +114,7 @@ final class PlaybackRegressionBenchmarkTests: XCTestCase {
             sample.bufferingRecovery = await timeToPlaying(manager, id: ids.0, after: start, minimumAdvance: farTarget)
         }
 
-        if rebufferOnly { manager.pause(); return sample }
+        if rebufferOnly { manager.stop(); return sample }
         // Give the prepared-next item time to be ready, then skip.
         try? await Task.sleep(for: .seconds(10))
         start = Date()
@@ -126,12 +126,19 @@ final class PlaybackRegressionBenchmarkTests: XCTestCase {
         start = Date()
         manager.play(y, in: [y], origin: .library)
         sample.cached = await timeToPlaying(manager, id: ids.1, after: start)
-        manager.pause()
+        manager.stop()
         return sample
     }
 
+    /// NSJSONSerialization raises an uncaught ObjC NSInvalidArgumentException on NaN/Infinity,
+    /// bypassing Swift's `try`/`catch` and unwinding past async `swift_task_dealloc` calls
+    /// ("freed pointer was not the last allocation"). Sanitize every numeric value to JSON-safe form.
+    nonisolated private static func jsonNumber(_ value: Double) -> Any {
+        value.isFinite ? value : NSNull()
+    }
+
     /// Plain, synchronous and free of key paths: nothing here shares a frame with the async benchmark loop.
-    nonisolated private static func buildReport(
+    nonisolated fileprivate static func buildReport(
         networkKind: String, rounds: Int, failures: Int, loadIterations: Int,
         results: [String: [Sample]], cpu: [String: [Double]], stalls: [String: [Double]]
     ) -> [String: Any] {
@@ -149,19 +156,46 @@ final class PlaybackRegressionBenchmarkTests: XCTestCase {
             // Pair trial k of each condition (the ABBA order spreads drift evenly).
             var paired: [Double] = []
             for (a, b) in zip(offSamples, onSamples) { if let x = value(a), let y = value(b) { paired.append(y - x) } }
+            let offP50 = percentile(off, 0.5), offP95 = percentile(off, 0.95)
+            let onP50 = percentile(on, 0.5), onP95 = percentile(on, 0.95)
             summary[name] = [
-                "off_ms": ["n": off.count, "median": percentile(off, 0.5), "p95": percentile(off, 0.95)],
-                "on_ms": ["n": on.count, "median": percentile(on, 0.5), "p95": percentile(on, 0.95)],
-                "median_of_paired_delta_ms": percentile(paired, 0.5), "paired_n": paired.count,
-                "median_delta_ms": percentile(on, 0.5) - percentile(off, 0.5), "p95_delta_ms": percentile(on, 0.95) - percentile(off, 0.95)
+                "off_ms": ["n": off.count, "median": jsonNumber(offP50), "p95": jsonNumber(offP95)],
+                "on_ms": ["n": on.count, "median": jsonNumber(onP50), "p95": jsonNumber(onP95)],
+                "median_of_paired_delta_ms": jsonNumber(percentile(paired, 0.5)), "paired_n": paired.count,
+                "median_delta_ms": jsonNumber(onP50 - offP50), "p95_delta_ms": jsonNumber(onP95 - offP95)
             ] as [String: Any]
         }
         report["metrics"] = summary
-        report["main_thread_stall_ms"] = ["off": ["p99": percentile(stalls["off"] ?? [], 0.99), "max": (stalls["off"] ?? []).max() ?? 0],
-                                          "on": ["p99": percentile(stalls["on"] ?? [], 0.99), "max": (stalls["on"] ?? []).max() ?? 0]]
-        report["cpu_cores_while_playing_median"] = ["off": percentile(cpu["off"] ?? [], 0.5), "on": percentile(cpu["on"] ?? [], 0.5)]
-        report["raw"] = results.mapValues { $0.map { [$0.fresh ?? -1, $0.cached ?? -1, $0.seek ?? -1, $0.bufferingRecovery ?? -1, $0.preparedNext ?? -1] } }
+        report["main_thread_stall_ms"] = [
+            "off": ["p99": jsonNumber(percentile(stalls["off"] ?? [], 0.99)), "max": jsonNumber((stalls["off"] ?? []).max() ?? 0)],
+            "on": ["p99": jsonNumber(percentile(stalls["on"] ?? [], 0.99)), "max": jsonNumber((stalls["on"] ?? []).max() ?? 0)]
+        ]
+        report["cpu_cores_while_playing_median"] = [
+            "off": jsonNumber(percentile(cpu["off"] ?? [], 0.5)),
+            "on": jsonNumber(percentile(cpu["on"] ?? [], 0.5))
+        ]
+        report["raw"] = results.mapValues {
+            $0.map { [jsonNumber($0.fresh ?? -1), jsonNumber($0.cached ?? -1), jsonNumber($0.seek ?? -1), jsonNumber($0.bufferingRecovery ?? -1), jsonNumber($0.preparedNext ?? -1)] }
+        }
         return report
+    }
+
+    func testBuildReportProducesValidJSONWithEmptyAndPartialArms() throws {
+        let report = Self.buildReport(
+            networkKind: "wifi",
+            rounds: 2,
+            failures: 1,
+            loadIterations: 0,
+            results: [
+                "off": [Sample(fresh: 1200, cached: nil, seek: 300, bufferingRecovery: nil, preparedNext: nil)],
+                "on": [Sample(fresh: nil, cached: nil, seek: nil, bufferingRecovery: nil, preparedNext: nil)]
+            ],
+            cpu: ["off": [0.25], "on": []],
+            stalls: ["off": [], "on": [4.2]]
+        )
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(report), "Report must never contain NaN/Infinity that trigger ObjC NSInvalidArgumentException")
+        let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+        XCTAssertGreaterThan(data.count, 50)
     }
 
     func testPlaybackWithAndWithoutTheModel() async throws {
@@ -303,8 +337,11 @@ final class PlaybackRegressionBenchmarkTests: XCTestCase {
                 let cpuStart = cpuSeconds(), wallStart = Date()
                 let sample = await runTrial(ids: ids)
                 if sample.fresh == nil { failures += 1 }
-                cpu[condition, default: []].append((cpuSeconds() - cpuStart) / Date().timeIntervalSince(wallStart))
+                let elapsed = max(0.001, Date().timeIntervalSince(wallStart))
+                cpu[condition, default: []].append((cpuSeconds() - cpuStart) / elapsed)
                 ticker.cancel(); load?.cancel()
+                await ticker.value
+                await load?.value
                 loadIterations += counter.count
                 stalls[condition, default: []].append(contentsOf: gapBox.values)
                 results[condition, default: []].append(sample)
@@ -312,12 +349,11 @@ final class PlaybackRegressionBenchmarkTests: XCTestCase {
             }
         }
 
-        // The summary is built by a plain synchronous function: doing it inside this long async function (with its defers,
-        // detached tasks and key-path tuples) aborted the test process with "freed pointer was not the last allocation".
         let report = Self.buildReport(
             networkKind: networkKind, rounds: rounds, failures: failures, loadIterations: loadIterations,
             results: results, cpu: cpu, stalls: stalls
         )
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(report), "Sanitized benchmark report must be valid JSON")
 
         let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
         let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")

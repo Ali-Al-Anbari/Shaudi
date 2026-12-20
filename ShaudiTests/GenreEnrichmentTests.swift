@@ -119,8 +119,8 @@ final class GenreEnrichmentTests: XCTestCase {
         [listened, unheard].forEach(container.mainContext.insert)
         let fetcher = FakeGenreTagFetcher(result: .success([GenreTag(name: "pop", weight: 9, isCurated: true)]))
 
-        await GenreBackfill.run(tracks: [listened, unheard], fetcher: fetcher)
-        await GenreBackfill.run(tracks: [listened, unheard], fetcher: fetcher)
+        await GenreBackfill.run(tracks: [listened, unheard], fetcher: fetcher, allowsWork: { true })
+        await GenreBackfill.run(tracks: [listened, unheard], fetcher: fetcher, allowsWork: { true })
 
         XCTAssertEqual(listened.cachedGenreTags, ["Pop"])
         XCTAssertTrue(unheard.cachedGenreTags.isEmpty)
