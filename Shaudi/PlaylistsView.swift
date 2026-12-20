@@ -18,11 +18,18 @@ struct PlaylistsView: View {
 
     @State private var isShowingNewPlaylist = false
     @State private var isShowingYouTubePlaylistImport = false
+    @State private var didPruneOrphanedRejections = false
 
     var body: some View {
         NavigationStack {
             playlistList
             .navigationBarTitleDisplayMode(.inline)
+        }
+        .onAppear {
+            guard !didPruneOrphanedRejections else { return }
+            didPruneOrphanedRejections = true
+            let validKeys = Set(playlists.map(PlaylistRejectionStore.playlistKey))
+            PlaylistRejectionStore.shared.pruneOrphanedRejections(keeping: validKeys)
         }
         .overlay {
             if isShowingNewPlaylist {
@@ -117,6 +124,9 @@ struct PlaylistsView: View {
             if let artworkID = playlist.artworkID {
                 ArtworkStorage.deletePlaylistImage(for: artworkID)
             }
+            PlaylistRejectionStore.shared.clearRejections(
+                for: PlaylistRejectionStore.playlistKey(playlist)
+            )
             modelContext.delete(playlist)
         }
     }

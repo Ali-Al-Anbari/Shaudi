@@ -186,6 +186,8 @@ private struct SavedPlaylistRecommendation: Codable {
 final class PlaylistRejectionStore {
     static let shared = PlaylistRejectionStore()
 
+    private static let keyPrefix = "shaudi.playlist.rejections."
+
     private let defaults: UserDefaults
     private let maxRejections = 100
 
@@ -193,8 +195,12 @@ final class PlaylistRejectionStore {
         self.defaults = defaults
     }
 
+    static func playlistKey(_ playlist: Playlist) -> String {
+        String(describing: playlist.persistentModelID)
+    }
+
     private func key(for playlistID: String) -> String {
-        "shaudi.playlist.rejections.\(playlistID)"
+        "\(Self.keyPrefix)\(playlistID)"
     }
 
     func isRejected(_ identity: SongIdentity, videoID: String? = nil, for playlistID: String) -> Bool {
@@ -225,6 +231,16 @@ final class PlaylistRejectionStore {
 
     func clearRejections(for playlistID: String) {
         defaults.removeObject(forKey: key(for: playlistID))
+    }
+
+    /// Removes leaked per-playlist rejection keys for deleted playlists without touching user recommendation feedback.
+    func pruneOrphanedRejections(keeping validPlaylistKeys: Set<String>) {
+        let validStorageKeys = Set(validPlaylistKeys.map { key(for: $0) })
+        for storageKey in defaults.dictionaryRepresentation().keys
+            where storageKey.hasPrefix(Self.keyPrefix) && !validStorageKeys.contains(storageKey)
+        {
+            defaults.removeObject(forKey: storageKey)
+        }
     }
 }
 

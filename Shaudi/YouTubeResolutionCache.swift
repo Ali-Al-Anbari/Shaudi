@@ -351,11 +351,12 @@ final class PersistentYouTubeResolutionCache: YouTubeResolutionCaching {
         dirty = false
         let snapshot = entries
         let targetURL = fileURL
+        let staleLegacyURL = legacyFileURL
         if persistDebounce == .zero {
-            Self.writeSnapshot(snapshot, to: targetURL)
+            Self.writeSnapshot(snapshot, to: targetURL, removingLegacyURL: staleLegacyURL)
         } else {
             writeSerialQueue.async {
-                Self.writeSnapshot(snapshot, to: targetURL)
+                Self.writeSnapshot(snapshot, to: targetURL, removingLegacyURL: staleLegacyURL)
             }
         }
     }
@@ -370,6 +371,9 @@ final class PersistentYouTubeResolutionCache: YouTubeResolutionCaching {
         if FileManager.default.fileExists(atPath: fileURL.path) {
             sourceURL = fileURL
             migratedLegacyFile = false
+            if let legacyFileURL, FileManager.default.fileExists(atPath: legacyFileURL.path) {
+                try? FileManager.default.removeItem(at: legacyFileURL)
+            }
         } else if let legacyFileURL,
                   FileManager.default.fileExists(atPath: legacyFileURL.path) {
             sourceURL = legacyFileURL
@@ -422,7 +426,7 @@ final class PersistentYouTubeResolutionCache: YouTubeResolutionCaching {
         dirty = true
         guard persistDebounce > .zero else {
             dirty = false
-            Self.writeSnapshot(entries, to: fileURL)
+            Self.writeSnapshot(entries, to: fileURL, removingLegacyURL: legacyFileURL)
             return
         }
         guard persistTask == nil else { return }
@@ -434,7 +438,11 @@ final class PersistentYouTubeResolutionCache: YouTubeResolutionCaching {
         }
     }
 
-    nonisolated private static func writeSnapshot(_ entries: [String: StoredResult], to fileURL: URL) {
+    nonisolated private static func writeSnapshot(
+        _ entries: [String: StoredResult],
+        to fileURL: URL,
+        removingLegacyURL: URL? = nil
+    ) {
         do {
             let directory = fileURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(
@@ -443,6 +451,11 @@ final class PersistentYouTubeResolutionCache: YouTubeResolutionCaching {
             )
             let data = try JSONEncoder().encode(entries)
             try data.write(to: fileURL, options: .atomic)
+            if let removingLegacyURL,
+               removingLegacyURL != fileURL,
+               FileManager.default.fileExists(atPath: removingLegacyURL.path) {
+                try? FileManager.default.removeItem(at: removingLegacyURL)
+            }
         } catch {
 #if DEBUG
             print("[YouTubeResolutionCache] persistence failed=\(error.localizedDescription)")

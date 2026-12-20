@@ -137,26 +137,16 @@ final class RadioSearchModel: ObservableObject {
 @MainActor
 final class RadioConnectivity: ObservableObject {
     @Published private(set) var isOnline: Bool
-    private var observer: NSObjectProtocol?
+    private var cancellable: AnyCancellable?
 
     init() {
         isOnline = !RecommendationNetworkConditions.current.isUnavailable
-        let weakSelf = WeakReference(self)
-        observer = NotificationCenter.default.addObserver(
-            forName: .shaudiNetworkConditionsDidChange,
-            object: nil,
-            queue: .main
-        ) { _ in
-            Task { @MainActor in
-                weakSelf.value?.isOnline = !RecommendationNetworkConditions.current.isUnavailable
+        cancellable = NotificationCenter.default
+            .publisher(for: .shaudiNetworkConditionsDidChange)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.isOnline = !RecommendationNetworkConditions.current.isUnavailable
             }
-        }
-    }
-
-    deinit {
-        if let observer {
-            NotificationCenter.default.removeObserver(observer)
-        }
     }
 }
 

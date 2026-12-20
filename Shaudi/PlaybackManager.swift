@@ -446,7 +446,8 @@ final class PlaybackManager: ObservableObject {
         let requestID: UUID
         let track: Track?
         let player: AVPlayer
-        let startedAt: TimeInterval
+        var startedAt: TimeInterval
+        var pendingTrackDuration: TimeInterval = 0
     }
 
     private struct SuspendedPlaybackContext {
@@ -1222,6 +1223,14 @@ final class PlaybackManager: ObservableObject {
                     guard let self else { return }
                     self.isAppBackgrounded = true
                     self.preResolver.conditionsChanged()
+                    if let player = self.player,
+                       let requestID = self.activeRequestID,
+                       self.activeListeningPeriod?.requestID == requestID {
+                        self.finishActiveListeningPeriod()
+                        if player.timeControlStatus == .playing {
+                            self.beginActiveListeningPeriod(for: player, requestID: requestID)
+                        }
+                    }
                     self.flushPersistedStreamCache()
                     PersistentYouTubeResolutionCache.shared.flush()
                     Task(priority: .utility) {
@@ -6793,6 +6802,35 @@ final class PlaybackManager: ObservableObject {
         )
     }
 
+    private func checkpointActiveListeningPeriod(
+        for player: AVPlayer,
+        requestID: UUID
+    ) {
+        guard
+            var period = activeListeningPeriod,
+            period.requestID == requestID,
+            period.player === player
+        else {
+            return
+        }
+
+        let currentMediaTime = player.currentTime().seconds
+        guard currentMediaTime.isFinite, currentMediaTime >= period.startedAt else {
+            return
+        }
+
+        // Persist the ListeningHistoryEntry checkpoint without mutating SwiftData Track mid-song
+        // (avoiding 30s @Query cascades across mounted root tabs). Pending Track duration is
+        // flushed losslessly on pause, seek, background, track completion, or stop.
+        listeningHistoryRecorder?.checkpoint(
+            requestID: requestID,
+            mediaTime: currentMediaTime
+        )
+        period.pendingTrackDuration += currentMediaTime - period.startedAt
+        period.startedAt = currentMediaTime
+        activeListeningPeriod = period
+    }
+
     private func finishActiveListeningPeriod() {
         guard let activeListeningPeriod else {
             return
@@ -6801,16 +6839,20 @@ final class PlaybackManager: ObservableObject {
         self.activeListeningPeriod = nil
 
         let finishedAt = activeListeningPeriod.player.currentTime().seconds
-        guard finishedAt.isFinite, finishedAt >= activeListeningPeriod.startedAt else {
-            return
+        let tailDelta: TimeInterval
+        if finishedAt.isFinite, finishedAt >= activeListeningPeriod.startedAt {
+            listeningHistoryRecorder?.closeSegment(
+                requestID: activeListeningPeriod.requestID,
+                mediaTime: finishedAt
+            )
+            tailDelta = finishedAt - activeListeningPeriod.startedAt
+        } else {
+            tailDelta = 0
         }
 
-        listeningHistoryRecorder?.closeSegment(
-            requestID: activeListeningPeriod.requestID,
-            mediaTime: finishedAt
-        )
-        if let track = activeListeningPeriod.track {
-            track.totalListenedDuration += finishedAt - activeListeningPeriod.startedAt
+        let totalDelta = activeListeningPeriod.pendingTrackDuration + tailDelta
+        if let track = activeListeningPeriod.track, totalDelta > 0 {
+            track.totalListenedDuration += totalDelta
             scheduleGenreLookupIfNeeded(for: track)
         }
     }
@@ -7101,12 +7143,12 @@ final class PlaybackManager: ObservableObject {
             recommendationPersonalizationStore.update(.empty)
             return
         }
+        let events = listeningHistoryRecorder.listeningEvents()
         recommendationPersonalizationStore.update(
-            listeningHistoryRecorder.personalizationProfile()
+            RecommendationPersonalizationProfile(events: events)
         )
         if RecommendationHybridMode.current == .hybrid {
-            // The long-term taste is rebuilt from the same history, off the main actor.
-            let events = listeningHistoryRecorder.listeningEvents()
+            // The long-term taste is rebuilt from the same single-fetch history, off the main actor.
             Task(priority: .utility) { await RecommendationTasteStore.shared.rebuild(from: events) }
         }
         personalizationProfileNeedsRefresh = false
@@ -7139,8 +7181,7 @@ final class PlaybackManager: ObservableObject {
                 else {
                     return
                 }
-                self.finishActiveListeningPeriod()
-                self.beginActiveListeningPeriod(for: player, requestID: requestID)
+                self.checkpointActiveListeningPeriod(for: player, requestID: requestID)
             }
         }
         listeningCheckpointObserver = (player, token)
