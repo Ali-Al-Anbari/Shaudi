@@ -189,7 +189,7 @@ struct PlaylistDetailView: View {
     @State private var recommendationRotation = 0
     @State private var quickAddErrorMessage: String?
     @StateObject private var recommendationViewport = PreResolutionViewport(
-        owner: "playlist.recommendations", context: .playlistRecommendations, priority: .background, limit: { $0.generous ? 3 : 2 }
+        owner: "playlist.recommendations", context: .playlistRecommendations, priority: .background, limit: { $0.isConstrained ? 0 : 1 }
     )
 
     private var tracks: [Track] {

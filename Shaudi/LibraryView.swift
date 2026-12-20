@@ -16,7 +16,6 @@ struct LibraryView: View {
     }
 
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var playbackManager: PlaybackManager
     @EnvironmentObject private var appearanceSettings: AppearanceSettings
@@ -30,8 +29,6 @@ struct LibraryView: View {
     @State private var heroMedia: BannerMedia?
     @State private var selectedPlaylistPage = 0
     @State private var dashboardContentWidth: CGFloat = 360
-    @State private var isLibraryVisible = false
-    @StateObject private var collectionViewport = PreResolutionViewport(owner: "library.collection", context: .library, priority: .background)
     @State private var isSelectingTracks = false
     @State private var selectedTrackIDs: Set<PersistentIdentifier> = []
     @State private var isShowingDeleteConfirmation = false
@@ -80,21 +77,6 @@ struct LibraryView: View {
 
     private var dashboardPlaylistIDs: [PersistentIdentifier] {
         dashboardPlaylists.map(\.persistentModelID)
-    }
-
-    /// The song each tile on the visible page would start: a tap on a tile plays the first playable song.
-    private var visiblePlaylistHeadVideoIDs: [String] {
-        let startIndex = selectedPlaylistPage * playlistPageSize
-        guard startIndex < dashboardPlaylists.count else {
-            return []
-        }
-
-        let endIndex = min(startIndex + playlistPageSize, dashboardPlaylists.count)
-        return dashboardPlaylists[startIndex..<endIndex].compactMap { playlist in
-            playlist.tracksInPlaybackOrder
-                .first { !$0.youtubeVideoID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }?
-                .youtubeVideoID
-        }
     }
 
     private var playlistPagerHeight: CGFloat {
@@ -181,34 +163,11 @@ struct LibraryView: View {
         }
             .scrollIndicators(.hidden)
         .background(ShaudiTheme.dashboardBackground)
-        .onAppear {
-            isLibraryVisible = true
-            collectionViewport.attach(playbackManager)
-            updateDashboardWarmup()
-        }
-        .onDisappear {
-            isLibraryVisible = false
-            collectionViewport.reset()
-            playbackManager.cancelPreResolution(owner: "library.playlists")
-        }
-        .onChange(of: selectedPlaylistPage) {
-            updateDashboardWarmup()
-        }
         .onChange(of: dashboardPlaylistIDs) {
             let lastPage = max(0, dashboardPageCount - 1)
             let validPage = min(selectedPlaylistPage, lastPage)
-            if validPage == selectedPlaylistPage {
-                updateDashboardWarmup()
-            } else {
+            if validPage != selectedPlaylistPage {
                 selectedPlaylistPage = validPage
-            }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
-                updateDashboardWarmup()
-            } else if isLibraryVisible {
-                collectionViewport.reset()
-                playbackManager.cancelPreResolution(owner: "library.playlists")
             }
         }
         .navigationDestination(isPresented: Binding(
@@ -369,9 +328,8 @@ struct LibraryView: View {
                     .padding(.vertical, 24)
             } else {
                 LazyVStack(spacing: 10) {
-                    ForEach(Array(dashboardTracks.enumerated()), id: \.element.id) { index, track in
+                    ForEach(Array(dashboardTracks.enumerated()), id: \.element.id) { _, track in
                         libraryTrackRow(track)
-                            .preResolvesWhileVisible(track.youtubeVideoID, order: index, in: collectionViewport)
                     }
                 }
             }
@@ -511,20 +469,6 @@ struct LibraryView: View {
 
     private func playlistArtwork(_ playlist: Playlist) -> some View {
         PlaylistArtworkView(playlist: playlist)
-    }
-
-    private func updateDashboardWarmup() {
-        guard isLibraryVisible, scenePhase == .active else {
-            return
-        }
-
-        playbackManager.preResolve(
-            Array(visiblePlaylistHeadVideoIDs.prefix(playbackManager.preResolutionConditions.dashboardTargets)),
-            owner: "library.playlists",
-            context: .library,
-            priority: .background,
-            debounce: .milliseconds(250)
-        )
     }
 
     private func loveCard(at index: Int) -> some View {

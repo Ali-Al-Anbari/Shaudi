@@ -71,7 +71,14 @@ final class PreResolutionBenchmarkTests: XCTestCase {
     private enum Location: String, CaseIterable { case search, playlistRegular, playlistShuffle, radioResume, tapDuringResolution }
 
     private var enabled: Bool { ProcessInfo.processInfo.environment["SHAUDI_PRERES_BENCH"] == "1" }
-    private var rounds: Int { Int(ProcessInfo.processInfo.environment["SHAUDI_PRERES_ROUNDS"] ?? "") ?? 4 }
+    /// Default to 2 rounds and hard-cap at 3 unless explicitly overridden so benchmark runs
+    /// never flood a residential Wi-Fi IP with hundreds of YouTube resolutions.
+    private var rounds: Int {
+        let requested = Int(ProcessInfo.processInfo.environment["SHAUDI_PRERES_ROUNDS"] ?? "") ?? 2
+        let allowUnsafe = ProcessInfo.processInfo.environment["SHAUDI_PRERES_ALLOW_UNSAFE_ROUNDS"] == "1"
+        return max(1, allowUnsafe ? requested : min(requested, 3))
+    }
+    private static let interTrialPacing: Duration = .milliseconds(400)
 
     private func track(_ id: String) -> Track {
         Track(title: id, youtubeURL: URL(string: "https://www.youtube.com/watch?v=\(id)")!, youtubeVideoID: id, duration: 200)
@@ -210,7 +217,17 @@ final class PreResolutionBenchmarkTests: XCTestCase {
             for location in Location.allCases {
                 for isWarm in (round % 2 == 0 ? [false, true] : [true, false]) {
                     let trial = await runTrial(location, warm: isWarm, pool: nextPool(), container: container)
-                    guard let tap = trial.tapMs else { failures += 1; print("[preres-bench] round \(round + 1) \(location.rawValue) \(isWarm ? "warm" : "cold") FAILED to start within 25 s"); continue }
+                    try? await Task.sleep(for: Self.interTrialPacing)
+                    guard let tap = trial.tapMs else {
+                        failures += 1
+                        print("[preres-bench] round \(round + 1) \(location.rawValue) \(isWarm ? "warm" : "cold") FAILED to start within 25 s")
+                        if failures >= 3 {
+                            XCTFail("Aborting live benchmark after \(failures) consecutive/cumulative failures to avoid YouTube rate-limit amplification")
+                            ticker.cancel()
+                            return
+                        }
+                        continue
+                    }
                     if isWarm {
                         warm[location, default: []].append(tap)
                         warmBytes[location, default: []].append(Double(trial.bytes))
@@ -265,7 +282,13 @@ final class PreResolutionBenchmarkTests: XCTestCase {
                 manager.play(track(y), in: [track(y)], origin: .library)
                 if let ms = await timeToPlaying(manager, id: y, after: start) { cached[arm, default: []].append(ms) }
                 print("[preres-bench] budget round \(round + 1) \(arm) fresh=\(fresh[arm]?.last.map { Int($0) } ?? -1) cached=\(cached[arm]?.last.map { Int($0) } ?? -1)")
+                let tripped = manager.isPreResolutionBreakerOpenForTesting
                 manager.stop()
+                if tripped {
+                    XCTFail("Aborting flood benchmark because pre-resolution rate-limit circuit breaker opened")
+                    return
+                }
+                try? await Task.sleep(for: Self.interTrialPacing)
             }
         }
         let freshDelta = benchPercentile(fresh["flood"] ?? [], 0.5) - benchPercentile(fresh["clean"] ?? [], 0.5)
