@@ -66,6 +66,8 @@ struct NowPlayingView: View {
     @State private var isGestureSuppressed = false
     @State private var controlFrames: [CGRect] = []
     @State private var isShowingQueue = false
+    @State private var isShowingLyrics = false
+    @State private var lyricsSeekToken = 0
 
     private let artworkHorizontalInset: CGFloat = 48
     private let maximumArtworkSize: CGFloat = 360
@@ -96,14 +98,32 @@ struct NowPlayingView: View {
                 VStack(spacing: 0) {
                     topBar
 
-                    Spacer(minLength: 18)
+                    if isShowingLyrics {
+                        lyricsHeader
+                            .padding(.top, 10)
 
-                    pagingArea(
-                        artworkSize: artworkSize,
-                        pageWidth: pageWidth
-                    )
+                        LyricsPanel(
+                            playback: playbackManager,
+                            controller: playbackManager.lyricsController,
+                            videoID: currentPlaybackVideoID,
+                            isPlaying: playbackManager.state == .playing,
+                            seekToken: lyricsSeekToken,
+                            request: playbackManager.currentLyricsLookupRequest
+                        )
+                        .nowPlayingControlRegion()
+                        .padding(.vertical, 6)
+                        .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                    } else {
+                        Spacer(minLength: 18)
 
-                    Spacer(minLength: 24)
+                        pagingArea(
+                            artworkSize: artworkSize,
+                            pageWidth: pageWidth
+                        )
+                        .transition(.opacity)
+
+                        Spacer(minLength: 24)
+                    }
 
                     progress
 
@@ -409,6 +429,7 @@ struct NowPlayingView: View {
                     isScrubbing = editing
                     if !editing {
                         playbackManager.seek(toPlaybackProgressTime: playbackTime)
+                        lyricsSeekToken &+= 1
                     }
                 }
             )
@@ -482,6 +503,53 @@ struct NowPlayingView: View {
         Text("Hey Shaudi, I LOVE YOU!!")
             .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote))
             .foregroundStyle(.white.opacity(0.48))
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .trailing) { lyricsButton }
+    }
+
+    private var lyricsButton: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            withAnimation(.smooth(duration: 0.4)) { isShowingLyrics.toggle() }
+        } label: {
+            Image(systemName: isShowingLyrics ? "quote.bubble.fill" : "quote.bubble")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(isShowingLyrics ? ShaudiTheme.accent : .white.opacity(0.85))
+                .frame(width: 44, height: 44)
+                .background(Color.white.opacity(isShowingLyrics ? 0.14 : 0.06), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(playbackManager.currentPlayableTrack == nil)
+        .accessibilityLabel(isShowingLyrics ? "Hide lyrics" : "Show lyrics")
+        .nowPlayingControlRegion()
+    }
+
+    /// A compact "now playing" line above the lyrics: the song stays identified while the artwork steps aside.
+    @ViewBuilder
+    private var lyricsHeader: some View {
+        if let content = currentPageContent {
+            HStack(spacing: 12) {
+                artwork(content)
+                    .frame(width: 52, height: 52)
+                    .background(ShaudiTheme.accent.opacity(0.18))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(content.title)
+                        .font(.custom("Snell Roundhand", size: 22, relativeTo: .title3))
+                        .foregroundStyle(appearanceSettings.primaryColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    Text(content.artist)
+                        .font(.custom("Times New Roman", size: 15, relativeTo: .subheadline))
+                        .foregroundStyle(.white.opacity(0.68))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(height: 56)
+            .accessibilityElement(children: .combine)
+        }
     }
 
     private func playerControl(
@@ -702,6 +770,8 @@ struct NowPlayingView: View {
 
                 switch dragAxis {
                 case .horizontal:
+                    // With lyrics open there are no pages to turn; a sideways swipe must not skip the song.
+                    guard !isShowingLyrics else { break }
                     dismissOffset = 0
                     let translation = value.translation.width
                     let hasDestination = translation < 0
@@ -727,6 +797,8 @@ struct NowPlayingView: View {
                 }
 
                 switch dragAxis {
+                case .horizontal where isShowingLyrics:
+                    resetGestureState()
                 case .horizontal:
                     finishHorizontalDrag(value, pageWidth: pageWidth)
                 case .vertical:
