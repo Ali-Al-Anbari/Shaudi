@@ -273,8 +273,15 @@ nonisolated enum SearchRelevanceFilter {
 
             let combinedNorm = SongNormalization.text("\(title) \(channel)")
             if !queryTokens.isEmpty {
-                let hitCount = queryTokens.reduce(0) { $0 + (combinedNorm.contains($1) ? 1 : 0) }
-                score += 18.0 * (Double(hitCount) / Double(queryTokens.count))
+                // A word that is not there exactly may still be a typo of one that is; that earns part of the credit.
+                // This only orders results already fetched: the request is never changed or repeated.
+                var combinedField: PreparedField?
+                let hitCount = queryTokens.reduce(0.0) { sum, token in
+                    if combinedNorm.contains(token) { return sum + 1 }
+                    combinedField = combinedField ?? PreparedField(combinedNorm)
+                    return sum + SearchMatcher.partialCredit(PreparedQuery(token), in: combinedField!)
+                }
+                score += 18.0 * (hitCount / Double(queryTokens.count))
             }
 
             if isTopic {

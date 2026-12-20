@@ -66,15 +66,38 @@ struct CollectionView: View {
     @State private var editingTrack: Track?
     @State private var trimmingTrack: Track?
     @State private var playlistTrack: Track?
-    @State private var searchText = ""
+    @State private var searchText: String
+    @StateObject private var songSearch = LocalSearchModel()
+    @Query(sort: \Playlist.dateCreated, order: .reverse) private var playlists: [Playlist]
     @AppStorage("shaudi.collection.sortOption") private var sortOption: SortOption = .mostPlayed
     @State private var filterOption: FilterOption = .allSongs
 
+    init(initialSearch: String = "") {
+        _searchText = State(initialValue: initialSearch)
+    }
+
     private var displayedTracks: [Track] {
+        // Typo-tolerant ranked matches from the shared search; until its first answer, nothing is hidden.
+        let scores = searchIsFiltering ? songSearch.songScores : nil
         let filteredTracks = tracks.filter { track in
-            matchesFilter(track) && matchesSearch(track)
+            matchesFilter(track) && (scores.map { $0[track.persistentModelID] != nil } ?? true)
         }
-        return sortedTracks(filteredTracks, by: sortOption)
+        let sorted = sortedTracks(filteredTracks, by: sortOption)
+        guard let scores else { return sorted }
+        // Exact and prefix matches come first, each group in the chosen sort order.
+        let strong = sorted.filter { (scores[$0.persistentModelID] ?? 0) >= 85 }
+        return strong + sorted.filter { (scores[$0.persistentModelID] ?? 0) < 85 }
+    }
+
+    private var searchIsFiltering: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !songSearch.resultsQuery.isEmpty
+    }
+
+    private func updateSearch() {
+        songSearch.query = searchText
+        guard songSearch.isActive else { songSearch.run(); return }
+        LocalSearchIndexCache.shared.update(tracks: tracks, playlists: playlists, stations: RadioStationStore.shared.stations)
+        songSearch.run()
     }
 
     var body: some View {
@@ -113,7 +136,10 @@ struct CollectionView: View {
         }
         .scrollIndicators(.hidden)
         .background(ShaudiTheme.dashboardBackground)
-        .onAppear { viewport.attach(playbackManager) }
+        .onAppear { viewport.attach(playbackManager); updateSearch() }
+        .onChange(of: searchText) { updateSearch() }
+        .onChange(of: tracks.count) { updateSearch() }
+        .scrollDismissesKeyboard(.interactively)
         .onDisappear { viewport.reset() }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
@@ -351,21 +377,6 @@ struct CollectionView: View {
         case .neverPlayed:
             return !hasListeningHistory
         }
-    }
-
-    private func matchesSearch(_ track: Track) -> Bool {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else {
-            return true
-        }
-
-        return track.title.range(
-            of: query,
-            options: [.caseInsensitive, .diacriticInsensitive]
-        ) != nil || track.displayArtist?.range(
-            of: query,
-            options: [.caseInsensitive, .diacriticInsensitive]
-        ) != nil
     }
 
     private func sortedTracks(_ tracks: [Track], by option: SortOption) -> [Track] {

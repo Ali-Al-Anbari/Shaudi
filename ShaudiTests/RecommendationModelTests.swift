@@ -188,6 +188,10 @@ final class RecommendationBundleInstallTests: XCTestCase {
         XCTAssertEqual(bundle?.count, 40)
         XCTAssertEqual(bundle?.artist(name: "Artist 3")?.row, 3)
         XCTAssertEqual(bundle?.artist(name: "nickname zero")?.row, 0, "aliases resolve")
+        let aliases = bundle?.aliases(forNames: ["Artist 0", "Artist 3", "Nobody Known"]) ?? [:]
+        XCTAssertEqual(aliases["Artist 0"], ["nickname zero"], "search learns aliases for the library's artists only")
+        XCTAssertEqual(aliases["Artist 3"] ?? [], [])
+        XCTAssertNil(aliases["Nobody Known"])
         let staging = work.appendingPathComponent("root/staging").path
         XCTAssertFalse(FileManager.default.fileExists(atPath: staging), "staging is cleaned up")
     }

@@ -115,6 +115,38 @@ nonisolated final class RecommendationBundle: @unchecked Sendable {
             ?? firstArtist(select + "JOIN artist_aliases al ON al.row_id = a.row_id WHERE al.alias_norm = ?1 ORDER BY a.popularity_rank LIMIT 1", key)
     }
 
+    /// Other names the catalog knows these artists by ("Ye" for Kanye West, "عمرو دياب" for Amr Diab), keyed by the
+    /// name asked about. One pass over the alias table, only for the names asked about; nothing is kept in memory.
+    func aliases(forNames names: [String], perArtist: Int = 8) -> [String: [String]] {
+        lock.lock(); defer { lock.unlock() }
+        var rowOfName: [String: Int] = [:]
+        var namesOfRow: [Int: [String]] = [:]
+        for name in names {
+            let key = SongNormalization.text(name)
+            guard !key.isEmpty, rowOfName[name] == nil else { continue }
+            let select = "SELECT a.row_id, a.name, a.iso_country, a.era_decade, a.listen_users, a.is_collab FROM artists a "
+            guard let found = firstArtist(select + "WHERE a.norm_name = ?1 ORDER BY a.popularity_rank LIMIT 1", key)
+                    ?? firstArtist(select + "JOIN artist_aliases al ON al.row_id = a.row_id WHERE al.alias_norm = ?1 ORDER BY a.popularity_rank LIMIT 1", key)
+            else { continue }
+            rowOfName[name] = found.row
+            namesOfRow[found.row, default: []].append(name)
+            if SongNormalization.text(found.name) != key { namesOfRow[found.row, default: []].append(found.name) }
+        }
+        guard !namesOfRow.isEmpty else { return [:] }
+        var byRow: [Int: [String]] = [:]
+        try? Self.query(db, "SELECT row_id, alias_norm FROM artist_aliases") { statement in
+            let row = Int(sqlite3_column_int64(statement, 0))
+            guard namesOfRow[row] != nil, let alias = Self.text(statement, 1), (byRow[row]?.count ?? 0) < perArtist else { return }
+            byRow[row, default: []].append(alias)
+        }
+        var result: [String: [String]] = [:]
+        for (name, row) in rowOfName {
+            let own = SongNormalization.text(name)
+            result[name] = (byRow[row] ?? []).filter { $0 != own } + (namesOfRow[row] ?? []).filter { SongNormalization.text($0) != own }
+        }
+        return result
+    }
+
     func artist(row: Int) -> CatalogArtist? {
         lock.lock(); defer { lock.unlock() }
         return firstArtist("SELECT a.row_id, a.name, a.iso_country, a.era_decade, a.listen_users, a.is_collab FROM artists a WHERE a.row_id = ?1", row)

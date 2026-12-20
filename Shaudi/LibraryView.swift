@@ -26,6 +26,8 @@ struct LibraryView: View {
     @Query(sort: \Playlist.dateCreated, order: .reverse)
     private var playlists: [Playlist]
 
+    @StateObject private var search = LocalSearchModel()
+    @ObservedObject private var radioStations = RadioStationStore.shared
     @State private var heroMedia: BannerMedia?
     @State private var selectedPlaylistPage = 0
     @State private var dashboardContentWidth: CGFloat = 360
@@ -141,28 +143,22 @@ struct LibraryView: View {
     private var dashboard: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                heroBanner
-                    .scaleEffect(1.05)
-                    .padding(.vertical, 8)
-                sectionHeader("Library")
-                playlistPager
-                collectionHeader
-                collection
-                NavigationLink {
-                    CollectionView()
-                } label: {
-                    Label("Show All", systemImage: "arrow.right")
-                        .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .headline).weight(.semibold))
-                        .foregroundStyle(ShaudiTheme.accent)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
+                LibrarySearchField(model: search, onFocus: prepareSearch)
+                if search.isActive {
+                    LibrarySearchResults(model: search, tracks: tracks, playlists: playlists)
+                } else {
+                    libraryContent
                 }
-                .buttonStyle(.plain)
             }
             .padding(.horizontal)
             .padding(.vertical, 12)
         }
             .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
         .background(ShaudiTheme.dashboardBackground)
+        .onChange(of: tracks.count) { if search.isActive { prepareSearch() } }
+        .onChange(of: playlists.count) { if search.isActive { prepareSearch() } }
+        .onChange(of: radioStations.stations) { if search.isActive { prepareSearch() } }
         .onChange(of: dashboardPlaylistIDs) {
             let lastPage = max(0, dashboardPageCount - 1)
             let validPage = min(selectedPlaylistPage, lastPage)
@@ -209,6 +205,30 @@ struct LibraryView: View {
         } message: {
             Text("These songs will be removed from your Library and any playlists containing them.")
         }
+    }
+
+    @ViewBuilder
+    private var libraryContent: some View {
+        heroBanner
+            .scaleEffect(1.05)
+            .padding(.vertical, 8)
+        sectionHeader("Library")
+        playlistPager
+        collectionHeader
+        collection
+        NavigationLink {
+            CollectionView()
+        } label: {
+            Label("Show All", systemImage: "arrow.right")
+                .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .headline).weight(.semibold))
+                .foregroundStyle(ShaudiTheme.accent)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func prepareSearch() {
+        LocalSearchIndexCache.shared.update(tracks: tracks, playlists: playlists, stations: radioStations.stations)
     }
 
     private var heroBanner: some View {
