@@ -33,6 +33,14 @@ final class Track {
     var playlists: [Playlist]
     var authoritativeRecommendationTitle: String? = nil
     var authoritativeRecommendationArtist: String? = nil
+    /// Cleaned presentation of `title` / `channelTitle` (see MusicMetadataNormalizer). The originals above are never
+    /// rewritten: identification, artwork and recommendations keep reading them. Each cleaned value remembers the
+    /// original it came from, so an edit made afterwards (or a changed channel) is never overwritten or shown stale.
+    var normalizedTitle: String? = nil
+    var normalizedArtist: String? = nil
+    var normalizedSourceTitle: String? = nil
+    var normalizedSourceChannel: String? = nil
+    var metadataNormalizationVersion: Int = 0
 
     init(
         title: String,
@@ -72,18 +80,49 @@ final class Track {
         self.playlists = playlists
         self.authoritativeRecommendationTitle = authoritativeRecommendationTitle
         self.authoritativeRecommendationArtist = authoritativeRecommendationArtist
+        refreshNormalizedMetadata()
     }
 }
 
 extension Track {
+    /// The cleaned title, unless the title was edited (or replaced) after it was cleaned.
     var displayTitle: String {
-        MusicMetadataText.decoded(title)
+        if metadataNormalizationVersion > 0, normalizedSourceTitle == title, let normalizedTitle, !normalizedTitle.isEmpty {
+            return normalizedTitle
+        }
+        return MusicMetadataText.decoded(title)
     }
 
+    /// The user's own artist first, then the cleaned artist, then the channel as YouTube names it.
     var displayArtist: String? {
         let override = userArtistOverride?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let value = override?.isEmpty == false ? override : channelTitle
-        return value.map(MusicMetadataText.decoded)
+        if override?.isEmpty == false { return override.map(MusicMetadataText.decoded) }
+        if metadataNormalizationVersion > 0, normalizedSourceChannel == channelTitle, let normalizedArtist, !normalizedArtist.isEmpty {
+            return normalizedArtist
+        }
+        return channelTitle.map(MusicMetadataText.decoded)
+    }
+
+    /// True when the stored cleaning is current for the title and channel the track has now.
+    var hasCurrentNormalizedMetadata: Bool {
+        metadataNormalizationVersion == MusicMetadataNormalizer.version
+            && normalizedSourceTitle == title && normalizedSourceChannel == channelTitle
+    }
+
+    /// Cleans from the original title and channel. Local, deterministic, no network. Returns whether anything changed.
+    @discardableResult
+    func refreshNormalizedMetadata() -> Bool {
+        let result = MusicMetadataNormalizer.normalize(title: title, channel: channelTitle)
+        let changed = normalizedTitle != result.title || normalizedArtist != result.artist
+            || normalizedSourceTitle != title || normalizedSourceChannel != channelTitle
+            || metadataNormalizationVersion != MusicMetadataNormalizer.version
+        guard changed else { return false }
+        normalizedTitle = result.title
+        normalizedArtist = result.artist
+        normalizedSourceTitle = title
+        normalizedSourceChannel = channelTitle
+        metadataNormalizationVersion = MusicMetadataNormalizer.version
+        return true
     }
 
     var cachedGenreTags: [String] {

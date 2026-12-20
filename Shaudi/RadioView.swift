@@ -365,10 +365,10 @@ struct RadioView: View {
                 )
                     .frame(width: 60, height: 60)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(MusicMetadataText.decoded(result.title))
+                    Text(result.cleanedTitle)
                         .font(ShaudiTheme.bodyFont(size: 17, relativeTo: .headline))
                         .foregroundStyle(ShaudiTheme.dashboardPrimaryText).lineLimit(2)
-                    Text(MusicMetadataText.decoded(result.channelTitle))
+                    Text(result.cleanedArtist)
                         .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
                         .foregroundStyle(ShaudiTheme.dashboardSecondaryText).lineLimit(1)
                 }
@@ -381,7 +381,7 @@ struct RadioView: View {
         }
         .buttonStyle(RadioPressStyle())
         .disabled(startingID != nil)
-        .accessibilityLabel("Start a station from \(MusicMetadataText.decoded(result.title))")
+        .accessibilityLabel("Start a station from \(result.cleanedTitle)")
     }
 
     private func start(_ result: YouTubeSearchResult) {

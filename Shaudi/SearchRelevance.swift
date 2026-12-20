@@ -20,9 +20,11 @@ import Foundation
 nonisolated enum SearchFilterReason: String, Codable, Hashable, Sendable {
     case nonMusic
     case cleanVersion
+    case longVideo
 
     var label: String {
         switch self {
+        case .longVideo: "Over 10 minutes"
         case .nonMusic: "Non-music"
         case .cleanVersion: "Clean / edited"
         }
@@ -178,6 +180,9 @@ nonisolated enum SearchRelevanceFilter {
         options: [.caseInsensitive]
     )
 
+    /// Longer than this is never a song to search for.
+    static let maximumSongDuration: TimeInterval = 600
+
     // MARK: Filter & Rank Entry Point
 
     static func process(
@@ -211,6 +216,11 @@ nonisolated enum SearchRelevanceFilter {
         var filtered: [FilteredSearchResult] = []
 
         for (index, item) in results.enumerated() {
+            // Anything over ten minutes is a mix, a full album or a stream, whatever the query or classification.
+            if let duration = item.duration, duration > maximumSongDuration {
+                filtered.append(FilteredSearchResult(result: item, reason: .longVideo))
+                continue
+            }
             let title = item.title
             let channel = item.channelTitle
             let desc = item.snippetDescription ?? ""

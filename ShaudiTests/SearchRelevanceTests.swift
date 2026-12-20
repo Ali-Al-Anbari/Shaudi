@@ -168,11 +168,12 @@ final class SearchRelevanceTests: XCTestCase {
         XCTAssertEqual(vm.filteredResults.count, 2)
         XCTAssertEqual(vm.nonMusicFilteredCount, 1)
         XCTAssertEqual(vm.cleanVersionFilteredCount, 1)
-        XCTAssertFalse(vm.isShowingFilteredResults)
+        XCTAssertTrue(vm.isFilteringEnabled)
 
-        // Revealing hidden results must NOT trigger another API call.
-        vm.toggleFilteredResults()
-        XCTAssertTrue(vm.isShowingFilteredResults)
+        // Turning the filter off must NOT trigger another API call, and shows every original result.
+        vm.toggleFiltering()
+        XCTAssertFalse(vm.isFilteringEnabled)
+        XCTAssertEqual(vm.activeResults.count, 3)
         XCTAssertEqual(callCount, 1)
 
         // Re-running the same query hits cache with zero extra network calls and preserves filtered results.
@@ -183,5 +184,59 @@ final class SearchRelevanceTests: XCTestCase {
         XCTAssertEqual(callCount, 1)
         XCTAssertEqual(vm.results.map(\.youtubeVideoID), ["song1111111"])
         XCTAssertEqual(vm.filteredResults.count, 2)
+    }
+
+    // MARK: Long videos and the unified filter toggle
+
+    private func long(_ id: String, minutes: Double, title: String = "Some Song", channel: String = "Artist - Topic") -> YouTubeSearchResult {
+        YouTubeSearchResult(youtubeVideoID: id, title: title, channelTitle: channel, thumbnailURL: nil, duration: minutes * 60)
+    }
+
+    func testVideosOverTenMinutesAreHiddenWhateverTheirClassificationOrTheQuery() {
+        let input = [
+            long("ok111111111", minutes: 3.5),
+            long("edge1111111", minutes: 10),
+            long("over1111111", minutes: 10.01),
+            long("album111111", minutes: 55, title: "Artist - Full Album (Official Audio)", channel: "Artist - Topic"),
+            long("unknown1111", minutes: 0).withDuration(nil)
+        ]
+        let outcome = SearchRelevanceFilter.process(query: "artist full album official audio", results: input)
+        XCTAssertEqual(Set(outcome.rankedResults.map(\.youtubeVideoID)), ["ok111111111", "edge1111111", "unknown1111"], "10:00 stays; unknown length is never a reason to hide")
+        XCTAssertEqual(Set(outcome.filteredResults.filter { $0.reason == .longVideo }.map(\.result.youtubeVideoID)), ["over1111111", "album111111"])
+    }
+
+    @MainActor
+    func testFilterToggleIsInstantPaginatesAndResetsOnTheNextDistinctSearch() async {
+        var calls = 0
+        let page = YouTubeSearchPage(
+            results: (0..<8).map { long("vid\($0)aaaaaaa".prefix(11).description, minutes: $0 % 2 == 0 ? 3 : 30) },
+            nextPageToken: nil
+        )
+        let vm = SearchViewModel(searchOperation: { _, _ in calls += 1; return page }, knowledgeProvider: { .none })
+        vm.query = "some song"
+        await vm.searchNow()
+        XCTAssertTrue(vm.isFilteringEnabled)
+        XCTAssertEqual(vm.results.count, 4)
+        XCTAssertEqual(vm.hiddenCount, 4)
+        XCTAssertEqual(vm.visibleResults.count, 4)
+        XCTAssertFalse(vm.canShowMore)
+
+        vm.toggleFiltering()
+        XCTAssertEqual(vm.activeResults.count, 8)
+        XCTAssertEqual(vm.visibleResults.count, 5, "pagination follows the active list")
+        XCTAssertTrue(vm.canShowMore)
+        vm.showMore()
+        XCTAssertEqual(vm.visibleResults.count, 8)
+        vm.toggleFiltering()
+        XCTAssertEqual(vm.activeResults.count, 4)
+        XCTAssertLessThanOrEqual(vm.visibleResults.count, 4)
+        XCTAssertEqual(calls, 1, "toggling never searches")
+
+        vm.toggleFiltering()
+        XCTAssertFalse(vm.isFilteringEnabled)
+        vm.query = "another song"
+        await vm.searchNow()
+        XCTAssertTrue(vm.isFilteringEnabled, "re-enabled automatically for the next distinct search")
+        XCTAssertEqual(calls, 2)
     }
 }

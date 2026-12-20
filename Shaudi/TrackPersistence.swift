@@ -191,6 +191,12 @@ enum TrackPersistence {
         copy.genreTagsStorage = track.genreTagsStorage
         copy.genreTagsFetchedAt = track.genreTagsFetchedAt
         copy.genreTagsLastAttemptAt = track.genreTagsLastAttemptAt
+        // Carry the cleaning over as it is, so a title the user edited stays as they wrote it.
+        copy.normalizedTitle = track.normalizedTitle
+        copy.normalizedArtist = track.normalizedArtist
+        copy.normalizedSourceTitle = track.normalizedSourceTitle
+        copy.normalizedSourceChannel = track.normalizedSourceChannel
+        copy.metadataNormalizationVersion = track.metadataNormalizationVersion
         return copy
     }
 }

@@ -32,9 +32,20 @@ nonisolated struct YouTubeSearchResult: Identifiable, Hashable, Sendable {
     let duration: TimeInterval?
     let snippetDescription: String?
     let isLiveBroadcast: Bool
+    /// What a music service would show, computed once from the original title and channel above (never from the network).
+    let cleanedTitle: String
+    let cleanedArtist: String
 
     var id: String {
         youtubeVideoID
+    }
+
+    /// The same result with the length YouTube reports for it.
+    func withDuration(_ duration: TimeInterval?) -> YouTubeSearchResult {
+        YouTubeSearchResult(
+            youtubeVideoID: youtubeVideoID, title: title, channelTitle: channelTitle, thumbnailURL: thumbnailURL,
+            duration: duration, snippetDescription: snippetDescription, isLiveBroadcast: isLiveBroadcast
+        )
     }
 
     init(
@@ -70,6 +81,9 @@ nonisolated struct YouTubeSearchResult: Identifiable, Hashable, Sendable {
         self.duration = duration
         self.snippetDescription = snippetDescription.map(MusicMetadataText.decoded)
         self.isLiveBroadcast = isLiveBroadcast
+        let cleaned = MusicMetadataNormalizer.normalize(title: self.title, channel: self.channelTitle)
+        self.cleanedTitle = cleaned.title
+        self.cleanedArtist = cleaned.artist ?? self.channelTitle
     }
 }
 
@@ -183,9 +197,32 @@ struct YouTubeMetadataClient {
         }
 
         return YouTubeSearchPage(
-            results: results,
+            results: await withDurations(results),
             nextPageToken: decodedResponse.nextPageToken
         )
+    }
+
+    /// `search.list` carries no length. One batched `videos.list` (a single quota unit) for the whole page supplies it,
+    /// so videos over ten minutes can be set aside. If it fails the page is returned as it was: a length that is unknown
+    /// is never a reason to hide a result.
+    private func withDurations(_ results: [YouTubeSearchResult]) async -> [YouTubeSearchResult] {
+        guard !results.isEmpty else { return results }
+        do {
+            let data = try await request(endpoint: "videos", queryItems: [
+                URLQueryItem(name: "part", value: "contentDetails"),
+                URLQueryItem(name: "id", value: results.map(\.youtubeVideoID).joined(separator: ",")),
+                URLQueryItem(name: "maxResults", value: String(results.count)),
+                URLQueryItem(name: "fields", value: "items(id,contentDetails(duration))")
+            ])
+            let response = try JSONDecoder().decode(VideosResponse.self, from: data)
+            var seconds: [String: TimeInterval] = [:]
+            for item in response.items {
+                if let value = item.contentDetails?.duration.flatMap(YouTubeDuration.seconds(from:)) { seconds[item.id] = value }
+            }
+            return results.map { seconds[$0.youtubeVideoID].map($0.withDuration) ?? $0 }
+        } catch {
+            return results
+        }
     }
 
     func metadata(for videoID: String) async throws -> YouTubeMetadata {

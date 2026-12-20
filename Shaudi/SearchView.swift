@@ -22,7 +22,8 @@ final class SearchViewModel: ObservableObject {
     @Published var query = ""
     @Published private(set) var results: [YouTubeSearchResult] = []
     @Published private(set) var filteredResults: [FilteredSearchResult] = []
-    @Published var isShowingFilteredResults = false
+    /// On for every new search. Off shows the original results for this search only; never persisted.
+    @Published private(set) var isFilteringEnabled = true
     @Published private(set) var visibleCount = 0
     @Published private(set) var isLoading = false
     @Published private(set) var isLoadingDeeper = false
@@ -63,6 +64,18 @@ final class SearchViewModel: ObservableObject {
         !trimmedQuery.isEmpty && trimmedQuery.count < 3
     }
 
+    /// What the list shows right now: the filtered ranking, or everything the search returned.
+    var activeResults: [YouTubeSearchResult] {
+        isFilteringEnabled ? results : rawResults
+    }
+
+    /// How many of this search's results the filter is setting aside (long videos, non-music, clean versions).
+    var hiddenCount: Int { filteredResults.count }
+
+    func reason(for result: YouTubeSearchResult) -> SearchFilterReason? {
+        filteredResults.first { $0.id == result.id }?.reason
+    }
+
     var hasFilteredResults: Bool {
         !filteredResults.isEmpty
     }
@@ -80,27 +93,30 @@ final class SearchViewModel: ObservableObject {
     }
 
     var canShowMore: Bool {
-        visibleCount < results.count
+        visibleCount < activeResults.count
     }
 
     var canSearchDeeper: Bool {
         hasAnyResults
-            && visibleCount >= results.count
+            && visibleCount >= activeResults.count
             && nextPageToken != nil
             && !searchedDeeper
             && !isLoadingDeeper
     }
 
     var visibleResults: ArraySlice<YouTubeSearchResult> {
-        results.prefix(visibleCount)
+        activeResults.prefix(visibleCount)
     }
 
-    func setShowingFilteredResults(_ show: Bool) {
-        isShowingFilteredResults = show
+    /// Instant and local: both lists were built when the results arrived, so this never searches again.
+    func setFilteringEnabled(_ enabled: Bool) {
+        guard enabled != isFilteringEnabled else { return }
+        isFilteringEnabled = enabled
+        visibleCount = min(max(visibleCount, 5), activeResults.count)
     }
 
-    func toggleFilteredResults() {
-        isShowingFilteredResults.toggle()
+    func toggleFiltering() {
+        setFilteringEnabled(!isFilteringEnabled)
     }
 
     func queryDidChange() {
@@ -117,7 +133,7 @@ final class SearchViewModel: ObservableObject {
         rawResults = []
         results = []
         filteredResults = []
-        isShowingFilteredResults = false
+        isFilteringEnabled = true
         visibleCount = 0
         nextPageToken = nil
         searchedDeeper = false
@@ -175,7 +191,7 @@ final class SearchViewModel: ObservableObject {
         rawResults = []
         results = []
         filteredResults = []
-        isShowingFilteredResults = false
+        isFilteringEnabled = true
         visibleCount = 0
         nextPageToken = nil
         searchedDeeper = false
@@ -193,7 +209,7 @@ final class SearchViewModel: ObservableObject {
     }
 
     func showMore() {
-        visibleCount = min(visibleCount + 5, results.count)
+        visibleCount = min(visibleCount + 5, activeResults.count)
     }
 
     func searchDeeper() {
@@ -236,7 +252,7 @@ final class SearchViewModel: ObservableObject {
                 )
                 results = outcome.rankedResults
                 filteredResults = outcome.filteredResults
-                visibleCount = min(max(visibleCount, 5), results.count)
+                visibleCount = min(max(visibleCount, 5), activeResults.count)
                 searchedDeeper = true
                 nextPageToken = nil
                 isLoadingDeeper = false
@@ -299,7 +315,7 @@ final class SearchViewModel: ObservableObject {
             )
             results = outcome.rankedResults
             filteredResults = outcome.filteredResults
-            visibleCount = min(5, results.count)
+            visibleCount = min(5, activeResults.count)
             nextPageToken = page.nextPageToken
             searchedDeeper = false
             isLoading = false
@@ -328,8 +344,8 @@ final class SearchViewModel: ObservableObject {
         rawResults = cachedSearch.rawResults
         results = cachedSearch.results
         filteredResults = cachedSearch.filteredResults
-        isShowingFilteredResults = false
-        visibleCount = min(5, results.count)
+        isFilteringEnabled = true
+        visibleCount = min(5, activeResults.count)
         nextPageToken = cachedSearch.nextPageToken
         searchedDeeper = cachedSearch.searchedDeeper
     }
@@ -398,10 +414,15 @@ struct SearchView: View {
                             Label("Add by URL", systemImage: "link")
                                 .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
                                 .foregroundStyle(ShaudiTheme.accent)
+                                .lineLimit(1).minimumScaleFactor(0.8)
                                 .frame(maxWidth: .infinity, alignment: .center)
                         }
                         .buttonStyle(.bordered)
                         .tint(ShaudiTheme.accent)
+
+                        SearchFilterToggle(isOn: viewModel.isFilteringEnabled, hidden: viewModel.hiddenCount) {
+                            withAnimation(.snappy(duration: 0.22)) { viewModel.toggleFiltering() }
+                        }
 
                         Button {
                             isShowingYouTubePlaylistImport = true
@@ -409,6 +430,7 @@ struct SearchView: View {
                             Label("Import Playlist", systemImage: "square.and.arrow.down")
                                 .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
                                 .foregroundStyle(ShaudiTheme.accent)
+                                .lineLimit(1).minimumScaleFactor(0.8)
                                 .frame(maxWidth: .infinity, alignment: .center)
                         }
                         .buttonStyle(.bordered)
@@ -541,9 +563,29 @@ struct SearchView: View {
 
     private var resultsContent: some View {
         VStack(spacing: 12) {
+            if !viewModel.isFilteringEnabled {
+                Label("Filter off for this search · showing all \(viewModel.activeResults.count) results", systemImage: "line.3.horizontal.decrease.circle")
+                    .font(ShaudiTheme.bodyFont(size: 13, relativeTo: .footnote))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
+                    .transition(.opacity)
+            } else if viewModel.results.isEmpty, viewModel.hiddenCount > 0 {
+                Text("Every result was filtered out. Turn the filter off to see all \(viewModel.hiddenCount).")
+                    .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.vertical, 24)
+            }
+
             ForEach(Array(viewModel.visibleResults.enumerated()), id: \.element.id) { index, result in
-                searchResultRow(result)
-                    .preResolvesWhileVisible(result.youtubeVideoID, order: index, in: viewport)
+                VStack(alignment: .leading, spacing: 4) {
+                    if !viewModel.isFilteringEnabled, let reason = viewModel.reason(for: result) {
+                        FilteredReasonLabel(reason: reason)
+                    }
+                    searchResultRow(result)
+                }
+                .preResolvesWhileVisible(result.youtubeVideoID, order: index, in: viewport)
             }
 
             if viewModel.canShowMore {
@@ -566,10 +608,6 @@ struct SearchView: View {
                 .foregroundStyle(.secondary)
             }
 
-            if viewModel.hasFilteredResults {
-                filteredResultsSection
-            }
-
             if let searchError = viewModel.errorMessage {
                 Text(searchError)
                     .font(.footnote)
@@ -577,25 +615,6 @@ struct SearchView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-    }
-
-    private var filteredResultsSection: some View {
-        VStack(spacing: 10) {
-            FilteredVideosControl(
-                filtered: viewModel.filteredResults,
-                isShowing: Binding(get: { viewModel.isShowingFilteredResults }, set: { viewModel.setShowingFilteredResults($0) })
-            )
-
-            if viewModel.isShowingFilteredResults {
-                ForEach(viewModel.filteredResults) { filtered in
-                    VStack(alignment: .leading, spacing: 4) {
-                        FilteredReasonLabel(reason: filtered.reason)
-                        searchResultRow(filtered.result)
-                    }
-                }
-            }
-        }
-        .padding(.top, 4)
     }
 
     private func searchResultRow(_ result: YouTubeSearchResult) -> some View {
@@ -607,12 +626,12 @@ struct SearchView: View {
                     artwork(for: result)
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(result.title)
+                        Text(result.cleanedTitle)
                             .font(ShaudiTheme.bodyFont(size: 17, relativeTo: .headline))
                             .foregroundStyle(.primary)
                             .lineLimit(2)
 
-                        Text(result.channelTitle)
+                        Text(result.cleanedArtist)
                             .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -940,4 +959,38 @@ private func searchLog(_ message: String) {
 #if DEBUG
     print("[Search] \(message)")
 #endif
+}
+
+/// The Search screen's single filter control: filled and badged while it is hiding results, outlined when off.
+private struct SearchFilterToggle: View {
+    let isOn: Bool
+    let hidden: Int
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: isOn ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    .font(.system(size: 15, weight: .semibold))
+                    .contentTransition(.symbolEffect(.replace))
+                if isOn, hidden > 0 {
+                    Text("\(hidden)")
+                        .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote).weight(.semibold))
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
+            .foregroundStyle(isOn ? ShaudiTheme.accent : Color.secondary)
+            .frame(minWidth: 34)
+        }
+        .buttonStyle(.bordered)
+        .tint(isOn ? ShaudiTheme.accent : Color.secondary)
+        .fixedSize()
+        .sensoryFeedback(.selection, trigger: isOn)
+        .accessibilityLabel("Result filter")
+        .accessibilityValue(isOn ? (hidden > 0 ? "On, \(hidden) hidden" : "On") : "Off, showing all results")
+        .accessibilityHint("Hides clean versions, non-music and videos over ten minutes for this search")
+        .accessibilityAddTraits(.isButton)
+    }
 }

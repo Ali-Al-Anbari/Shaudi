@@ -159,6 +159,7 @@ struct TrackDetailView: View {
                     track.clearResolvedOfficialArtwork()
                 }
                 track.title = request.title
+                if isChangingVideo { track.refreshNormalizedMetadata() }
                 return nil
             }
         }

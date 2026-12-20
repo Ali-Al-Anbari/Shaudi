@@ -83,6 +83,10 @@ struct SettingsView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
                         }
+
+                        Divider()
+
+                        MetadataCleanupSection()
                     }
 
                     settingsSection("Backup & Restore") {

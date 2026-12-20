@@ -518,9 +518,9 @@ struct RadioSeedPicker: View {
                                         tier: .thumbnail
                                     ).frame(width: 52, height: 52)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(MusicMetadataText.decoded(result.title)).font(ShaudiTheme.bodyFont(size: 16, relativeTo: .headline))
+                                        Text(result.cleanedTitle).font(ShaudiTheme.bodyFont(size: 16, relativeTo: .headline))
                                             .foregroundStyle(ShaudiTheme.dashboardPrimaryText).lineLimit(2)
-                                        Text(MusicMetadataText.decoded(result.channelTitle)).font(ShaudiTheme.bodyFont(size: 14, relativeTo: .subheadline))
+                                        Text(result.cleanedArtist).font(ShaudiTheme.bodyFont(size: 14, relativeTo: .subheadline))
                                             .foregroundStyle(ShaudiTheme.dashboardSecondaryText).lineLimit(1)
                                     }
                                     Spacer(minLength: 0)
