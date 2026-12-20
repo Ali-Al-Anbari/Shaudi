@@ -203,7 +203,7 @@ struct RadioStationView: View {
         guard let station = store.station(stationID), playbackManager.activeRadioStationID != stationID else { return }
         let resume = station.resumePoint?.videoID ?? station.seedVideoID
         playbackManager.preResolve([resume], owner: "radio.station", context: .radioStation, priority: .immediate)
-        let seeds = station.seeds.map(\.videoID).filter { $0 != resume }.prefix(playbackManager.preResolutionConditions.generous ? 3 : 1)
+        let seeds = station.seeds.map(\.videoID).filter { $0 != resume }.prefix(playbackManager.preResolutionConditions.generous ? 1 : 0)
         playbackManager.preResolve(Array(seeds), owner: "radio.station.seeds", context: .radioStation, priority: .background)
     }
 

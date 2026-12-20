@@ -97,14 +97,14 @@ enum YouTubeHLSAudio {
     }
 
     /// Nil means "play the M4A", including whenever the choice is not certain.
-    static func renditionURL(for youtube: YouTube) async -> URL? {
+    static func renditionURL(for youtube: YouTube, session: URLSession = .shared) async -> URL? {
         guard !Task.isCancelled else { return nil }
         guard let master = try? await youtube.livestreams.first(where: { $0.streamType == .hls })?.url
         else { return nil }
         guard !Task.isCancelled else { return nil }
         var request = URLRequest(url: master)
         request.timeoutInterval = 5
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
+        guard let (data, response) = try? await session.data(for: request),
               !Task.isCancelled,
               (response as? HTTPURLResponse)?.statusCode == 200
         else { return nil }
@@ -134,7 +134,7 @@ enum YouTubeHLSAudio {
     }
 }
 
-nonisolated enum PlaybackNetworkRoute: Equatable, Sendable {
+nonisolated enum PlaybackNetworkRoute: String, Codable, Equatable, Sendable {
     case unavailable, wifi, cellular, other
 
     static func shouldInvalidateSpeculativeURLs(from old: Self, to new: Self) -> Bool {
@@ -358,8 +358,20 @@ final class PlaybackManager: ObservableObject {
         let url: URL
         let resolvedAt: Date
         let expiresAt: Date?
+        let route: PlaybackNetworkRoute
         let source: StreamResolutionSource
         let diagnostics: StreamDiagnostics
+    }
+
+    private struct PersistedStreamCacheEntry: Codable {
+        let videoID: String
+        let url: URL
+        let resolvedAt: Date
+        let expiresAt: Date?
+        let route: PlaybackNetworkRoute
+        let fileExtension: String
+        let audioBitrate: Int?
+        let isSpeculative: Bool
     }
 
     private enum RecoveryKind: String {
@@ -632,6 +644,10 @@ final class PlaybackManager: ObservableObject {
     @Published private(set) var radioSeedArtistsExhausted = false
     private var radioTuningTask: Task<Void, Never>?
     private var resolvedStreamCache: [String: CachedStream] = [:]
+    private let streamCacheFileURL: URL?
+    private let breakerFileURL: URL?
+    private let streamResolutionSession: URLSession
+    private var streamCachePersistTask: Task<Void, Never>?
     private var inFlightResolutions: [String: InFlightResolution] = [:]
     private var nonSpeculativeStreamIDs: Set<String> = []
     private var speculativeStreamIDs: Set<String> = []
@@ -642,15 +658,19 @@ final class PlaybackManager: ObservableObject {
     /// Unit tests pin the conditions: the real ones include process-wide playback leases other tests may hold.
     var testPreResolutionConditions: PreResolutionConditions?
 #endif
-    private lazy var preResolver = PreResolutionScheduler(backend: .init(
-        isReady: { [weak self] in self?.reusableCachedStream(for: $0) != nil },
-        resolve: { [weak self] videoID in
-            guard let self else { throw CancellationError() }
-            _ = try await resolutionTask(for: videoID, source: .speculative).value
-        },
-        cancel: { [weak self] in self?.cancelSpeculativeResolution($0) },
-        conditions: { [weak self] in self?.preResolutionConditions ?? PreResolutionConditions(route: .unavailable) }
-    ))
+    private lazy var preResolver = PreResolutionScheduler(
+        backend: .init(
+            isReady: { [weak self] in self?.reusableCachedStream(for: $0) != nil },
+            resolve: { [weak self] videoID in
+                guard let self else { throw CancellationError() }
+                _ = try await resolutionTask(for: videoID, source: .speculative).value
+            },
+            cancel: { [weak self] in self?.cancelSpeculativeResolution($0) },
+            conditions: { [weak self] in self?.preResolutionConditions ?? PreResolutionConditions(route: .unavailable) }
+        ),
+        breakerFileURL: breakerFileURL,
+        backgroundSpacing: 0.75
+    )
 #if os(iOS)
     private var remoteCommandTargets: [Any] = []
     private var artworkTask: Task<Void, Never>?
@@ -662,11 +682,28 @@ final class PlaybackManager: ObservableObject {
     private var audioSessionLostObserver: NSObjectProtocol?
 #endif
 
-    init(appearanceSettings: AppearanceSettings? = nil) {
+    private static func defaultStreamCacheFileURL() -> URL {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("Shaudi/resolved-stream-cache.json")
+    }
+
+    init(
+        appearanceSettings: AppearanceSettings? = nil,
+        streamCacheFileURL: URL? = nil,
+        breakerFileURL: URL? = nil,
+        streamResolutionSession: URLSession = .shared
+    ) {
+        let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        self.streamCacheFileURL = streamCacheFileURL ?? (isRunningTests ? nil : Self.defaultStreamCacheFileURL())
+        self.breakerFileURL = breakerFileURL ?? (isRunningTests ? nil : PreResolutionScheduler.defaultBreakerFileURL())
+        self.streamResolutionSession = streamResolutionSession
+
         let appearanceSettings = appearanceSettings ?? .playback
         self.appearanceSettings = appearanceSettings
         isShuffleEnabled = appearanceSettings.shuffleEnabled
         repeatMode = RepeatMode(rawValue: appearanceSettings.repeatMode) ?? .off
+        restorePersistedStreamCache()
 #if os(iOS)
         configureNetworkPathMonitoring()
         configurePreResolutionObservers()
@@ -1176,6 +1213,7 @@ final class PlaybackManager: ObservableObject {
                     guard let self else { return }
                     self.isAppBackgrounded = true
                     self.preResolver.conditionsChanged()
+                    self.flushPersistedStreamCache()
                     PersistentYouTubeResolutionCache.shared.flush()
                     Task(priority: .utility) {
                         await OfficialArtworkResolver.shared.flushToDisk()
@@ -2786,6 +2824,8 @@ final class PlaybackManager: ObservableObject {
             return "YouTube refused to play this video. It may be blocked here or need a sign-in check; Retry later."
         case YouTubeKitError.videoAgeRestricted:
             return "YouTube age-restricts this video, so it cannot play without signing in."
+        case YouTubeKitError.rateLimited:
+            return "YouTube temporarily rate-limited stream requests on this network. Please wait a moment and retry."
         case YouTubeKitError.regexMatchError, YouTubeKitError.htmlParseError:
             return "YouTube temporarily blocked stream extraction on this network. Wait a moment or switch between Wi-Fi and cellular, then retry."
         default:
@@ -2834,7 +2874,7 @@ final class PlaybackManager: ObservableObject {
              .membersOnly, .videoRegionBlocked, .videoAgeRestricted:
             return true
         case .maxRetriesExceeded, .htmlParseError, .extractError,
-             .regexMatchError, .liveStreamError:
+             .regexMatchError, .liveStreamError, .rateLimited:
             return false
         }
     }
@@ -2852,6 +2892,8 @@ final class PlaybackManager: ObservableObject {
         case .videoUnavailable, .videoPrivate, .recordingUnavailable,
              .membersOnly, .videoRegionBlocked, .videoAgeRestricted:
             return "video-unavailable-or-restricted"
+        case .rateLimited:
+            return "rate-limited"
         case .htmlParseError, .extractError, .regexMatchError:
             return "extraction-or-challenge-undetermined"
         case .maxRetriesExceeded:
@@ -2900,9 +2942,110 @@ final class PlaybackManager: ObservableObject {
     }
 
     private func removeCachedStream(for videoID: String) {
-        resolvedStreamCache.removeValue(forKey: videoID)
+        let removed = resolvedStreamCache.removeValue(forKey: videoID) != nil
         speculativeStreamIDs.remove(videoID)
         nonSpeculativeStreamIDs.remove(videoID)
+        if removed {
+            scheduleStreamCachePersist()
+        }
+    }
+
+    private func restorePersistedStreamCache() {
+        guard let url = streamCacheFileURL,
+              let data = try? Data(contentsOf: url),
+              let entries = try? JSONDecoder().decode([PersistedStreamCacheEntry].self, from: data) else {
+            return
+        }
+        let now = Date.now
+        for entry in entries {
+            guard !entry.videoID.isEmpty,
+                  SignedStreamURLPolicy.rejection(resolvedAt: entry.resolvedAt, expiresAt: entry.expiresAt, now: now) == nil else {
+                continue
+            }
+            let source: StreamResolutionSource = entry.isSpeculative ? .speculative : .foreground
+#if DEBUG
+            let diagnostics = StreamDiagnostics(
+                fileExtension: entry.fileExtension,
+                audioBitrate: entry.audioBitrate,
+                itag: nil,
+                mimeType: entry.fileExtension == "m3u8" ? "application/vnd.apple.mpegurl" : "unavailable",
+                codec: "unavailable",
+                contentLength: nil,
+                approximateDuration: nil,
+                resolvedAt: entry.resolvedAt,
+                expiresAt: entry.expiresAt,
+                source: source,
+                resolutionID: UUID()
+            )
+#else
+            let diagnostics = StreamDiagnostics(
+                fileExtension: entry.fileExtension,
+                audioBitrate: entry.audioBitrate
+            )
+#endif
+            resolvedStreamCache[entry.videoID] = CachedStream(
+                url: entry.url,
+                resolvedAt: entry.resolvedAt,
+                expiresAt: entry.expiresAt,
+                route: entry.route,
+                source: source,
+                diagnostics: diagnostics
+            )
+            if entry.isSpeculative {
+                speculativeStreamIDs.insert(entry.videoID)
+            } else {
+                nonSpeculativeStreamIDs.insert(entry.videoID)
+            }
+        }
+        trimResolvedStreamCache()
+    }
+
+    private func scheduleStreamCachePersist(immediate: Bool = false) {
+        guard streamCacheFileURL != nil else { return }
+        streamCachePersistTask?.cancel()
+        if immediate {
+            streamCachePersistTask = nil
+            flushPersistedStreamCache()
+            return
+        }
+        streamCachePersistTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard !Task.isCancelled else { return }
+            self?.streamCachePersistTask = nil
+            self?.flushPersistedStreamCache()
+        }
+    }
+
+    private func flushPersistedStreamCache() {
+        guard let fileURL = streamCacheFileURL else { return }
+        let now = Date.now
+        let entries: [PersistedStreamCacheEntry] = resolvedStreamCache.compactMap { videoID, cached in
+            guard SignedStreamURLPolicy.rejection(resolvedAt: cached.resolvedAt, expiresAt: cached.expiresAt, now: now) == nil,
+                  cached.route != .unavailable else {
+                return nil
+            }
+            return PersistedStreamCacheEntry(
+                videoID: videoID,
+                url: cached.url,
+                resolvedAt: cached.resolvedAt,
+                expiresAt: cached.expiresAt,
+                route: cached.route,
+                fileExtension: cached.diagnostics.fileExtension,
+                audioBitrate: cached.diagnostics.audioBitrate,
+                isSpeculative: speculativeStreamIDs.contains(videoID)
+            )
+        }
+        if entries.isEmpty {
+            try? FileManager.default.removeItem(at: fileURL)
+            return
+        }
+        do {
+            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let data = try JSONEncoder().encode(entries)
+            try data.write(to: fileURL, options: .atomic)
+        } catch {
+            // Disk cache persistence is best-effort.
+        }
     }
 
     private func reusableCachedStream(for videoID: String) -> CachedStream? {
@@ -2913,6 +3056,13 @@ final class PlaybackManager: ObservableObject {
         ) {
             removeCachedStream(for: videoID)
             recoveryLog("evicted cached URL videoID=\(videoID) reason=\(rejection.rawValue)")
+            return nil
+        }
+        if let currentRoute = activeNetworkRoute,
+           currentRoute != .unavailable,
+           cached.route != currentRoute {
+            removeCachedStream(for: videoID)
+            recoveryLog("evicted cached URL videoID=\(videoID) reason=route-mismatch(\(cached.route.rawValue)->\(currentRoute.rawValue))")
             return nil
         }
         return cached
@@ -2940,16 +3090,35 @@ final class PlaybackManager: ObservableObject {
             playbackDiagnosticSnapshot("networkPathChanged", requestID: requestID, item: player?.currentItem, player: player)
         }
 #endif
+        let activeVideoID = normalizedVideoID(currentPlayableTrack?.youtubeVideoID ?? "")
+        let preparedVideoID = preparedNextPlayback?.videoID ?? preparedNextVideoID
+
+        // Even on the very first NWPathMonitor callback (previous == nil), evict persisted URLs
+        // cached under a different network route so IP-bound signed URLs never cross Wi-Fi/cellular.
+        if previous == nil {
+            guard route != .unavailable else { return }
+            let mismatched = resolvedStreamCache.compactMap { videoID, entry -> String? in
+                guard videoID != activeVideoID,
+                      videoID != preparedVideoID,
+                      entry.route != route
+                else { return nil }
+                return videoID
+            }
+            for videoID in mismatched { removeCachedStream(for: videoID) }
+            if !mismatched.isEmpty {
+                recoveryLog("initial network path \(route.rawValue) evictedRouteMismatchedURLs=\(mismatched.count)")
+            }
+            return
+        }
+
         guard let previous,
               PlaybackNetworkRoute.shouldInvalidateSpeculativeURLs(from: previous, to: route)
         else { return }
 
-        let activeVideoID = normalizedVideoID(currentPlayableTrack?.youtubeVideoID ?? "")
-        let preparedVideoID = preparedNextPlayback?.videoID ?? preparedNextVideoID
         let evicted = resolvedStreamCache.compactMap { videoID, entry -> String? in
             guard videoID != activeVideoID,
                   videoID != preparedVideoID,
-                  isSpeculativeStreamSource(entry.source)
+                  isSpeculativeStreamSource(entry.source) || entry.route != route
             else { return nil }
             return videoID
         }
@@ -3039,10 +3208,12 @@ final class PlaybackManager: ObservableObject {
                     url: url,
                     resolvedAt: now,
                     expiresAt: SignedStreamURLPolicy.expirationDate(in: url),
+                    route: activeNetworkRoute ?? .wifi,
                     source: source,
                     diagnostics: diagnostics
                 )
                 trimResolvedStreamCache()
+                scheduleStreamCachePersist(immediate: source != .speculative)
                 return url
             }
             inFlightResolutions[videoID] = InFlightResolution(
@@ -3070,7 +3241,8 @@ final class PlaybackManager: ObservableObject {
             let youtube = YouTube(
                 videoID: videoID,
                 methods: [.local],
-                audioOnlyM4AIsSufficient: true
+                audioOnlyM4AIsSufficient: true,
+                session: streamResolutionSession
             )
             let streams: [YouTubeKit.Stream]
 #if DEBUG
@@ -3119,7 +3291,7 @@ final class PlaybackManager: ObservableObject {
                 throw StreamResolutionError.noPlayableStream
             }
 
-            let hlsURL = allowHLS ? await YouTubeHLSAudio.renditionURL(for: youtube) : nil
+            let hlsURL = allowHLS ? await YouTubeHLSAudio.renditionURL(for: youtube, session: streamResolutionSession) : nil
             try Task.checkCancellation()
             let url = hlsURL ?? stream.url
             let fileExtension = hlsURL == nil ? stream.fileExtension.rawValue : "m3u8"
@@ -3161,10 +3333,12 @@ final class PlaybackManager: ObservableObject {
                 url: url,
                 resolvedAt: .now,
                 expiresAt: SignedStreamURLPolicy.expirationDate(in: url),
+                route: activeNetworkRoute ?? .wifi,
                 source: source,
                 diagnostics: diagnostics
             )
             trimResolvedStreamCache()
+            scheduleStreamCachePersist(immediate: source != .speculative)
             return url
         }
 
@@ -6938,10 +7112,13 @@ final class PlaybackManager: ObservableObject {
                 isConstrained: path.isConstrained
             )
             Task { @MainActor in
-                managerReference.value?.preResolutionNetworkCost = cost
-                managerReference.value?.handleNetworkRouteChange(to: route, description: description)
-                managerReference.value?.applyPlaybackBufferPolicies()
-                managerReference.value?.preResolver.conditionsChanged()
+                guard let manager = managerReference.value, manager.playbackNetworkMonitor === monitor else {
+                    return
+                }
+                manager.preResolutionNetworkCost = cost
+                manager.handleNetworkRouteChange(to: route, description: description)
+                manager.applyPlaybackBufferPolicies()
+                manager.preResolver.conditionsChanged()
             }
         }
         monitor.start(queue: DispatchQueue(label: "Shaudi.Playback.Network"))
@@ -7042,9 +7219,59 @@ final class PlaybackManager: ObservableObject {
             url: url,
             resolvedAt: resolvedAt,
             expiresAt: expiresAt,
+            route: activeNetworkRoute ?? .wifi,
             source: source,
             diagnostics: diagnostics
         )
+    }
+
+    func seedCachedStreamForTesting(
+        videoID: String,
+        url: URL,
+        route: PlaybackNetworkRoute,
+        resolvedAt: Date = .now,
+        speculative: Bool = false
+    ) {
+        let source: StreamResolutionSource = speculative ? .speculative : .foreground
+        let expiresAt = SignedStreamURLPolicy.expirationDate(in: url)
+        let diagnostics = StreamDiagnostics(
+            fileExtension: url.pathExtension,
+            audioBitrate: nil,
+            itag: nil,
+            mimeType: "unavailable",
+            codec: "unavailable",
+            contentLength: nil,
+            approximateDuration: nil,
+            resolvedAt: resolvedAt,
+            expiresAt: expiresAt,
+            source: source,
+            resolutionID: UUID()
+        )
+        resolvedStreamCache[videoID] = CachedStream(
+            url: url,
+            resolvedAt: resolvedAt,
+            expiresAt: expiresAt,
+            route: route,
+            source: source,
+            diagnostics: diagnostics
+        )
+        if speculative { speculativeStreamIDs.insert(videoID) } else { nonSpeculativeStreamIDs.insert(videoID) }
+    }
+
+    func flushPersistedStreamCacheForTesting() {
+        flushPersistedStreamCache()
+    }
+
+    func resolveStreamURLForTesting(_ videoID: String, allowHLS: Bool = true) async throws -> URL {
+        try await resolutionTask(for: videoID, source: .foreground, allowHLS: allowHLS).value
+    }
+
+    func preResolutionIDsForTesting(owner: String) -> [String] {
+        preResolver.ids(for: owner)
+    }
+
+    var isPreResolutionBreakerOpenForTesting: Bool {
+        preResolver.breaker.isOpen(now: .now)
     }
 
     func cachedStreamURLForTesting(_ videoID: String) -> URL? {
@@ -7161,6 +7388,8 @@ final class PlaybackManager: ObservableObject {
     }
 
     func changeNetworkRouteForTesting(to route: PlaybackNetworkRoute) {
+        playbackNetworkMonitor?.cancel()
+        playbackNetworkMonitor = nil
         handleNetworkRouteChange(to: route, description: "test")
     }
 

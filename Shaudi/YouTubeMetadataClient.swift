@@ -125,6 +125,7 @@ struct YouTubeMetadataClient {
         }
     }
 
+    private static let maxVideosBatchSize = 50
     private let session: URLSession
 
     init(session: URLSession = .shared) {
@@ -207,17 +208,26 @@ struct YouTubeMetadataClient {
     /// is never a reason to hide a result.
     private func withDurations(_ results: [YouTubeSearchResult]) async -> [YouTubeSearchResult] {
         guard !results.isEmpty else { return results }
+        var seen = Set<String>()
+        let uniqueIDs = results.map(\.youtubeVideoID).filter { !$0.isEmpty && seen.insert($0).inserted }
+        guard !uniqueIDs.isEmpty else { return results }
         do {
-            let data = try await request(endpoint: "videos", queryItems: [
-                URLQueryItem(name: "part", value: "contentDetails"),
-                URLQueryItem(name: "id", value: results.map(\.youtubeVideoID).joined(separator: ",")),
-                URLQueryItem(name: "maxResults", value: String(results.count)),
-                URLQueryItem(name: "fields", value: "items(id,contentDetails(duration))")
-            ])
-            let response = try JSONDecoder().decode(VideosResponse.self, from: data)
             var seconds: [String: TimeInterval] = [:]
-            for item in response.items {
-                if let value = item.contentDetails?.duration.flatMap(YouTubeDuration.seconds(from:)) { seconds[item.id] = value }
+            for start in stride(from: 0, to: uniqueIDs.count, by: Self.maxVideosBatchSize) {
+                try Task.checkCancellation()
+                let batch = Array(uniqueIDs[start..<min(start + Self.maxVideosBatchSize, uniqueIDs.count)])
+                let data = try await request(endpoint: "videos", queryItems: [
+                    URLQueryItem(name: "part", value: "contentDetails"),
+                    URLQueryItem(name: "id", value: batch.joined(separator: ",")),
+                    URLQueryItem(name: "maxResults", value: String(batch.count)),
+                    URLQueryItem(name: "fields", value: "items(id,contentDetails(duration))")
+                ])
+                let response = try JSONDecoder().decode(VideosResponse.self, from: data)
+                for item in response.items {
+                    if let value = item.contentDetails?.duration.flatMap(YouTubeDuration.seconds(from:)) {
+                        seconds[item.id] = value
+                    }
+                }
             }
             return results.map { seconds[$0.youtubeVideoID].map($0.withDuration) ?? $0 }
         } catch {
@@ -264,6 +274,53 @@ struct YouTubeMetadataClient {
             thumbnailURL: item.snippet?.thumbnails?.preferredURL,
             duration: item.contentDetails?.duration.flatMap(YouTubeDuration.seconds(from:))
         )
+    }
+
+    /// Batches up to 50 video IDs per YouTube Data API v3 `videos.list` request (1 quota unit per batch).
+    func metadata(for videoIDs: [String]) async throws -> [String: YouTubeMetadata] {
+        var seen = Set<String>()
+        let uniqueIDs = videoIDs
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+        guard !uniqueIDs.isEmpty else { return [:] }
+
+        var results: [String: YouTubeMetadata] = [:]
+        for start in stride(from: 0, to: uniqueIDs.count, by: Self.maxVideosBatchSize) {
+            try Task.checkCancellation()
+            let batch = Array(uniqueIDs[start..<min(start + Self.maxVideosBatchSize, uniqueIDs.count)])
+            let data = try await request(endpoint: "videos", queryItems: [
+                URLQueryItem(name: "part", value: "snippet,contentDetails"),
+                URLQueryItem(name: "id", value: batch.joined(separator: ",")),
+                URLQueryItem(
+                    name: "fields",
+                    value: "items(id,snippet(title,channelTitle,thumbnails(default(url),medium(url),high(url),standard(url),maxres(url))),contentDetails(duration))"
+                )
+            ])
+
+            let decodedResponse: VideosResponse
+            do {
+                decodedResponse = try JSONDecoder().decode(VideosResponse.self, from: data)
+            } catch {
+                throw ClientError.malformedResponse
+            }
+
+            for item in decodedResponse.items {
+                let id = item.id.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !id.isEmpty,
+                      let title = item.snippet?.title?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !title.isEmpty else {
+                    continue
+                }
+                let channelTitle = item.snippet?.channelTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
+                results[id] = YouTubeMetadata(
+                    title: title,
+                    channelTitle: channelTitle?.isEmpty == false ? channelTitle : nil,
+                    thumbnailURL: item.snippet?.thumbnails?.preferredURL,
+                    duration: item.contentDetails?.duration.flatMap(YouTubeDuration.seconds(from:))
+                )
+            }
+        }
+        return results
     }
 
     private func request(endpoint: String, queryItems: [URLQueryItem]) async throws -> Data {

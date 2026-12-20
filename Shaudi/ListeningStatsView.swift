@@ -4,9 +4,7 @@ import SwiftUI
 struct ListeningStatsView: View {
     @EnvironmentObject private var appearanceSettings: AppearanceSettings
     @EnvironmentObject private var playbackManager: PlaybackManager
-    @StateObject private var topTracksViewport = PreResolutionViewport(owner: "stats.topTracks", context: .topTracks, priority: .background, limit: { $0.listTargets + 1 })
-    @StateObject private var mostListenedViewport = PreResolutionViewport(owner: "stats.mostListened", context: .topTracks, priority: .background)
-    @StateObject private var recentsViewport = PreResolutionViewport(owner: "stats.recents", context: .recents, priority: .background, limit: { $0.listTargets + 1 })
+    @StateObject private var statsViewport = PreResolutionViewport(owner: "stats", context: .topTracks, priority: .background)
 
     @Query(sort: \Track.dateAdded, order: .reverse)
     private var tracks: [Track]
@@ -112,7 +110,7 @@ struct ListeningStatsView: View {
                                     track: track,
                                     detail: "\(track.playCount) \(track.playCount == 1 ? "play" : "plays")"
                                 )
-                                .preResolvesWhileVisible(track.youtubeVideoID, order: index, in: topTracksViewport)
+                                .preResolvesWhileVisible(track.youtubeVideoID, order: index, in: statsViewport)
                             }
                         }
                     }
@@ -128,7 +126,7 @@ struct ListeningStatsView: View {
                                     track: track,
                                     detail: formattedListeningTime(track.totalListenedDuration)
                                 )
-                                .preResolvesWhileVisible(track.youtubeVideoID, order: index, in: mostListenedViewport)
+                                .preResolvesWhileVisible(track.youtubeVideoID, order: 100 + index, in: statsViewport)
                             }
                         }
                     }
@@ -153,8 +151,8 @@ struct ListeningStatsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .tint(appearanceSettings.primaryColor)
         .task { await GenreBackfill.run(tracks: tracks) }
-        .onAppear { [topTracksViewport, mostListenedViewport, recentsViewport].forEach { $0.attach(playbackManager) } }
-        .onDisappear { [topTracksViewport, mostListenedViewport, recentsViewport].forEach { $0.reset() } }
+        .onAppear { statsViewport.attach(playbackManager) }
+        .onDisappear { statsViewport.reset() }
         .fullScreenCover(isPresented: $isShowingWrapped) {
             ShaudiWrappedView(entries: listeningHistory, tracks: tracks)
         }
@@ -229,7 +227,7 @@ struct ListeningStatsView: View {
             LazyVStack(spacing: 0) {
                 ForEach(Array(recentHistory.enumerated()), id: \.element.id) { index, entry in
                     ListeningHistoryRow(entry: entry)
-                        .preResolvesWhileVisible(entry.youtubeVideoID, order: index, in: recentsViewport)
+                        .preResolvesWhileVisible(entry.youtubeVideoID, order: 200 + index, in: statsViewport)
                 }
             }
             .padding(.horizontal, 14)

@@ -65,8 +65,7 @@ nonisolated struct PreResolutionConditions: Equatable, Sendable {
         return 2
     }
     var dashboardTargets: Int {
-        if isConstrained { return 0 }
-        return 2
+        0
     }
     var queueLookahead: Int {
         if isConstrained { return 1 }
@@ -101,7 +100,7 @@ nonisolated struct PreResolutionConditions: Equatable, Sendable {
 }
 
 /// Opens on repeated failures or at once on a rate-limit signal; one probe after the back-off; doubles on a failed probe.
-nonisolated struct PreResolutionCircuitBreaker: Sendable {
+nonisolated struct PreResolutionCircuitBreaker: Codable, Equatable, Sendable {
     static let failureThreshold = 3
     static let baseBackoff: TimeInterval = 15
     static let maxBackoff: TimeInterval = 600
@@ -126,11 +125,11 @@ nonisolated struct PreResolutionCircuitBreaker: Sendable {
 
     static func isRateLimit(_ error: Error) -> Bool {
         let text = String(describing: error).lowercased()
-        // YouTubeKit ignores HTTP 302 -> google.com/sorry/index (HTTP 429) on /watch HTML
-        // and surfaces it as YouTubeKitError.regexMatchError / htmlParseError.
+        // Detect explicit HTTP 429 / YouTubeKitError.rateLimited as well as legacy /sorry/index
+        // HTML parse failures (regexMatchError / htmlParseError).
         return [
-            "429", "too many requests", "rate limit", "ratelimit",
-            "unusual traffic", "sign in to confirm",
+            "429", "too many requests", "rate limit", "ratelimit", "rate limited",
+            "unusual traffic", "sign in to confirm", "not a bot",
             "regexmatcherror", "htmlparseerror"
         ].contains { text.contains($0) }
     }
@@ -167,6 +166,8 @@ final class PreResolutionScheduler {
 
     private let backend: Backend
     private let now: () -> Date
+    private let breakerFileURL: URL?
+    private let backgroundSpacing: TimeInterval
     private var entries: [String: Entry] = [:]
     private var ownerIDs: [String: [String]] = [:]
     private var debounces: [String: Task<Void, Never>] = [:]
@@ -175,6 +176,7 @@ final class PreResolutionScheduler {
     private var failedAt: [String: Date] = [:]
     private var resolvedBy: [String: PreResolutionContext] = [:]
     private var memoryPressureUntil: Date?
+    private var lastBackgroundDispatchAt: Date?
     private(set) var breaker = PreResolutionCircuitBreaker()
     private(set) var counters: [PreResolutionContext: Counters] = [:]
 
@@ -182,9 +184,50 @@ final class PreResolutionScheduler {
     static let memoryPressureCooldown: TimeInterval = 60
     private static let resolvedMemory = 96
 
-    init(backend: Backend, now: @escaping () -> Date = Date.init) {
+    static func defaultBreakerFileURL() -> URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("Shaudi/Playback/preresolution-breaker.json")
+    }
+
+    init(
+        backend: Backend,
+        now: @escaping () -> Date = Date.init,
+        breakerFileURL: URL? = nil,
+        backgroundSpacing: TimeInterval = 0
+    ) {
         self.backend = backend
         self.now = now
+        self.breakerFileURL = breakerFileURL
+        self.backgroundSpacing = max(0, backgroundSpacing)
+        if let loaded = Self.loadBreaker(from: breakerFileURL) {
+            self.breaker = loaded
+        }
+    }
+
+    private static func loadBreaker(from url: URL?) -> PreResolutionCircuitBreaker? {
+        guard let url,
+              let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode(PreResolutionCircuitBreaker.self, from: data),
+              decoded.openUntil != nil || decoded.consecutiveFailures > 0 else {
+            return nil
+        }
+        return decoded
+    }
+
+    private func persistBreaker() {
+        guard let url = breakerFileURL else { return }
+        if breaker.openUntil == nil && breaker.consecutiveFailures == 0 && breaker.trips == 0 {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let data = try JSONEncoder().encode(breaker)
+            try data.write(to: url, options: .atomic)
+        } catch {
+            // Persistence is best-effort.
+        }
     }
 
     // MARK: Submitting
@@ -288,18 +331,21 @@ final class PreResolutionScheduler {
 
     /// Called when foreground or prepared-next extraction succeeds so the speculative breaker can close.
     func noteExternalSuccess() {
+        let hadState = breaker.openUntil != nil || breaker.consecutiveFailures > 0 || breaker.trips > 0
         breaker.recordSuccess()
+        if hadState { persistBreaker() }
         pump()
     }
 
-    /// Called when foreground or prepared-next extraction fails (for example YouTube /sorry/index returning
-    /// regexMatchError) so speculative pre-resolution immediately backs off instead of prolonging an IP block.
+    /// Called when foreground or prepared-next extraction fails (for example YouTube HTTP 429 or /sorry/index)
+    /// so speculative pre-resolution immediately backs off and persists cooldown across crashes/relaunches.
     func noteExternalFailure(_ error: Error) {
         guard !(error is CancellationError) else { return }
         let t = now()
         let rateLimited = PreResolutionCircuitBreaker.isRateLimit(error)
         guard rateLimited else { return }
         breaker.recordFailure(rateLimited: true, now: t)
+        persistBreaker()
         if breaker.isOpen(now: t) {
             for (id, var entry) in entries where entry.task != nil && !entry.promoted {
                 backend.cancel(id)
@@ -369,7 +415,16 @@ final class PreResolutionScheduler {
 
         var running = entries.values.filter { $0.task != nil }.count
         for entry in eligible.sorted(by: Self.order) where running < limit {
+            if entry.priority == .background,
+               backgroundSpacing > 0,
+               let last = lastBackgroundDispatchAt,
+               t.timeIntervalSince(last) < backgroundSpacing {
+                continue
+            }
             start(entry.id)
+            if entry.priority == .background {
+                lastBackgroundDispatchAt = t
+            }
             running += 1
         }
 
@@ -381,12 +436,12 @@ final class PreResolutionScheduler {
     /// Computes when to re-check stalled entries, or `nil` when resumption is fully event-driven
     /// (offline, serious/critical thermal, memoryPressure flag) so idle wakeups stay at zero.
     private func recheckDelay(conditions: PreResolutionConditions, now t: Date) -> Duration? {
-        guard entries.values.contains(where: { $0.task == nil && conditions.allowsDispatch(priority: $0.priority, context: $0.context) }) else {
+        let eligiblePending = entries.values.filter {
+            $0.task == nil && conditions.allowsDispatch(priority: $0.priority, context: $0.context)
+        }
+        guard !eligiblePending.isEmpty else {
             return nil
         }
-        // If already running up to concurrency limit, `finish(...)` calls `pump()` when a slot frees.
-        let running = entries.values.filter { $0.task != nil }.count
-        if running > 0 { return nil }
         // Event-driven pauses wake via NWPathMonitor / thermalStateDidChangeNotification / foreground observers.
         if conditions.route == .unavailable || conditions.memoryPressure
             || conditions.thermal == .serious || conditions.thermal == .critical
@@ -401,10 +456,21 @@ final class PreResolutionScheduler {
         if breaker.isOpen(now: t), let until = breaker.openUntil {
             deadline = deadline.map { max($0, until) } ?? until
         }
+        if backgroundSpacing > 0,
+           let last = lastBackgroundDispatchAt,
+           eligiblePending.contains(where: { $0.priority == .background }) {
+            let nextBG = last.addingTimeInterval(backgroundSpacing)
+            if t < nextBG {
+                deadline = deadline.map { max($0, nextBG) } ?? nextBG
+            }
+        }
         if let deadline {
             let seconds = max(0.25, deadline.timeIntervalSince(t))
             return .milliseconds(Int((seconds * 1000).rounded(.up)))
         }
+        // If already running up to concurrency limit, `finish(...)` calls `pump()` when a slot frees.
+        let running = entries.values.filter { $0.task != nil }.count
+        if running > 0 { return nil }
         // Only audio-critical leases / foregroundBusy lack a direct completion notification in every path.
         if conditions.audioCritical || conditions.foregroundBusy {
             return .seconds(1)
@@ -444,7 +510,9 @@ final class PreResolutionScheduler {
         entries.removeValue(forKey: id)
         let t = now()
         if error == nil {
+            let hadBreakerState = breaker.openUntil != nil || breaker.consecutiveFailures > 0 || breaker.trips > 0
             breaker.recordSuccess()
+            if hadBreakerState { persistBreaker() }
             failedAt.removeValue(forKey: id)
             bump(entry.context, \.completed)
             if !entry.promoted {
@@ -455,6 +523,7 @@ final class PreResolutionScheduler {
             bump(entry.context, \.cancelled)
         } else if let error {
             breaker.recordFailure(rateLimited: PreResolutionCircuitBreaker.isRateLimit(error), now: t)
+            persistBreaker()
             failedAt[id] = t
             bump(entry.context, \.failed)
         }
