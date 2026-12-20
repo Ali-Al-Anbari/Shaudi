@@ -160,6 +160,8 @@ final class Playlist {
     var lastPlayedAt: Date? = nil
     var artworkID: UUID? = nil
     var recommendationPoolData: Data? = nil
+    /// Stable identifier used for portable backup/restore matching (lightweight migration default nil).
+    var backupID: UUID? = nil
 
     @Relationship(inverse: \Track.playlists)
     var tracks: [Track]
@@ -169,13 +171,22 @@ final class Playlist {
         dateCreated: Date = .now,
         lastPlayedAt: Date? = nil,
         artworkID: UUID? = nil,
+        backupID: UUID? = UUID(),
         tracks: [Track] = []
     ) {
         self.name = name
         self.dateCreated = dateCreated
         self.lastPlayedAt = lastPlayedAt
         self.artworkID = artworkID
+        self.backupID = backupID
         self.tracks = tracks
+    }
+
+    func ensureBackupID() -> UUID {
+        if let backupID { return backupID }
+        let created = UUID()
+        backupID = created
+        return created
     }
 }
 

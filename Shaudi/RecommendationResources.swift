@@ -25,6 +25,7 @@ nonisolated enum DeviceBackupExclusion {
             shaudi.appendingPathComponent("Artwork/official-artwork-cache.json"),
             shaudi.appendingPathComponent("Lyrics/documents", isDirectory: true),
             shaudi.appendingPathComponent("Lyrics/timing", isDirectory: true),
+            shaudi.appendingPathComponent("Backups/Safety", isDirectory: true),
             shaudi.appendingPathComponent("Playback/preresolution-breaker.json"),
             shaudi.appendingPathComponent("youtube-resolution-cache.json"),
             shaudi.appendingPathComponent("musicbrainz-recording-cache.json"),

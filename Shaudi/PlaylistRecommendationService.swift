@@ -233,6 +233,19 @@ final class PlaylistRejectionStore {
         defaults.removeObject(forKey: key(for: playlistID))
     }
 
+    func allRejections(for playlistID: String) -> [String] {
+        defaults.stringArray(forKey: key(for: playlistID)) ?? []
+    }
+
+    func replaceRejections(_ keys: [String], for playlistID: String) {
+        let trimmed = Array(keys.prefix(maxRejections))
+        if trimmed.isEmpty {
+            defaults.removeObject(forKey: key(for: playlistID))
+        } else {
+            defaults.set(trimmed, forKey: key(for: playlistID))
+        }
+    }
+
     /// Removes leaked per-playlist rejection keys for deleted playlists without touching user recommendation feedback.
     func pruneOrphanedRejections(keeping validPlaylistKeys: Set<String>) {
         let validStorageKeys = Set(validPlaylistKeys.map { key(for: $0) })

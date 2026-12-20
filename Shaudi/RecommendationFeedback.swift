@@ -189,6 +189,25 @@ final class RecommendationFeedbackStore: ObservableObject {
         persist()
     }
 
+    func replace(with newSnapshot: RecommendationFeedbackSnapshot) {
+        snapshot = newSnapshot.normalized()
+        persist()
+    }
+
+    func merge(with incoming: RecommendationFeedbackSnapshot) {
+        let normalized = incoming.normalized()
+        for (key, pref) in normalized.moreLikeSongs where snapshot.moreLikeSongs[key] == nil && snapshot.lessLikeSongs[key] == nil {
+            snapshot.record(.moreLikeThis, identity: SongIdentity(artist: pref.artist, title: pref.title))
+        }
+        for (key, pref) in normalized.lessLikeSongs where snapshot.lessLikeSongs[key] == nil && snapshot.moreLikeSongs[key] == nil {
+            snapshot.record(.lessLikeThis, identity: SongIdentity(artist: pref.artist, title: pref.title))
+        }
+        for (key, pref) in normalized.excludedArtists where snapshot.excludedArtists[key] == nil {
+            snapshot.record(.dontRecommendArtist, identity: SongIdentity(artist: pref.artist, title: ""))
+        }
+        persist()
+    }
+
     private func persist() {
         guard let data = try? JSONEncoder().encode(snapshot) else {
             return

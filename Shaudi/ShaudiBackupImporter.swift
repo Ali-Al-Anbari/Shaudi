@@ -408,10 +408,10 @@ enum ShaudiBackupImporter {
                 warnings: preview.warnings
             )
         } catch {
-            for (playlist, track) in addedMemberships {
+            for (playlist, track) in addedMemberships.reversed() {
                 playlist.tracks.removeAll { $0 === track }
             }
-            for (track, oldTitle, oldChannel, oldOverride) in modifiedTrackOldState {
+            for (track, oldTitle, oldChannel, oldOverride) in modifiedTrackOldState.reversed() {
                 track.title = oldTitle
                 track.channelTitle = oldChannel
                 track.userArtistOverride = oldOverride
@@ -422,7 +422,7 @@ enum ShaudiBackupImporter {
             for track in newlyCreatedTracks {
                 modelContext.delete(track)
             }
-            try? modelContext.save()
+            modelContext.rollback()
             throw ShaudiBackupImportError.saveFailed(error.localizedDescription)
         }
     }

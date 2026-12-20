@@ -538,6 +538,43 @@ final class RadioStationStore: ObservableObject {
             notice = "Couldn’t save your stations. Free up some space and try again."
         }
     }
+
+    /// Replaces all saved stations and global Radio tuning defaults (used by backup restore).
+    func replaceAll(stations incoming: [RadioStation], defaults incomingDefaults: RadioTuning) {
+        stations = incoming.map { station in
+            var copy = station
+            copy.override = station.override?.clamped
+            return copy
+        }
+        defaults = incomingDefaults.clamped
+        if let data = try? JSONEncoder().encode(defaults) {
+            userDefaults.set(data, forKey: Self.defaultsKey)
+        }
+        flush()
+    }
+
+    /// Merges backup stations by UUID without overwriting existing local stations; optionally updates defaults.
+    @discardableResult
+    func mergeFromBackup(stations incoming: [RadioStation], defaults incomingDefaults: RadioTuning?) -> Int {
+        let existingIDs = Set(stations.map(\.id))
+        var added = 0
+        for station in incoming where !existingIDs.contains(station.id) {
+            var copy = station
+            copy.override = station.override?.clamped
+            stations.append(copy)
+            added += 1
+        }
+        if let incomingDefaults, userDefaults.data(forKey: Self.defaultsKey) == nil {
+            defaults = incomingDefaults.clamped
+            if let data = try? JSONEncoder().encode(defaults) {
+                userDefaults.set(data, forKey: Self.defaultsKey)
+            }
+        }
+        if added > 0 {
+            flush()
+        }
+        return added
+    }
 }
 
 private extension String {

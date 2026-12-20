@@ -136,6 +136,30 @@ final class AppearanceSettings: ObservableObject {
         bannerRevision = UUID()
     }
 
+    /// Re-reads all persisted appearance and playback preferences from UserDefaults (e.g. after backup restore).
+    func reloadFromDefaults() {
+        primaryFont = PrimaryFont(
+            rawValue: defaults.string(forKey: Keys.primaryFont) ?? ""
+        ) ?? .snellRoundhand
+        secondaryFont = SecondaryFont(
+            rawValue: defaults.string(forKey: Keys.secondaryFont) ?? ""
+        ) ?? .timesNewRoman
+        primaryColor = Self.loadColor(
+            forKey: Keys.primaryColor,
+            defaultValue: Self.defaultPrimaryColor,
+            defaults: defaults
+        )
+        secondaryColor = Self.loadColor(
+            forKey: Keys.secondaryColor,
+            defaultValue: Self.defaultSecondaryColor,
+            defaults: defaults
+        )
+        loveLettersEnabled = defaults.object(forKey: Keys.loveLettersEnabled) as? Bool ?? true
+        shuffleEnabled = defaults.object(forKey: Keys.shuffleEnabled) as? Bool ?? false
+        repeatMode = defaults.string(forKey: Keys.repeatMode) ?? "off"
+        bannerRevision = UUID()
+    }
+
     private enum Keys {
         static let primaryFont = "shaudi.appearance.primaryFont"
         static let secondaryFont = "shaudi.appearance.secondaryFont"

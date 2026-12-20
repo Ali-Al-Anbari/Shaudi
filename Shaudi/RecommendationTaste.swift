@@ -285,6 +285,35 @@ actor RecommendationTasteStore {
         Self.write(state, to: fileURL)
     }
 
+    func restoreState(_ incoming: TasteState, merge: Bool) {
+        pendingSave?.cancel()
+        if merge {
+            var merged = state.artists
+            for (key, incomingEvidence) in incoming.artists {
+                if var existing = merged[key] {
+                    existing.history = max(existing.history, incomingEvidence.history)
+                    existing.negative = max(existing.negative, incomingEvidence.negative)
+                    if abs(incomingEvidence.explicit) > abs(existing.explicit) {
+                        existing.explicit = incomingEvidence.explicit
+                    }
+                    existing.updated = max(existing.updated, incomingEvidence.updated)
+                    merged[key] = existing
+                } else {
+                    merged[key] = incomingEvidence
+                }
+            }
+            state.artists = merged
+            state.eventsSeen = max(state.eventsSeen, incoming.eventsSeen)
+            trim()
+        } else {
+            state = incoming
+            trim()
+        }
+        revision += 1
+        cachedVectors = nil
+        Self.write(state, to: fileURL)
+    }
+
     private nonisolated static func write(_ state: TasteState, to url: URL) {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard let data = try? JSONEncoder().encode(state) else { return }

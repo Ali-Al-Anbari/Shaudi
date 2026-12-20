@@ -158,6 +158,33 @@ nonisolated final class LyricsDiskCache {
         persistOffsets()
     }
 
+    func allManualOffsets() -> [String: TimeInterval] {
+        loadOffsetsIfNeeded()
+        return manualOffsets
+    }
+
+    func restoreManualOffsets(_ incoming: [String: TimeInterval], merge: Bool) {
+        loadOffsetsIfNeeded()
+        if merge {
+            for (videoID, seconds) in incoming where manualOffsets[videoID] == nil {
+                let clamped = min(180, max(-180, seconds.isFinite ? seconds : 0))
+                if abs(clamped) >= 0.005 {
+                    manualOffsets[videoID] = (clamped * 1000).rounded() / 1000
+                }
+            }
+        } else {
+            var cleaned: [String: TimeInterval] = [:]
+            for (videoID, seconds) in incoming {
+                let clamped = min(180, max(-180, seconds.isFinite ? seconds : 0))
+                if abs(clamped) >= 0.005 {
+                    cleaned[videoID] = (clamped * 1000).rounded() / 1000
+                }
+            }
+            manualOffsets = cleaned
+        }
+        persistOffsets()
+    }
+
     func totalDiskBytes() -> Int {
         var total = 0
         for dir in [documentsDir, timingDir] {
@@ -402,6 +429,14 @@ actor LyricsResolver {
     func setManualOffset(_ seconds: TimeInterval, forVideoID videoID: String) -> TimeInterval {
         diskCache.setManualOffset(seconds, forVideoID: videoID)
         return diskCache.manualOffset(forVideoID: videoID)
+    }
+
+    func allManualOffsets() -> [String: TimeInterval] {
+        diskCache.allManualOffsets()
+    }
+
+    func restoreManualOffsets(_ incoming: [String: TimeInterval], merge: Bool) {
+        diskCache.restoreManualOffsets(incoming, merge: merge)
     }
 
     func diskCacheBytes() -> Int {

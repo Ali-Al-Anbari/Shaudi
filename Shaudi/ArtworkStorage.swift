@@ -841,6 +841,58 @@ nonisolated enum ArtworkStorage {
         return max(delay, 0.02)
     }
 
+    static var storageDirectoryURL: URL {
+        directoryURL
+    }
+
+    /// Returns the raw on-disk file URL and extension ("gif" or "jpg") for a saved banner, if present.
+    static func existingBannerFileURL(in root: URL = directoryURL) -> (url: URL, ext: String, isGIF: Bool)? {
+        let fm = FileManager.default
+        let gif = root.appendingPathComponent(bannerGIFFilename)
+        if fm.fileExists(atPath: gif.path) { return (gif, "gif", true) }
+        let jpg = root.appendingPathComponent(bannerFilename)
+        if fm.fileExists(atPath: jpg.path) { return (jpg, "jpg", false) }
+        return nil
+    }
+
+    static func existingPlaylistArtworkFileURL(for artworkID: UUID, in root: URL = directoryURL) -> (url: URL, ext: String, isGIF: Bool)? {
+        let fm = FileManager.default
+        let gif = root.appendingPathComponent(playlistGIFFilename(for: artworkID))
+        if fm.fileExists(atPath: gif.path) { return (gif, "gif", true) }
+        let jpg = root.appendingPathComponent(playlistFilename(for: artworkID))
+        if fm.fileExists(atPath: jpg.path) { return (jpg, "jpg", false) }
+        return nil
+    }
+
+    static func existingTrackCoverFileURL(for coverID: UUID, in root: URL = directoryURL) -> (url: URL, ext: String, isGIF: Bool)? {
+        let fm = FileManager.default
+        let gif = root.appendingPathComponent(trackCoverGIFFilename(for: coverID))
+        if fm.fileExists(atPath: gif.path) { return (gif, "gif", true) }
+        let jpg = root.appendingPathComponent(trackCoverImageFilename(for: coverID))
+        if fm.fileExists(atPath: jpg.path) { return (jpg, "jpg", false) }
+        return nil
+    }
+
+    static func targetBannerFileURL(isGIF: Bool, in root: URL = directoryURL) -> URL {
+        root.appendingPathComponent(isGIF ? bannerGIFFilename : bannerFilename)
+    }
+
+    static func targetBannerCropURL(in root: URL = directoryURL) -> URL {
+        root.appendingPathComponent(bannerCropFilename)
+    }
+
+    static func targetPlaylistArtworkFileURL(for artworkID: UUID, isGIF: Bool, in root: URL = directoryURL) -> URL {
+        root.appendingPathComponent(isGIF ? playlistGIFFilename(for: artworkID) : playlistFilename(for: artworkID))
+    }
+
+    static func targetPlaylistCropURL(for artworkID: UUID, in root: URL = directoryURL) -> URL {
+        root.appendingPathComponent(playlistCropFilename(for: artworkID))
+    }
+
+    static func targetTrackCoverFileURL(for coverID: UUID, isGIF: Bool, in root: URL = directoryURL) -> URL {
+        root.appendingPathComponent(isGIF ? trackCoverGIFFilename(for: coverID) : trackCoverImageFilename(for: coverID))
+    }
+
     private static var directoryURL: URL {
         let baseURL = FileManager.default.urls(
             for: .applicationSupportDirectory,
