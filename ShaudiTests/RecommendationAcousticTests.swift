@@ -71,7 +71,7 @@ final class RecommendationAcousticTests: XCTestCase {
     ) -> AcousticFeatureService {
         AcousticFeatureService(
             fileURL: file, resolver: StubResolver(counter: counter, codes: codes), provider: StubProvider(counter: counter, rows: rows, error: error),
-            gate: gate, now: { clock.now }, configuration: configuration
+            gate: gate, isCellular: { false }, now: { clock.now }, configuration: configuration
         )
     }
 

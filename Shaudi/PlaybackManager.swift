@@ -2759,6 +2759,8 @@ final class PlaybackManager: ObservableObject {
             return "YouTube refused to play this video. It may be blocked here or need a sign-in check; Retry later."
         case YouTubeKitError.videoAgeRestricted:
             return "YouTube age-restricts this video, so it cannot play without signing in."
+        case YouTubeKitError.regexMatchError, YouTubeKitError.htmlParseError:
+            return "YouTube temporarily blocked stream extraction on this network. Wait a moment or switch between Wi-Fi and cellular, then retry."
         default:
             if provesVideoIsUnplayable(error) {
                 return "YouTube will not play this video: \(errorMessage(for: error))"
@@ -3050,6 +3052,9 @@ final class PlaybackManager: ObservableObject {
 #endif
             do {
                 streams = try await youtube.streams
+                if source != .speculative {
+                    preResolver.noteExternalSuccess()
+                }
             } catch YouTubeKitError.videoAgeRestricted {
                 // YouTubeKit maps every UNPLAYABLE or LOGIN_REQUIRED answer (bot checks,
                 // region blocks) to this; the cached watch page says whether it is age.
@@ -3057,6 +3062,9 @@ final class PlaybackManager: ObservableObject {
                 log("[PlaybackProbe] resolution.fail videoID=\(videoID) resolutionID=\(resolutionID) stage=YouTubeKit.streams category=refused ageTagged=\(isAgeTagged)")
                 throw isAgeTagged ? YouTubeKitError.videoAgeRestricted : StreamResolutionError.refusedByYouTube
             } catch {
+                if source != .speculative {
+                    preResolver.noteExternalFailure(error)
+                }
 #if DEBUG
                 let nsError = error as NSError
                 log("[PlaybackProbe] resolution.fail videoID=\(videoID) resolutionID=\(resolutionID) stage=YouTubeKit.streams category=\(Self.resolutionFailureCategory(error)) domain=\(Self.redactedDiagnosticText(nsError.domain)) code=\(nsError.code) message=\(Self.redactedDiagnosticText(nsError.localizedDescription)) elapsed=\(String(format: "%.3f", currentTime - extractionStartedAt))s cachedURL=false retry=none secondaryFallback=none")

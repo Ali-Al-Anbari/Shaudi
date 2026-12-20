@@ -97,6 +97,17 @@ nonisolated struct DeezerRecommendationClient: Sendable {
         return fetched.compactMap(Self.item(from:))
     }
 
+    private struct HarvestedArtwork: Sendable {
+        let artist: String
+        let title: String
+        let match: OfficialArtworkMatch
+    }
+
+    private enum RelatedFetchEvent: Sendable {
+        case batch(index: Int, items: [RecommendationChannelItem], covers: [HarvestedArtwork])
+        case deadline
+    }
+
     // Tracks two to four of each related artist: the top track is usually the hit everyone
     // already knows, and Radio is meant to find the next ones. The artists are queried
     // together and whatever has arrived when the deadline passes is returned, so a slow
@@ -104,30 +115,40 @@ nonisolated struct DeezerRecommendationClient: Sendable {
     func relatedTracks(for artist: Artist, relatedLimit: Int = 6, deadline: TimeInterval = 0.8) async throws -> [RecommendationChannelItem] {
         let related = try await rows(path: "artist/\(artist.id)/related", query: ["limit": "12"])
         let ids = related.prefix(relatedLimit).compactMap { $0["id"] as? Int }
-        let (items, harvested) = await withTaskGroup(of: (Int, [RecommendationChannelItem], [(artist: String, title: String, match: OfficialArtworkMatch)])?.self) { group in
+        let (items, harvested) = await withTaskGroup(of: RelatedFetchEvent.self) { group in
             for (index, id) in ids.enumerated() {
                 group.addTask(priority: .utility) {
                     let top = (try? await self.rows(path: "artist/\(id)/top", query: ["limit": "5"])) ?? []
                     let picked = Array(top.dropFirst().prefix(3))
-                    return (index, picked.compactMap(Self.item(from:)), Self.harvestableArtworkMatches(from: picked))
+                    let covers = Self.harvestableArtworkMatches(from: picked).map {
+                        HarvestedArtwork(artist: $0.artist, title: $0.title, match: $0.match)
+                    }
+                    return .batch(index: index, items: picked.compactMap(Self.item(from:)), covers: covers)
                 }
             }
             group.addTask(priority: .utility) {
                 try? await Task.sleep(nanoseconds: UInt64(deadline * 1_000_000_000))
-                return nil
+                return .deadline
             }
             var byRank: [Int: [RecommendationChannelItem]] = [:]
-            var allHarvested: [(artist: String, title: String, match: OfficialArtworkMatch)] = []
-            for await result in group {
-                guard let (index, items, covers) = result else { group.cancelAll(); break }
-                byRank[index] = items
-                allHarvested.append(contentsOf: covers)
-                if byRank.count == ids.count { group.cancelAll() }
+            var allHarvested: [HarvestedArtwork] = []
+            for await event in group {
+                switch event {
+                case .deadline:
+                    group.cancelAll()
+                case .batch(let index, let items, let covers):
+                    byRank[index] = items
+                    allHarvested.append(contentsOf: covers)
+                    if byRank.count == ids.count { group.cancelAll() }
+                }
+                if case .deadline = event { break }
             }
             return (byRank.sorted { $0.key < $1.key }.flatMap(\.value), allHarvested)
         }
         if !harvested.isEmpty {
-            await OfficialArtworkResolver.shared.recordExternalDeezerMatches(harvested)
+            await OfficialArtworkResolver.shared.recordExternalDeezerMatches(
+                harvested.map { (artist: $0.artist, title: $0.title, match: $0.match) }
+            )
         }
         return items
     }

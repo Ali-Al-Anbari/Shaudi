@@ -7,6 +7,7 @@ import Foundation
 import SwiftData
 import UIKit
 import XCTest
+import YouTubeKit
 @testable import Shaudi
 
 @MainActor
@@ -120,12 +121,14 @@ final class BackgroundResourceOptimizationTests: XCTestCase {
         let cellular = PreResolutionConditions(route: .cellular)
         let constrained = PreResolutionConditions(route: .cellular, isConstrained: true)
 
-        XCTAssertEqual(wifi.listTargets, 4)
-        XCTAssertEqual(cellular.listTargets, 3, "Cellular preserves useful list preparation")
+        XCTAssertEqual(wifi.listTargets, 2)
+        XCTAssertEqual(cellular.listTargets, 2, "Cellular preserves useful list preparation")
         XCTAssertEqual(constrained.listTargets, 0, "Low Data Mode suppresses background list speculation")
-        XCTAssertEqual(wifi.dashboardTargets, 6)
-        XCTAssertEqual(cellular.dashboardTargets, 3)
+        XCTAssertEqual(wifi.dashboardTargets, 2)
+        XCTAssertEqual(cellular.dashboardTargets, 2)
         XCTAssertEqual(constrained.dashboardTargets, 0)
+        XCTAssertEqual(wifi.searchTargets, 4)
+        XCTAssertEqual(cellular.searchTargets, 3)
         XCTAssertEqual(constrained.searchTargets, 1)
         XCTAssertEqual(constrained.queueLookahead, 1)
         XCTAssertFalse(constrained.allowsDispatch(priority: .background, context: .library))
@@ -666,5 +669,149 @@ final class BackgroundResourceOptimizationTests: XCTestCase {
         XCTAssertEqual(first.count, 3, "User-requested seed artist top tracks must still load in Low Power Mode")
         XCTAssertEqual(second.count, 3)
         XCTAssertEqual(topCalls, 1, "Repeated slider drags/replans must reuse cached artist/top without repeat Deezer requests")
+    }
+
+    // MARK: - 9. P0 Regressions: YouTube Rate-Limit Breaker & Optimized TaskGroup Safety
+
+    func testPreResolutionBreakerTreatsYouTubeRegexMatchAsRateLimitAndCancelsSpeculation() async {
+        XCTAssertTrue(
+            PreResolutionCircuitBreaker.isRateLimit(YouTubeKitError.regexMatchError),
+            "YouTubeKitError.regexMatchError (google.com/sorry redirect) must trip rate-limit protection immediately"
+        )
+        XCTAssertTrue(PreResolutionCircuitBreaker.isRateLimit(YouTubeKitError.htmlParseError))
+
+        var clock = Date(timeIntervalSince1970: 50_000)
+        let backend = StubPreResBackend()
+        defer { backend.cancelAllWaiting() }
+        let scheduler = PreResolutionScheduler(backend: backend.makeBackend(), now: { clock })
+
+        scheduler.submit(owner: "library", context: .library, ids: ["v1", "v2", "v3"], priority: .background)
+        await settle()
+        XCTAssertEqual(Set(backend.started), ["v1", "v2"])
+
+        // Foreground extraction hits YouTubeKitError.regexMatchError -> speculative work stops immediately.
+        scheduler.noteExternalFailure(YouTubeKitError.regexMatchError)
+        XCTAssertTrue(scheduler.breaker.isOpen(now: clock))
+        XCTAssertEqual(Set(backend.cancelled), ["v1", "v2"])
+
+        scheduler.submit(owner: "search", context: .search, ids: ["v4"], priority: .visibleTarget)
+        await settle()
+        XCTAssertFalse(backend.started.contains("v4"), "Open breaker must not launch speculative scrapes")
+
+        // Once foreground playback succeeds, the breaker closes and resumes cleanly.
+        clock = clock.addingTimeInterval(1)
+        scheduler.noteExternalSuccess()
+        await settle()
+        XCTAssertFalse(scheduler.breaker.isOpen(now: clock))
+        XCTAssertTrue(backend.started.contains("v4"))
+    }
+
+    nonisolated private final class DeezerRelatedStubURLProtocol: URLProtocol, @unchecked Sendable {
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+        override func startLoading() {
+            let path = request.url?.path ?? ""
+            let json: [String: Any]
+            if path.contains("/related") {
+                json = ["data": [["id": 101], ["id": 102], ["id": 103]]]
+            } else {
+                json = [
+                    "data": [
+                        ["title": "Hit 1", "artist": ["id": 101, "name": "Related Artist"], "album": ["title": "Album A", "cover_medium": "https://cdn-images.dzcdn.net/images/cover/rel1/250x250.jpg", "cover_xl": "https://cdn-images.dzcdn.net/images/cover/rel1/1000x1000.jpg"]],
+                        ["title": "Deep Cut 2", "artist": ["id": 101, "name": "Related Artist"], "album": ["title": "Album A", "cover_medium": "https://cdn-images.dzcdn.net/images/cover/rel2/250x250.jpg", "cover_xl": "https://cdn-images.dzcdn.net/images/cover/rel2/1000x1000.jpg"]],
+                        ["title": "Deep Cut 3", "artist": ["id": 101, "name": "Related Artist"], "album": ["title": "Album A", "cover_medium": "https://cdn-images.dzcdn.net/images/cover/rel3/250x250.jpg", "cover_xl": "https://cdn-images.dzcdn.net/images/cover/rel3/1000x1000.jpg"]]
+                    ]
+                ]
+            }
+            let data = (try? JSONSerialization.data(withJSONObject: json)) ?? Data()
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+
+        override func stopLoading() {}
+    }
+
+    func testDeezerRelatedTracksTaskGroupSucceedsUnderOptimization() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [DeezerRelatedStubURLProtocol.self]
+        let client = DeezerRecommendationClient(session: URLSession(configuration: config))
+        for _ in 0..<5 {
+            let items = try await client.relatedTracks(for: .init(id: 1, name: "Seed"), relatedLimit: 3, deadline: 2.0)
+            XCTAssertEqual(items.count, 6, "3 related artists x 2 tracks (after dropping #1) must complete without TaskGroup corruption")
+        }
+    }
+
+    func testRecommendationServiceMultiSeedTaskGroupSucceedsUnderOptimization() async throws {
+        let cacheURL = FileManager.default.temporaryDirectory.appendingPathComponent("multiseed-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: cacheURL) }
+        let cache = RecommendationChannelCache(fileURL: cacheURL)
+        let services = RecommendationEngineServices(
+            artistProfile: { _ in nil },
+            recordingSearch: { _ in [] },
+            recordingLookup: { _, _ in nil },
+            similarRecordings: { _, _ in [] },
+            artistRadio: { _ in [] },
+            recordingMetadata: { _ in [:] },
+            deezerArtist: { names, _ in .init(id: abs((names.first ?? "").hashValue % 1000) + 1, name: names.first ?? "A") },
+            deezerRadio: { artist, _ in
+                [
+                    RecommendationChannelItem(artist: "Neighbor \(artist.name)", title: "Track One"),
+                    RecommendationChannelItem(artist: "Shared Neighbor", title: "Common Track")
+                ]
+            },
+            deezerRelated: { _ in [] },
+            fatigue: { keys in keys.map { _ in (0.0, 0.0) } },
+            resourcePolicy: { RecommendationResourcePolicy(isLowPowerMode: false, thermalState: .nominal) }
+        )
+        let hybridOff = RecommendationHybridProvider(mode: { .off }, bundle: { nil }, taste: { nil }, allowsWork: { false })
+        let engine = RecommendationEngine(services: services, cache: cache, hybrid: hybridOff, acoustic: nil, graph: nil)
+        let suite = "multiseed-fb-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let feedbackStore = RecommendationFeedbackStore(defaults: defaults, storageKey: "fb")
+        let personalizationStore = RecommendationPersonalizationStore()
+        let resolver = YouTubeRecommendationResolver(
+            primarySearch: { query in
+                if query.localizedCaseInsensitiveContains("Common Track") {
+                    return [YouTubeSearchResult(youtubeVideoID: "vid00000001", title: "Common Track", channelTitle: "Shared Neighbor - Topic", thumbnailURL: nil, duration: 210)]
+                }
+                let artist = query.replacingOccurrences(of: " Track One", with: "")
+                let suffix = String(abs(query.hashValue) % 89999999 + 10000000)
+                return [YouTubeSearchResult(youtubeVideoID: "vid\(suffix)", title: "Track One", channelTitle: "\(artist) - Topic", thumbnailURL: nil, duration: 210)]
+            },
+            dataAPISearch: { _ in [] }
+        )
+        let resolutionCacheURL = FileManager.default.temporaryDirectory.appendingPathComponent("ytres-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: resolutionCacheURL) }
+        let resolutionCache = PersistentYouTubeResolutionCache(fileURL: resolutionCacheURL)
+        let recService = RecommendationService(
+            similarTracks: { _, _, _ in [] },
+            videoResolver: resolver,
+            resolutionCache: resolutionCache,
+            feedbackStore: feedbackStore,
+            personalizationStore: personalizationStore,
+            radioEngine: engine
+        )
+
+        let seed1 = RecommendationSeed(youtubeVideoID: "seed0000001", canonicalIdentity: SongIdentity(artist: "ArtistA", title: "SongA"), youtubeTitle: "SongA", youtubeChannel: "ArtistA", authoritativeSource: .learnedCache)
+        let seed2 = RecommendationSeed(youtubeVideoID: "seed0000002", canonicalIdentity: SongIdentity(artist: "ArtistB", title: "SongB"), youtubeTitle: "SongB", youtubeChannel: "ArtistB", authoritativeSource: .learnedCache)
+        let seed3 = RecommendationSeed(youtubeVideoID: "seed0000003", canonicalIdentity: SongIdentity(artist: "ArtistC", title: "SongC"), youtubeTitle: "SongC", youtubeChannel: "ArtistC", authoritativeSource: .learnedCache)
+        let mix = RadioSeedMix(seeds: [seed1, seed2, seed3], rotation: 0, exclusions: RadioExclusions())
+        let ctx = RecommendationResolutionContext(sessionID: UUID(), epochID: UUID(), upcomingCount: 0)
+
+        for _ in 0..<5 {
+            let batch = try await recService.recommendations(
+                for: seed1,
+                excludingVideoIDs: [],
+                excludingSongIdentities: [],
+                context: ctx,
+                tuning: .standard,
+                mix: mix
+            )
+            XCTAssertFalse(batch.recommendations.isEmpty, "Multi-seed TaskGroup must complete cleanly under -O WMO")
+        }
     }
 }

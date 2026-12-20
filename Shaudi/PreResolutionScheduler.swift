@@ -52,20 +52,21 @@ nonisolated struct PreResolutionConditions: Equatable, Sendable {
         return 2
     }
 
-    /// Starting target counts (adaptive, not quotas): preserve useful preparation on Wi-Fi and cellular,
-    /// trimming aggressively only under explicit Low Data Mode (`isConstrained`).
+    /// Starting target counts (adaptive, not quotas): keep high-intent preparation (playlists, search,
+    /// radio, queue) responsive on Wi-Fi and cellular, while keeping passive cold-launch browsing modest
+    /// so repeated launches never trigger YouTube IP rate limits.
     var generous: Bool { maxConcurrent >= 2 }
     var searchTargets: Int {
         if isConstrained { return 1 }
-        return generous ? 5 : 3
+        return generous ? 4 : 3
     }
     var listTargets: Int {
         if isConstrained { return 0 }
-        return generous ? 4 : 3
+        return 2
     }
     var dashboardTargets: Int {
         if isConstrained { return 0 }
-        return generous ? 6 : 3
+        return 2
     }
     var queueLookahead: Int {
         if isConstrained { return 1 }
@@ -125,8 +126,13 @@ nonisolated struct PreResolutionCircuitBreaker: Sendable {
 
     static func isRateLimit(_ error: Error) -> Bool {
         let text = String(describing: error).lowercased()
-        return ["429", "too many requests", "rate limit", "ratelimit", "unusual traffic", "sign in to confirm"]
-            .contains { text.contains($0) }
+        // YouTubeKit ignores HTTP 302 -> google.com/sorry/index (HTTP 429) on /watch HTML
+        // and surfaces it as YouTubeKitError.regexMatchError / htmlParseError.
+        return [
+            "429", "too many requests", "rate limit", "ratelimit",
+            "unusual traffic", "sign in to confirm",
+            "regexmatcherror", "htmlparseerror"
+        ].contains { text.contains($0) }
     }
 }
 
@@ -278,6 +284,35 @@ final class PreResolutionScheduler {
             entries.removeValue(forKey: id)
         }
         ownerIDs.removeAll()
+    }
+
+    /// Called when foreground or prepared-next extraction succeeds so the speculative breaker can close.
+    func noteExternalSuccess() {
+        breaker.recordSuccess()
+        pump()
+    }
+
+    /// Called when foreground or prepared-next extraction fails (for example YouTube /sorry/index returning
+    /// regexMatchError) so speculative pre-resolution immediately backs off instead of prolonging an IP block.
+    func noteExternalFailure(_ error: Error) {
+        guard !(error is CancellationError) else { return }
+        let t = now()
+        let rateLimited = PreResolutionCircuitBreaker.isRateLimit(error)
+        guard rateLimited else { return }
+        breaker.recordFailure(rateLimited: true, now: t)
+        if breaker.isOpen(now: t) {
+            for (id, var entry) in entries where entry.task != nil && !entry.promoted {
+                backend.cancel(id)
+                entry.task?.cancel()
+                entry.task = nil
+                entry.run += 1
+                entries[id] = entry
+                bump(entry.context, \.cancelled)
+            }
+            if let delay = recheckDelay(conditions: backend.conditions(), now: t) {
+                armRecheck(after: delay)
+            }
+        }
     }
 
     /// Call when the route, thermal state, Low Power Mode, app background state or playback activity changes.

@@ -1302,6 +1302,60 @@ struct RecommendationService {
         }
     }
 
+    private nonisolated enum MultiSeedOutcome: Sendable {
+        case tracks([LastFMSimilarTrack])
+        case failed(any Error)
+    }
+
+    private nonisolated struct MultiSeedFetchResult: Sendable {
+        let index: Int
+        let outcome: MultiSeedOutcome
+    }
+
+    /// Runs outside @MainActor isolation with a concrete Sendable result type to prevent Swift 6.3
+    /// Release (-O WMO) actor-isolated TaskGroup miscompilation.
+    private nonisolated static func fetchMultiSeedCandidates(
+        engine: RecommendationEngine,
+        queries: [(artist: String, title: String)],
+        steering: RecommendationSessionSteering,
+        tuning: RadioTuning?
+    ) async throws -> (results: [Int: [LastFMSimilarTrack]], firstError: (any Error)?) {
+        var results: [Int: [LastFMSimilarTrack]] = [:]
+        var firstError: (any Error)?
+        try await withThrowingTaskGroup(of: MultiSeedFetchResult.self) { group in
+            var next = 0
+            func launch() {
+                guard next < queries.count else { return }
+                let index = next
+                let query = queries[next]
+                next += 1
+                group.addTask {
+                    do {
+                        let tracks = try await engine.candidates(
+                            artist: query.artist, title: query.title, steering: steering, tuning: tuning
+                        )
+                        return MultiSeedFetchResult(index: index, outcome: .tracks(tracks))
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        return MultiSeedFetchResult(index: index, outcome: .failed(error))
+                    }
+                }
+            }
+            for _ in 0..<min(RadioSeedMixer.concurrency, queries.count) { launch() }
+            while let item = try await group.next() {
+                switch item.outcome {
+                case .tracks(let tracks):
+                    results[item.index] = tracks
+                case .failed(let error):
+                    if firstError == nil { firstError = error }
+                }
+                launch()
+            }
+        }
+        return (results, firstError)
+    }
+
     /// One engine call per chosen seed, at most `RadioSeedMixer.seedsPerEpoch` of them and `concurrency` at a time,
     /// then merged by direction. A seed that fails costs only itself; if every seed fails the error is the caller's.
     private func multiSeedCandidates(
@@ -1312,33 +1366,10 @@ struct RecommendationService {
         tuning: RadioTuning?
     ) async throws -> [LastFMSimilarTrack] {
         let chosen = RadioSeedMixer.select(seeds: mix.seeds, anchor: anchor, rotation: mix.rotation)
-        var results: [Int: [LastFMSimilarTrack]] = [:]
-        var firstError: Error?
-        try await withThrowingTaskGroup(of: (Int, [LastFMSimilarTrack]?, Error?).self) { group in
-            var next = 0
-            func launch() {
-                guard next < chosen.count else { return }
-                let index = next, seed = chosen[next]
-                next += 1
-                group.addTask {
-                    do {
-                        let tracks = try await engine.candidates(
-                            artist: seed.cleanedArtist, title: seed.cleanedTitle, steering: steering, tuning: tuning
-                        )
-                        return (index, tracks, nil)
-                    } catch is CancellationError {
-                        throw CancellationError()
-                    } catch {
-                        return (index, nil, error)
-                    }
-                }
-            }
-            for _ in 0..<min(RadioSeedMixer.concurrency, chosen.count) { launch() }
-            while let (index, tracks, error) = try await group.next() {
-                if let tracks { results[index] = tracks } else if firstError == nil { firstError = error }
-                launch()
-            }
-        }
+        let queries = chosen.map { (artist: $0.cleanedArtist, title: $0.cleanedTitle) }
+        let (results, firstError) = try await Self.fetchMultiSeedCandidates(
+            engine: engine, queries: queries, steering: steering, tuning: tuning
+        )
         try Task.checkCancellation()
         if results.isEmpty, let firstError { throw firstError }
         let neighbourhoods = chosen.indices.map { RadioSeedMixer.Neighbourhood(seed: chosen[$0], tracks: results[$0] ?? []) }

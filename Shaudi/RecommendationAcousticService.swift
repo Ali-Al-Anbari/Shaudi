@@ -335,26 +335,15 @@ actor AcousticFeatureService {
         while index < pass.count {
             guard stillAllowed(), !Task.isCancelled else { report.skipped = "stopped"; break }
             guard spendRequests(min(configuration.identityConcurrency, pass.count - index)) else { report.skipped = "hourly budget"; break }
-            let chunk = pass[index..<min(index + configuration.identityConcurrency, pass.count)]
+            let chunk = Array(pass[index..<min(index + configuration.identityConcurrency, pass.count)])
             index += chunk.count
             report.identityRequests += chunk.count
-            let resolver = resolver
-            let results = await withTaskGroup(of: (String, Result<String?, Error>).self) { group in
-                for candidate in chunk {
-                    group.addTask(priority: .utility) {
-                        do { return (candidate.key, .success(try await resolver.isrc(artist: candidate.artist, title: candidate.title))) }
-                        catch { return (candidate.key, .failure(error)) }
-                    }
-                }
-                var out: [(String, Result<String?, Error>)] = []
-                for await result in group { out.append(result) }
-                return out
-            }
-            for (key, result) in results {
-                switch result {
-                case .success(let code?): isrcByKey[key] = code; report.identitiesResolved += 1
-                case .success(nil): cache.store(key, isrc: nil, features: nil, now: now())
-                case .failure: break      // transient: try again on a later pass
+            let results = await Self.resolveIdentityChunk(chunk, using: resolver)
+            for item in results {
+                switch item.outcome {
+                case .resolved(let code): isrcByKey[item.key] = code; report.identitiesResolved += 1
+                case .missing: cache.store(item.key, isrc: nil, features: nil, now: now())
+                case .failed: break      // transient: try again on a later pass
                 }
             }
         }
@@ -389,6 +378,43 @@ actor AcousticFeatureService {
     }
 
     // MARK: Internals
+
+    private enum IdentityLookupOutcome: Sendable {
+        case resolved(String)
+        case missing
+        case failed
+    }
+
+    private struct IdentityLookupResult: Sendable {
+        let key: String
+        let outcome: IdentityLookupOutcome
+    }
+
+    /// Runs outside actor isolation with a concrete Sendable result type so Swift 6.3 Release (-O WMO)
+    /// does not miscompile TaskGroup completion inside actor-isolated methods.
+    private nonisolated static func resolveIdentityChunk(
+        _ chunk: [AcousticCandidate],
+        using resolver: any AcousticIdentityResolving
+    ) async -> [IdentityLookupResult] {
+        await withTaskGroup(of: IdentityLookupResult.self) { group in
+            for candidate in chunk {
+                group.addTask(priority: .utility) {
+                    do {
+                        if let code = try await resolver.isrc(artist: candidate.artist, title: candidate.title) {
+                            return IdentityLookupResult(key: candidate.key, outcome: .resolved(code))
+                        }
+                        return IdentityLookupResult(key: candidate.key, outcome: .missing)
+                    } catch {
+                        return IdentityLookupResult(key: candidate.key, outcome: .failed)
+                    }
+                }
+            }
+            var out: [IdentityLookupResult] = []
+            out.reserveCapacity(chunk.count)
+            for await result in group { out.append(result) }
+            return out
+        }
+    }
 
     private func stillAllowed() -> Bool { gate() }
 

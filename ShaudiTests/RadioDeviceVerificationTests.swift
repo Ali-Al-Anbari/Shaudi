@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import SwiftData
 import XCTest
 @testable import Shaudi
 
@@ -365,5 +366,124 @@ final class RadioDeviceVerificationTests: XCTestCase {
             }
         }
         XCTAssertTrue(foundFiltered, "Expected at least one mainstream explicit/viral query to produce Filtered Videos (N) in Radio search")
+    }
+
+    // MARK: - P0 End-to-End Flow Verification: Library, Playlist, Search, and Radio + Acoustic Enrichment
+
+    func testEndToEndRealAppFlowsLibraryPlaylistSearchAndRadioWithAcousticEnrichment() async throws {
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["SHAUDI_REAL_FLOWS_CHECK"] == "1",
+            "Opt-in real-flows check; set SHAUDI_REAL_FLOWS_CHECK=1"
+        )
+
+        // 1. Library flow
+        do {
+            let manager = PlaybackManager()
+            defer { manager.stop() }
+            let track = Track(
+                title: "Queen - Bohemian Rhapsody",
+                youtubeURL: URL(string: "https://www.youtube.com/watch?v=fJ9rUzIMcZQ")!,
+                youtubeVideoID: "fJ9rUzIMcZQ",
+                duration: 355
+            )
+            manager.play(track, in: [track], origin: .library)
+            let playing = await waitForPlaying(manager, videoID: "fJ9rUzIMcZQ", timeout: 25)
+            print("[real-flows] library playing=\(playing)")
+            XCTAssertTrue(playing, "Library track playback failed")
+        }
+
+        // 2. Playlist flow (regular + predetermined shuffle with pre-resolution)
+        do {
+            let container = try ModelContainer(for: Track.self, Playlist.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+            let playlist = Playlist(name: "Real Flow Playlist")
+            container.mainContext.insert(playlist)
+            let tracks = [
+                Track(title: "The Weeknd - Blinding Lights", youtubeURL: URL(string: "https://www.youtube.com/watch?v=4NRXx6U8ABQ")!, youtubeVideoID: "4NRXx6U8ABQ", duration: 200),
+                Track(title: "Daft Punk - Get Lucky", youtubeURL: URL(string: "https://www.youtube.com/watch?v=5NV6Rdv1a3I")!, youtubeVideoID: "5NV6Rdv1a3I", duration: 248),
+                Track(title: "Coldplay - Yellow", youtubeURL: URL(string: "https://www.youtube.com/watch?v=yKNxeF4KMsY")!, youtubeVideoID: "yKNxeF4KMsY", duration: 266),
+                Track(title: "Adele - Hello", youtubeURL: URL(string: "https://www.youtube.com/watch?v=YQHsXMglC9A")!, youtubeVideoID: "YQHsXMglC9A", duration: 295)
+            ]
+            let manager = PlaybackManager()
+            defer { manager.stop() }
+            let wasShuffling = manager.isShuffleEnabled
+            if manager.isShuffleEnabled { manager.toggleShuffle() }
+            manager.preResolvePlaylistHeads(tracks, playlistID: playlist.persistentModelID)
+            try? await Task.sleep(for: .seconds(1))
+            manager.restartPlaylist(tracks, playlistID: playlist.persistentModelID)
+            let regPlaying = await waitForPlaying(manager, videoID: tracks[0].youtubeVideoID, timeout: 25)
+            print("[real-flows] playlist regular playing=\(regPlaying)")
+            XCTAssertTrue(regPlaying, "Playlist regular playback failed")
+
+            manager.toggleShuffle()
+            let shuffleTarget = manager.predeterminedShuffleOrder(tracks, playlistID: playlist.persistentModelID).first!.youtubeVideoID
+            manager.restartPlaylist(tracks, playlistID: playlist.persistentModelID)
+            let shufPlaying = await waitForPlaying(manager, videoID: shuffleTarget, timeout: 25)
+            print("[real-flows] playlist shuffle playing=\(shufPlaying) target=\(shuffleTarget)")
+            XCTAssertTrue(shufPlaying, "Playlist predetermined shuffle playback failed")
+            if manager.isShuffleEnabled != wasShuffling { manager.toggleShuffle() }
+        }
+
+        // 3. Search flow (YouTube Data API search -> SearchRelevanceFilter -> tap to play)
+        do {
+            let page = try await YouTubeMetadataClient().search(query: "Daft Punk Instant Crush")
+            let knowledge = await SearchLocalKnowledge.live()
+            let outcome = SearchRelevanceFilter.process(query: "Daft Punk Instant Crush", results: page.results, knowledge: knowledge)
+            let top = try XCTUnwrap(outcome.rankedResults.first, "Search returned no ranked results")
+            let manager = PlaybackManager()
+            defer { manager.stop() }
+            let playable = PlayableTrack(
+                youtubeVideoID: top.youtubeVideoID,
+                title: top.title,
+                channelTitle: top.channelTitle,
+                thumbnailURL: top.thumbnailURL,
+                duration: top.duration
+            )
+            manager.play(playable)
+            let playing = await waitForPlaying(manager, videoID: top.youtubeVideoID, timeout: 25)
+            print("[real-flows] search playing=\(playing) videoID=\(top.youtubeVideoID) title=\"\(top.title)\"")
+            XCTAssertTrue(playing, "Search result playback failed")
+        }
+
+        // 4. Radio flow + live AcousticFeatureService enrichment (the exact Release crash path!)
+        do {
+            let manager = PlaybackManager()
+            defer { manager.stop() }
+            let stationID = UUID()
+            let seed = RadioSeed(artist: "Radiohead", title: "Weird Fishes / Arpeggi", videoID: "TNRCvG9YtYI")
+            let startTrack = PlayableTrack(youtubeVideoID: seed.videoID, title: seed.title, channelTitle: seed.artist, thumbnailURL: nil, duration: 318)
+            manager.playRadioStation(
+                stationID: stationID,
+                seed: seed.identity,
+                seedVideoID: seed.videoID,
+                start: startTrack,
+                startIdentity: seed.identity,
+                tuning: .standard,
+                recentlyPlayed: [],
+                seeds: [seed]
+            )
+            let playing = await waitForPlaying(manager, videoID: seed.videoID, timeout: 25)
+            XCTAssertTrue(playing, "Radio station failed to start")
+
+            // Exercise AcousticFeatureService.enrich concurrently with live Radio playback (exact -O WMO crash trigger).
+            let acousticService = AcousticFeatureService(fileURL: nil, gate: { true }, isCellular: { false })
+            let acousticSeed = AcousticCandidate(key: "radiohead\u{1F}weird fishes", artist: "Radiohead", title: "Weird Fishes / Arpeggi")
+            let acousticCandidates = [
+                AcousticCandidate(key: "radiohead\u{1F}reckoner", artist: "Radiohead", title: "Reckoner"),
+                AcousticCandidate(key: "radiohead\u{1F}nude", artist: "Radiohead", title: "Nude"),
+                AcousticCandidate(key: "thom yorke\u{1F}hearing damage", artist: "Thom Yorke", title: "Hearing Damage"),
+                AcousticCandidate(key: "portishead\u{1F}glory box", artist: "Portishead", title: "Glory Box")
+            ]
+            async let enrichReport = acousticService.enrich(seed: acousticSeed, candidates: acousticCandidates)
+
+            let populated = await waitUntil(timeout: 25) { manager.upcomingQueueTracks.count >= 2 }
+            let report = await enrichReport
+            let stillPlaying = manager.currentPlayerForTesting?.timeControlStatus == .playing
+            let stalls = manager.currentPlayerForTesting?.currentItem?.accessLog()?.events.reduce(0) { $0 + max(0, $1.numberOfStalls) } ?? 0
+            print("[real-flows] radio playing=\(stillPlaying) upcoming=\(manager.upcomingQueueTracks.count) stalls=\(stalls) acousticRequested=\(report.requested) acousticIdentities=\(report.identitiesResolved) acousticFeatures=\(report.withFeatures)")
+            XCTAssertTrue(populated, "Radio upcoming queue did not populate")
+            XCTAssertTrue(stillPlaying, "Radio stopped playing during concurrent enrichment")
+            XCTAssertEqual(stalls, 0, "Radio stuttered during concurrent enrichment")
+            XCTAssertGreaterThan(report.identitiesResolved, 0, "Live acoustic enrichment should resolve identities without crashing")
+        }
     }
 }
