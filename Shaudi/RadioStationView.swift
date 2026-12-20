@@ -494,7 +494,7 @@ struct RadioSeedPicker: View {
                     case .empty: Text("Nothing by that name").foregroundStyle(ShaudiTheme.dashboardSecondaryText).padding(.top, 20)
                     case .failed: Text("Search is unavailable right now").foregroundStyle(ShaudiTheme.dashboardSecondaryText).padding(.top, 20)
                     case .results:
-                        ForEach(search.results) { result in
+                        ForEach(search.results + (search.showsFiltered ? search.filtered.map(\.result) : [])) { result in
                             Button { pick(result) } label: {
                                 HStack(spacing: 12) {
                                     RadioArtwork(
@@ -521,6 +521,7 @@ struct RadioSeedPicker: View {
                             .buttonStyle(RadioPressStyle())
                             .disabled(working != nil)
                         }
+                        FilteredVideosControl(filtered: search.filtered, isShowing: $search.showsFiltered)
                     }
                 }
                 .padding(16)

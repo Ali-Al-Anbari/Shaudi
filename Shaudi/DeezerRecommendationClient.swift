@@ -77,7 +77,7 @@ nonisolated struct DeezerRecommendationClient: Sendable {
     }
 
     /// The artist's own most played songs, for stations whose listener wants more of their seed artists.
-    func topTracks(for artist: Artist, limit: Int = 10) async throws -> [RecommendationChannelItem] {
+    func topTracks(for artist: Artist, limit: Int = 25) async throws -> [RecommendationChannelItem] {
         try await rows(path: "artist/\(artist.id)/top", query: ["limit": String(limit)]).compactMap(Self.item(from:))
     }
 

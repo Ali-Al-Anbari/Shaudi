@@ -65,20 +65,28 @@ final class RadioSearchModel: ObservableObject {
 
     @Published var query = ""
     @Published private(set) var results: [YouTubeSearchResult] = []
+    /// What the relevance filter set aside, kept so it can be revealed without another request.
+    @Published private(set) var filtered: [FilteredSearchResult] = []
+    @Published var showsFiltered = false
     @Published private(set) var phase: Phase = .idle
 
     private let client = YouTubeMetadataClient()
     private var task: Task<Void, Never>?
-    private var cache: [String: [YouTubeSearchResult]] = [:]
+    private var cache: [String: (results: [YouTubeSearchResult], filtered: [FilteredSearchResult])] = [:]
+
+    private func show(_ results: [YouTubeSearchResult], _ filtered: [FilteredSearchResult]) {
+        self.results = results; self.filtered = filtered; showsFiltered = false
+        phase = results.isEmpty && filtered.isEmpty ? .empty : .results
+    }
 
     var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     func queryChanged() {
         task?.cancel()
         let text = trimmed
-        guard !text.isEmpty else { results = []; phase = .idle; return }
-        guard text.count >= 3 else { results = []; phase = .tooShort; return }
-        if let cached = cache[text.lowercased()] { results = cached; phase = cached.isEmpty ? .empty : .results; return }
+        guard !text.isEmpty else { results = []; filtered = []; phase = .idle; return }
+        guard text.count >= 3 else { results = []; filtered = []; phase = .tooShort; return }
+        if let cached = cache[text.lowercased()] { show(cached.results, cached.filtered); return }
         phase = .loading
         task = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(600))
@@ -89,16 +97,15 @@ final class RadioSearchModel: ObservableObject {
                 let knowledge = await SearchLocalKnowledge.live()
                 guard !Task.isCancelled, trimmed == text else { return }
                 let outcome = SearchRelevanceFilter.process(query: text, results: page.results, knowledge: knowledge)
-                let ranked = outcome.rankedResults.isEmpty ? page.results : outcome.rankedResults
-                let found = Array(ranked.prefix(8))
-                cache[text.lowercased()] = found
-                results = found
-                phase = found.isEmpty ? .empty : .results
+                // Rejected results stay rejected: they are only ever revealed by the listener.
+                let found = Array(outcome.rankedResults.prefix(8))
+                cache[text.lowercased()] = (found, outcome.filteredResults)
+                show(found, outcome.filteredResults)
             } catch is CancellationError {
                 return
             } catch {
                 guard !Task.isCancelled, trimmed == text else { return }
-                results = []
+                results = []; filtered = []
                 phase = .failed(error.localizedDescription)
             }
         }
@@ -330,6 +337,16 @@ struct RadioView: View {
                     .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
                     .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
                 ForEach(search.results) { result in resultRow(result) }
+                if search.results.isEmpty { Text("Nothing close was found.").font(ShaudiTheme.bodyFont(size: 15)).foregroundStyle(ShaudiTheme.dashboardSecondaryText) }
+                FilteredVideosControl(filtered: search.filtered, isShowing: $search.showsFiltered)
+                if search.showsFiltered {
+                    ForEach(search.filtered) { item in
+                        VStack(alignment: .leading, spacing: 4) {
+                            FilteredReasonLabel(reason: item.reason)
+                            resultRow(item.result)
+                        }
+                    }
+                }
             }
         }
     }
@@ -597,5 +614,42 @@ struct RadioDefaultsView: View {
         }
         .task { availability = await RadioAvailability.current() }
         .presentationBackground(ShaudiTheme.dashboardBackground)
+    }
+}
+
+/// "Show Filtered Videos (3)": reveals what the search filter set aside, from what was already fetched.
+/// Shared by Search and Radio so both read and behave the same.
+struct FilteredVideosControl: View {
+    let filtered: [FilteredSearchResult]
+    @Binding var isShowing: Bool
+
+    var body: some View {
+        if !filtered.isEmpty {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { isShowing.toggle() }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: isShowing ? "eye.slash" : "eye").font(.system(size: 14, weight: .semibold))
+                    Text("\(isShowing ? "Hide" : "Show") Filtered Videos (\(filtered.count))")
+                        .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline).weight(.semibold))
+                }
+                .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(isShowing ? "Hides results the filter set aside" : "Shows results the filter set aside, such as clean versions and non-music")
+        }
+    }
+}
+
+/// A filtered result's reason, shown above its row once revealed.
+struct FilteredReasonLabel: View {
+    let reason: SearchFilterReason
+    var body: some View {
+        Text(reason.label)
+            .font(ShaudiTheme.bodyFont(size: 12, relativeTo: .caption).weight(.medium))
+            .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+            .padding(.horizontal, 6)
     }
 }

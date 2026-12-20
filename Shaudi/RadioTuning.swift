@@ -250,6 +250,24 @@ nonisolated enum RadioSeedArtistPreference {
         }
         var seen = Set(candidates.map { SongIdentity(artist: $0.artist, title: $0.title) })
         let added = extra.filter { isSeedArtist($0) && seen.insert(SongIdentity(artist: $0.artist, title: $0.title)).inserted }
-        return (candidates + added).map { isSeedArtist($0) ? rescored($0, $0.match + 0.7 * lean) : $0 }
+        let boosted = (candidates + added).map { isSeedArtist($0) ? rescored($0, $0.match + 0.7 * lean) : $0 }
+            .sorted { $0.match > $1.match }
+        return spaced(boosted, maxRun: lean > 0.7 ? 2 : 1)
+    }
+
+    /// Keeps Radio's rule that an artist does not play back to back (twice in a row only at the very top of the
+    /// slider), so a high setting means more of the artist, not a block of them. Ranks, not order, are what the
+    /// service sorts on, so the scores are handed out again in the spaced order.
+    static func spaced(_ ranked: [LastFMSimilarTrack], maxRun: Int) -> [LastFMSimilarTrack] {
+        var left = ranked, out: [LastFMSimilarTrack] = []
+        var run = 0
+        while !left.isEmpty {
+            let last = out.last.map { RecommendationEngine.leadArtistKey($0.artist) }
+            let index = left.firstIndex { RecommendationEngine.leadArtistKey($0.artist) != last || run < maxRun } ?? 0
+            let pick = left.remove(at: index)
+            run = RecommendationEngine.leadArtistKey(pick.artist) == last ? run + 1 : 1
+            out.append(pick)
+        }
+        return zip(out, ranked).map { LastFMSimilarTrack(artist: $0.artist, title: $0.title, match: $1.match, url: $0.url, features: $0.features) }
     }
 }

@@ -72,4 +72,21 @@ final class RadioSeedArtistPreferenceTests: XCTestCase {
         t.seedArtistPreference = 0.2
         XCTAssertEqual(RadioRankingProfile(t).seedArtistPenalty, base)
     }
+
+    func testHighPreferenceSpacesTheSeedArtistInsteadOfBlockingThemTogether() {
+        // One seed artist with plenty of songs: the repetition rule must hold until the very top of the slider.
+        let extra = (0..<15).map { track("A", "top\($0)", 0.6 - Double($0) * 0.01) }
+        func longestRun(_ preference: Double) -> Int {
+            let out = RadioSeedArtistPreference.apply(to: pool, preference: preference, seedArtistKeys: ["a"], extra: extra)
+                .sorted { $0.match > $1.match }.prefix(12).map(\.artist)
+            var best = 0, run = 0, last = ""
+            for artist in out { run = artist == last ? run + 1 : 1; last = artist; best = max(best, run) }
+            return best
+        }
+        XCTAssertEqual(longestRun(0.75), 1)
+        XCTAssertLessThanOrEqual(longestRun(1), 2)
+        let top = RadioSeedArtistPreference.apply(to: pool, preference: 1, seedArtistKeys: ["a"], extra: extra)
+            .sorted { $0.match > $1.match }.prefix(12)
+        XCTAssertGreaterThanOrEqual(top.filter { $0.artist == "A" }.count, 7, "heavily favoured means the majority")
+    }
 }
