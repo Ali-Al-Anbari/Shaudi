@@ -244,6 +244,8 @@ final class PlaybackManager: ObservableObject {
     private let metadataClient = YouTubeMetadataClient()
     private let genreTagService = OpenGenreTagService()
     private let genreLookupCoordinator = GenreLookupCoordinator()
+    /// UI-facing lyrics backend controller (cache-first, on-demand; never delays playback).
+    let lyricsController = LyricsController()
 
     enum PlaybackState: Equatable {
         case idle
@@ -2230,6 +2232,26 @@ final class PlaybackManager: ObservableObject {
         seek(to: playbackRange.startTime + time)
     }
 
+    /// Builds a normalized lyrics lookup request for the currently active track, reusing existing metadata and ISRC.
+    var currentLyricsLookupRequest: LyricsLookupRequest? {
+        guard let playable = currentPlayableTrack else { return nil }
+        return LyricsLookupRequest(playable: playable, track: currentTrack)
+    }
+
+    /// Seeks playback directly to a tapped lyric line using the inverse SponsorBlock + manual-offset mapping,
+    /// clamped safely to any user-trimmed playback window.
+    func seek(toLyricLine line: LyricsLine) {
+        guard let targetVideoTime = lyricsController.videoSeekTime(for: line),
+              targetVideoTime.isFinite else { return }
+        RecommendationPlaybackActivity.begin(.seeking)
+        let range = effectivePlaybackRange(for: currentPlayableTrack)
+        var clamped = max(range.startTime, targetVideoTime)
+        if let endTime = range.endTime {
+            clamped = min(clamped, max(range.startTime, endTime - 0.1))
+        }
+        seek(to: clamped)
+    }
+
     func beginTrimPreview(
         _ track: Track,
         startTime: TimeInterval,
@@ -3253,6 +3275,13 @@ final class PlaybackManager: ObservableObject {
                 streams = try await youtube.streams
                 if source != .speculative {
                     preResolver.noteExternalSuccess()
+                }
+                // Harvest caption track metadata already present in `.visionOS` `/player` (0 extra requests).
+                let harvestedCaptions = youtube.cachedCaptionTracks
+                if !harvestedCaptions.isEmpty {
+                    Task(priority: .background) {
+                        await LyricsCaptionTrackStore.shared.record(harvestedCaptions, forVideoID: videoID)
+                    }
                 }
             } catch YouTubeKitError.videoAgeRestricted {
                 // YouTubeKit maps every UNPLAYABLE or LOGIN_REQUIRED answer (bot checks,
