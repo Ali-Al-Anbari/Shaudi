@@ -62,6 +62,9 @@ nonisolated final class LyricsDiskCache {
 
     private var offsetsLoaded = false
     private var manualOffsets: [String: TimeInterval] = [:]
+    private var approximateCachedBytes: Int?
+    private var writesSinceBudgetScan = 0
+    private static let budgetScanWriteInterval = 25
 
     init(rootURL: URL? = nil, maxBytes: Int = LyricsDiskCache.defaultMaxBytes, fileManager: FileManager = .default) {
         let base = rootURL ?? (
@@ -97,15 +100,21 @@ nonisolated final class LyricsDiskCache {
 
     func storeDocument(_ entry: LyricsCacheEntry, forKey key: String) {
         try? fileManager.createDirectory(at: documentsDir, withIntermediateDirectories: true)
+        DeviceBackupExclusion.exclude(documentsDir)
         let url = documentFileURL(forKey: key)
         if let data = try? JSONEncoder().encode(entry) {
             try? data.write(to: url, options: .atomic)
-            enforceByteBudget()
+            noteWrittenBytes(data.count)
         }
     }
 
     func removeDocument(forKey key: String) {
-        try? fileManager.removeItem(at: documentFileURL(forKey: key))
+        let url = documentFileURL(forKey: key)
+        let removedSize = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        try? fileManager.removeItem(at: url)
+        if let current = approximateCachedBytes, removedSize > 0 {
+            approximateCachedBytes = max(0, current - removedSize)
+        }
     }
 
     func loadTiming(forVideoID videoID: String, now: Date) -> [LyricsTimingSegment]? {
@@ -117,14 +126,17 @@ nonisolated final class LyricsDiskCache {
             try? fileManager.removeItem(at: url)
             return nil
         }
+        try? fileManager.setAttributes([.modificationDate: now], ofItemAtPath: url.path)
         return entry.segments
     }
 
     func storeTiming(_ segments: [LyricsTimingSegment], forVideoID videoID: String, now: Date) {
         try? fileManager.createDirectory(at: timingDir, withIntermediateDirectories: true)
+        DeviceBackupExclusion.exclude(timingDir)
         let url = timingFileURL(forVideoID: videoID)
         if let data = try? JSONEncoder().encode(LyricsTimingCacheEntry(segments: segments, cachedAt: now)) {
             try? data.write(to: url, options: .atomic)
+            noteWrittenBytes(data.count)
         }
     }
 
@@ -166,6 +178,8 @@ nonisolated final class LyricsDiskCache {
     func clearAll(preserveManualOffsets: Bool = true) {
         try? fileManager.removeItem(at: documentsDir)
         try? fileManager.removeItem(at: timingDir)
+        approximateCachedBytes = 0
+        writesSinceBudgetScan = 0
         if !preserveManualOffsets {
             manualOffsets.removeAll()
             offsetsLoaded = true
@@ -189,12 +203,23 @@ nonisolated final class LyricsDiskCache {
         }
     }
 
-    private func enforceByteBudget() {
-        guard let urls = try? fileManager.contentsOfDirectory(
-            at: documentsDir,
-            includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey]
-        ) else { return }
+    private func noteWrittenBytes(_ byteCount: Int) {
+        writesSinceBudgetScan += 1
+        if let current = approximateCachedBytes {
+            approximateCachedBytes = current + byteCount
+        }
+        let shouldScan = approximateCachedBytes == nil
+            || (approximateCachedBytes ?? 0) > maxBytes
+            || writesSinceBudgetScan >= Self.budgetScanWriteInterval
+        if shouldScan {
+            enforceByteBudget()
+        }
+    }
 
+    /// Enforces the combined byte budget across regenerable lyrics documents and SponsorBlock timing caches,
+    /// never touching permanent per-video manual offsets.
+    private func enforceByteBudget() {
+        writesSinceBudgetScan = 0
         struct FileInfo {
             let url: URL
             let size: Int
@@ -202,20 +227,28 @@ nonisolated final class LyricsDiskCache {
         }
         var infos: [FileInfo] = []
         var total = 0
-        for url in urls {
-            let vals = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-            let size = vals?.fileSize ?? 0
-            let mod = vals?.contentModificationDate ?? .distantPast
-            total += size
-            infos.append(FileInfo(url: url, size: size, modified: mod))
+        for dir in [documentsDir, timingDir] {
+            guard let urls = try? fileManager.contentsOfDirectory(
+                at: dir,
+                includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey]
+            ) else { continue }
+            for url in urls {
+                let vals = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+                let size = vals?.fileSize ?? 0
+                let mod = vals?.contentModificationDate ?? .distantPast
+                total += size
+                infos.append(FileInfo(url: url, size: size, modified: mod))
+            }
         }
-        guard total > maxBytes else { return }
-        let target = Int(Double(maxBytes) * 0.8)
-        for item in infos.sorted(by: { $0.modified < $1.modified }) {
-            guard total > target else { break }
-            try? fileManager.removeItem(at: item.url)
-            total -= item.size
+        if total > maxBytes {
+            let target = Int(Double(maxBytes) * 0.8)
+            for item in infos.sorted(by: { $0.modified < $1.modified }) {
+                guard total > target else { break }
+                try? fileManager.removeItem(at: item.url)
+                total -= item.size
+            }
         }
+        approximateCachedBytes = total
     }
 
     private func documentFileURL(forKey key: String) -> URL {

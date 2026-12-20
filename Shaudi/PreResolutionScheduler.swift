@@ -225,6 +225,7 @@ final class PreResolutionScheduler {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             let data = try JSONEncoder().encode(breaker)
             try data.write(to: url, options: .atomic)
+            DeviceBackupExclusion.exclude(url)
         } catch {
             // Persistence is best-effort.
         }

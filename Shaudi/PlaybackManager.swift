@@ -3090,6 +3090,7 @@ final class PlaybackManager: ObservableObject {
             try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             let data = try JSONEncoder().encode(entries)
             try data.write(to: fileURL, options: .atomic)
+            DeviceBackupExclusion.exclude(fileURL)
         } catch {
             // Disk cache persistence is best-effort.
         }

@@ -27,6 +27,8 @@ struct ShaudiApp: App {
                 }
             }
             .task(priority: .background) {
+                // Ensure existing unpacked models and regenerable caches stay excluded from iCloud device backups.
+                DeviceBackupExclusion.excludeExistingRegenerableFiles()
                 // Warm lightweight local caches first so early artwork/acoustic lookups share ISRCs immediately.
                 await OfficialArtworkResolver.shared.warm()
                 if RecommendationAcousticMode.current == .on { await AcousticFeatureService.shared.warm() }

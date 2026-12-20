@@ -1198,6 +1198,7 @@ actor OfficialArtworkResolver {
         dirty = false
         try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: fileURL, options: .atomic)
+        DeviceBackupExclusion.exclude(fileURL)
     }
 }
 

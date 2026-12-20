@@ -47,6 +47,7 @@ actor MusicBrainzRecordingCache {
                 withIntermediateDirectories: true
             )
             try JSONEncoder().encode(updated).write(to: fileURL, options: .atomic)
+            DeviceBackupExclusion.exclude(fileURL)
             entries = updated
         } catch {
 #if DEBUG

@@ -440,5 +440,6 @@ actor AcousticFeatureService {
         guard let fileURL, let data = cache.encoded(now: now()) else { return }
         try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: fileURL, options: .atomic)
+        DeviceBackupExclusion.exclude(fileURL)
     }
 }

@@ -623,6 +623,8 @@ actor RecommendationGraphManager {
         let fileManager = FileManager.default
         try? fileManager.removeItem(at: stagingURL)
         try fileManager.createDirectory(at: stagingURL, withIntermediateDirectories: true)
+        DeviceBackupExclusion.exclude(root)
+        DeviceBackupExclusion.exclude(stagingURL)
         defer { try? fileManager.removeItem(at: stagingURL) }
 
         try requireIdle()
@@ -653,6 +655,8 @@ actor RecommendationGraphManager {
             try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
             try fileManager.moveItem(at: unpacked, to: activeURL)
         }
+        DeviceBackupExclusion.exclude(root)
+        DeviceBackupExclusion.exclude(activeURL)
     }
 
     private func requireIdle() throws {

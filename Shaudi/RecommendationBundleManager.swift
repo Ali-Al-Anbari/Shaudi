@@ -205,6 +205,7 @@ actor RecommendationBundleManager {
         let fileManager = FileManager.default
         cleanStaging()
         try fileManager.createDirectory(at: stagingURL, withIntermediateDirectories: true)
+        DeviceBackupExclusion.exclude(stagingURL)
         defer { cleanStaging() }
 
         // Each heavy step first checks that playback does not need the device; if it does, the
@@ -239,6 +240,7 @@ actor RecommendationBundleManager {
             try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
             try fileManager.moveItem(at: unpacked, to: activeURL)
         }
+        DeviceBackupExclusion.exclude(activeURL)
     }
 
     private func requireIdle() throws {

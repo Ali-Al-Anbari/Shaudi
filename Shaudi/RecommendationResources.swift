@@ -1,5 +1,42 @@
 import Foundation
 
+nonisolated enum DeviceBackupExclusion {
+    static func exclude(_ url: URL) {
+        var target = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? target.setResourceValues(values)
+    }
+
+    /// Excludes unpacked models and regenerable caches in Application Support from iCloud device backups
+    /// while preserving user data (custom artwork, Radio stations, taste, feedback, manual lyrics offsets).
+    static func excludeExistingRegenerableFiles(
+        baseURL: URL? = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+    ) {
+        guard let baseURL else { return }
+        let shaudi = baseURL.appendingPathComponent("Shaudi", isDirectory: true)
+        let regenerablePaths: [URL] = [
+            shaudi.appendingPathComponent("Recommendations/active", isDirectory: true),
+            shaudi.appendingPathComponent("Recommendations/staging", isDirectory: true),
+            shaudi.appendingPathComponent("Recommendations/graph", isDirectory: true),
+            shaudi.appendingPathComponent("Recommendations/channel-cache.json"),
+            shaudi.appendingPathComponent("Recommendations/acoustic-cache.json"),
+            shaudi.appendingPathComponent("Recommendations/web-circuit.json"),
+            shaudi.appendingPathComponent("Artwork/official-artwork-cache.json"),
+            shaudi.appendingPathComponent("Lyrics/documents", isDirectory: true),
+            shaudi.appendingPathComponent("Lyrics/timing", isDirectory: true),
+            shaudi.appendingPathComponent("Playback/preresolution-breaker.json"),
+            shaudi.appendingPathComponent("youtube-resolution-cache.json"),
+            shaudi.appendingPathComponent("musicbrainz-recording-cache.json"),
+            shaudi.appendingPathComponent("resolved-stream-cache.json")
+        ]
+        let fm = FileManager.default
+        for url in regenerablePaths where fm.fileExists(atPath: url.path) {
+            exclude(url)
+        }
+    }
+}
+
 // Recommendation lookups are speculative: they must never compete with the track the user
 // is hearing. They get their own small connection pool, never use Low Data Mode, and run
 // at utility priority.
@@ -267,6 +304,7 @@ actor RecommendationChannelCache {
         do {
             try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONEncoder().encode(entries).write(to: fileURL, options: .atomic)
+            DeviceBackupExclusion.exclude(fileURL)
         } catch {
 #if DEBUG
             print("[Recommendations] channel cache write failed reason=\(error.localizedDescription)")

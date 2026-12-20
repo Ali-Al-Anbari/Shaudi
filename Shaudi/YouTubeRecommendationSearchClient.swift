@@ -210,6 +210,7 @@ final class YouTubeRecommendationResolver {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             let data = try JSONEncoder().encode(PersistedWebCircuit(openUntil: openUntil))
             try data.write(to: url, options: .atomic)
+            DeviceBackupExclusion.exclude(url)
         } catch {
             // Persistence is best-effort.
         }

@@ -38,7 +38,8 @@ final class LocalSearchIndexCache: ObservableObject {
             )
         }
         var hasher = Hasher()
-        for track in trackInputs { hasher.combine(track.id); hasher.combine(track.title); hasher.combine(track.artist); hasher.combine(track.playlistNames); hasher.combine(track.playCount) }
+        // Exclude playCount from the structural signature so finishing a song does not trigger a full index rebuild.
+        for track in trackInputs { hasher.combine(track.id); hasher.combine(track.title); hasher.combine(track.artist); hasher.combine(track.playlistNames) }
         for playlist in playlistInputs { hasher.combine(playlist.id); hasher.combine(playlist.name); hasher.combine(playlist.songCount) }
         for station in stationInputs { hasher.combine(station.id); hasher.combine(station.name); hasher.combine(station.seedTitles) }
         let newSignature = hasher.finalize()
@@ -87,6 +88,7 @@ final class LocalSearchModel: ObservableObject {
     @Published private(set) var results: [SearchRef.Kind: [SearchHit]] = [:]
     @Published private(set) var resultsQuery = ""
     private var generation = 0
+    private var searchTask: Task<Void, Never>?
     private var cancellable: AnyCancellable?
     private let cache = LocalSearchIndexCache.shared
 
@@ -94,19 +96,28 @@ final class LocalSearchModel: ObservableObject {
         cancellable = cache.$revision.dropFirst().sink { [weak self] _ in self?.run() }
     }
 
+    deinit {
+        searchTask?.cancel()
+    }
+
     var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     var isActive: Bool { !trimmed.isEmpty }
     var isEmpty: Bool { results.values.allSatisfy(\.isEmpty) }
 
-    /// Runs off the main thread; a newer keystroke makes an older answer obsolete.
+    /// Runs off the main thread; cancels any obsolete in-flight search on newer keystrokes.
     func run() {
+        searchTask?.cancel()
+        searchTask = nil
         let text = trimmed
         generation += 1
         guard !text.isEmpty else { results = [:]; resultsQuery = ""; return }
         let current = generation, index = cache.index
-        Task { [weak self] in
-            let found = await Task.detached(priority: .userInitiated) { index.search(text) }.value
-            guard let self, current == generation else { return }
+        searchTask = Task { [weak self] in
+            let found = await Task.detached(priority: .userInitiated) {
+                guard !Task.isCancelled else { return [SearchRef.Kind: [SearchHit]]() }
+                return index.search(text)
+            }.value
+            guard let self, !Task.isCancelled, current == generation else { return }
             results = found
             resultsQuery = text
         }

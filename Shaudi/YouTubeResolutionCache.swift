@@ -451,6 +451,7 @@ final class PersistentYouTubeResolutionCache: YouTubeResolutionCaching {
             )
             let data = try JSONEncoder().encode(entries)
             try data.write(to: fileURL, options: .atomic)
+            DeviceBackupExclusion.exclude(fileURL)
             if let removingLegacyURL,
                removingLegacyURL != fileURL,
                FileManager.default.fileExists(atPath: removingLegacyURL.path) {
