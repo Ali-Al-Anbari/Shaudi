@@ -556,9 +556,10 @@ nonisolated struct DeezerArtworkProvider: OfficialArtworkProviding {
 
     static func coverURLs(from row: [String: Any]) -> (standard: URL, large: URL)? {
         guard let album = row["album"] as? [String: Any] else { return nil }
-        let bigStr = (album["cover_big"] as? String) ?? (album["cover_medium"] as? String)
-        let xlStr = (album["cover_xl"] as? String) ?? bigStr
-        guard let s1 = bigStr, let s2 = xlStr,
+        // Thumbnail tier decodes to max 240 px: prefer cover_medium (250x250, ~17 KB) over cover_big (500x500, ~53 KB).
+        let thumbStr = (album["cover_medium"] as? String) ?? (album["cover_big"] as? String)
+        let xlStr = (album["cover_xl"] as? String) ?? (album["cover_big"] as? String) ?? thumbStr
+        guard let s1 = thumbStr, let s2 = xlStr,
               !s1.contains("images/cover//"), !s2.contains("images/cover//"),
               let standard = URL(string: s1), let large = URL(string: s2)
         else { return nil }
@@ -633,7 +634,7 @@ nonisolated struct ITunesArtworkProvider: OfficialArtworkProviding {
                   let title = row["trackName"] as? String,
                   let art100 = row["artworkUrl100"] as? String, !art100.isEmpty
             else { continue }
-            let standardStr = art100.replacingOccurrences(of: #"\d+x\d+bb"#, with: "600x600bb", options: .regularExpression)
+            let standardStr = art100.replacingOccurrences(of: #"\d+x\d+bb"#, with: "300x300bb", options: .regularExpression)
             let largeStr = art100.replacingOccurrences(of: #"\d+x\d+bb"#, with: "1000x1000bb", options: .regularExpression)
             guard let standardURL = URL(string: standardStr), let largeURL = URL(string: largeStr) else { continue }
             let albumTitle = row["collectionName"] as? String
@@ -752,15 +753,15 @@ nonisolated struct MusicBrainzCAAArtworkProvider: OfficialArtworkProviding {
         }
         guard let best else { return nil }
 
-        // Probe Cover Art Archive front-500 (prefer release, fall back to release-group).
+        // Probe Cover Art Archive front-250 (prefer release, fall back to release-group).
         let candidates: [(URL, URL)] = [
             best.releaseID.flatMap { id in
-                guard let s = URL(string: "https://coverartarchive.org/release/\(id)/front-500"),
+                guard let s = URL(string: "https://coverartarchive.org/release/\(id)/front-250"),
                       let l = URL(string: "https://coverartarchive.org/release/\(id)/front-1200") else { return nil }
                 return (s, l)
             },
             best.releaseGroupID.flatMap { id in
-                guard let s = URL(string: "https://coverartarchive.org/release-group/\(id)/front-500"),
+                guard let s = URL(string: "https://coverartarchive.org/release-group/\(id)/front-250"),
                       let l = URL(string: "https://coverartarchive.org/release-group/\(id)/front-1200") else { return nil }
                 return (s, l)
             }
@@ -904,6 +905,13 @@ actor OfficialArtworkResolver {
         var providerMisses = 0
         var deduplicatedRequests = 0
         var isrcFastPathHits = 0
+        var cancelledInFlight = 0
+        var externallyHarvested = 0
+    }
+
+    private struct InFlightEntry {
+        let task: Task<OfficialArtworkMatch?, Never>
+        var waiters: Set<UUID>
     }
 
     private let fileURL: URL?
@@ -911,6 +919,7 @@ actor OfficialArtworkResolver {
     private let maxNormalConcurrency: Int
     private let isAudioCritical: @Sendable () -> Bool
     private let allowsOptionalWork: @Sendable () -> Bool
+    private let allowsOptionalNetwork: @Sendable () -> Bool
     private let aliasLookup: @Sendable (String) async -> [String]
     private let acousticISRCLookup: @Sendable (String) async -> String?
     private let now: @Sendable () -> Date
@@ -919,9 +928,9 @@ actor OfficialArtworkResolver {
     private var loaded = false
     private var dirty = false
     private var persistTask: Task<Void, Never>?
-    private var inFlight: [String: Task<OfficialArtworkMatch?, Never>] = [:]
+    private var inFlight: [String: InFlightEntry] = [:]
     private var activeNormalSlots = 0
-    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var waiters: [(id: UUID, continuation: CheckedContinuation<Bool, Never>)] = []
     private(set) var metrics = Metrics()
 
     init(
@@ -934,6 +943,7 @@ actor OfficialArtworkResolver {
         maxNormalConcurrency: Int = 4,
         isAudioCritical: @escaping @Sendable () -> Bool = { RecommendationPlaybackActivity.isAudioCritical },
         allowsOptionalWork: @escaping @Sendable () -> Bool = { RecommendationResourcePolicy.current.allowsOptionalChannels },
+        allowsOptionalNetwork: @escaping @Sendable () -> Bool = { RecommendationNetworkConditions.current.allowsOptionalNetwork },
         aliasLookup: @escaping @Sendable (String) async -> [String] = { name in
             guard let bundle = await RecommendationBundleManager.shared.activeBundle(),
                   let artist = bundle.artist(name: name),
@@ -952,6 +962,7 @@ actor OfficialArtworkResolver {
         self.maxNormalConcurrency = max(1, maxNormalConcurrency)
         self.isAudioCritical = isAudioCritical
         self.allowsOptionalWork = allowsOptionalWork
+        self.allowsOptionalNetwork = allowsOptionalNetwork
         self.aliasLookup = aliasLookup
         self.acousticISRCLookup = acousticISRCLookup
         self.now = now
@@ -984,10 +995,29 @@ actor OfficialArtworkResolver {
 
     /// Feeds a Deezer track search result obtained by AcousticFeatureService into the artwork cache for free.
     func recordExternalDeezerMatch(artist: String, title: String, match: OfficialArtworkMatch) {
+        recordExternalDeezerMatches([(artist: artist, title: title, match: match)])
+    }
+
+    /// Batch-feeds verified non-compilation Deezer covers discovered during Radio/acoustic responses with zero extra requests.
+    func recordExternalDeezerMatches(_ items: [(artist: String, title: String, match: OfficialArtworkMatch)]) {
+        guard !items.isEmpty else { return }
         warm()
-        let req = ArtworkLookupRequest(artist: artist, title: title, isrc: match.isrc)
-        cache.store(key: req.canonicalKey, match: match, now: now())
-        schedulePersist()
+        let date = now()
+        var changed = false
+        for item in items {
+            guard !ArtworkIdentityMatcher.isCompilationAlbum(item.match.albumTitle) else { continue }
+            let req = ArtworkLookupRequest(artist: item.artist, title: item.title, isrc: item.match.isrc)
+            guard req.canResolveOfficially else { continue }
+            let key = req.canonicalKey
+            if let existing = cache.entry(for: key, now: date), let existingMatch = existing.match {
+                // Keep existing positive match unless the new one adds a previously missing ISRC.
+                if existingMatch.isrc != nil || item.match.isrc == nil { continue }
+            }
+            cache.store(key: key, match: item.match, now: date)
+            metrics.externallyHarvested += 1
+            changed = true
+        }
+        if changed { schedulePersist() }
     }
 
     func clearCache() {
@@ -996,8 +1026,8 @@ actor OfficialArtworkResolver {
         if let fileURL { try? FileManager.default.removeItem(at: fileURL) }
     }
 
-    /// Resolves official artwork metadata for a song, with global deduplication, priority lanes,
-    /// bounded concurrency, negative caching, and playback-critical yielding.
+    /// Resolves official artwork metadata for a song, with global deduplication, caller-aware cancellation,
+    /// priority lanes, bounded concurrency, negative caching, and playback-critical yielding.
     func resolve(_ request: ArtworkLookupRequest, priority: ArtworkPriority = .normal) async -> OfficialArtworkMatch? {
         warm()
         guard request.canResolveOfficially else { return nil }
@@ -1013,18 +1043,41 @@ actor OfficialArtworkResolver {
             }
         }
 
-        if let existing = inFlight[key] {
+        let waiterID = UUID()
+        let task: Task<OfficialArtworkMatch?, Never>
+        if var existing = inFlight[key] {
             metrics.deduplicatedRequests += 1
-            return await existing.value
+            existing.waiters.insert(waiterID)
+            inFlight[key] = existing
+            task = existing.task
+        } else {
+            let created = Task<OfficialArtworkMatch?, Never>(priority: priority == .critical ? .userInitiated : .utility) {
+                await self.performResolution(request, key: key, priority: priority)
+            }
+            inFlight[key] = InFlightEntry(task: created, waiters: [waiterID])
+            task = created
         }
 
-        let task = Task<OfficialArtworkMatch?, Never>(priority: priority == .critical ? .userInitiated : .utility) {
-            await self.performResolution(request, key: key, priority: priority)
+        let result = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            Task { await self.releaseWaiter(for: key, waiterID: waiterID, cancelled: true) }
         }
-        inFlight[key] = task
-        let result = await task.value
-        inFlight[key] = nil
+        releaseWaiter(for: key, waiterID: waiterID, cancelled: false)
         return result
+    }
+
+    private func releaseWaiter(for key: String, waiterID: UUID, cancelled: Bool) {
+        guard var entry = inFlight[key], entry.waiters.remove(waiterID) != nil else { return }
+        if entry.waiters.isEmpty {
+            if cancelled {
+                entry.task.cancel()
+                metrics.cancelledInFlight += 1
+            }
+            inFlight.removeValue(forKey: key)
+        } else {
+            inFlight[key] = entry
+        }
     }
 
     private func performResolution(
@@ -1032,14 +1085,17 @@ actor OfficialArtworkResolver {
         key: String,
         priority: ArtworkPriority
     ) async -> OfficialArtworkMatch? {
-        // Non-critical resolutions yield while playback is starting, buffering, or seeking.
-        if priority == .normal {
-            guard await waitForPlaybackCalm(maxWait: 3.0) else { return nil }
-            guard allowsOptionalWork() else { return nil }
-            await acquireNormalSlot()
+        // Non-critical resolutions yield while playback is starting, buffering, or seeking,
+        // respect constrained/offline networks without tripping provider circuit breakers, and obey bounded concurrency.
+        let needsSlot = priority != .critical
+        if needsSlot {
+            let maxWait: TimeInterval = priority == .high ? 2.0 : 3.0
+            guard await waitForPlaybackCalm(maxWait: maxWait) else { return nil }
+            guard allowsOptionalWork(), allowsOptionalNetwork() else { return nil }
+            guard await acquireNormalSlot() else { return nil }
         }
         defer {
-            if priority == .normal { releaseNormalSlot() }
+            if needsSlot { releaseNormalSlot() }
         }
         if Task.isCancelled { return nil }
 
@@ -1056,7 +1112,7 @@ actor OfficialArtworkResolver {
         var sawTransientFailure = false
         for provider in providers {
             if Task.isCancelled { return nil }
-            if priority == .normal, isAudioCritical() { return nil }
+            if needsSlot, (isAudioCritical() || !allowsOptionalNetwork()) { return nil }
             do {
                 if let match = try await provider.resolve(cleaned: cleaned, isrc: knownISRC, artistAliases: aliases) {
                     if knownISRC != nil, provider.id == .deezer, match.score == 100.0 {
@@ -1092,23 +1148,39 @@ actor OfficialArtworkResolver {
         return !Task.isCancelled
     }
 
-    private func acquireNormalSlot() async {
+    private func acquireNormalSlot() async -> Bool {
+        if Task.isCancelled { return false }
         if activeNormalSlots < maxNormalConcurrency {
             activeNormalSlots += 1
-            return
+            return true
         }
-        await withCheckedContinuation { continuation in
-            waiters.append(continuation)
+        let waiterID = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(returning: false)
+                } else {
+                    waiters.append((waiterID, continuation))
+                }
+            }
+        } onCancel: {
+            Task { await self.cancelSlotWaiter(waiterID) }
         }
     }
 
+    private func cancelSlotWaiter(_ id: UUID) {
+        guard let index = waiters.firstIndex(where: { $0.id == id }) else { return }
+        let waiter = waiters.remove(at: index)
+        waiter.continuation.resume(returning: false)
+    }
+
     private func releaseNormalSlot() {
-        if !waiters.isEmpty {
+        while !waiters.isEmpty {
             let next = waiters.removeFirst()
-            next.resume()
-        } else {
-            activeNormalSlots = max(0, activeNormalSlots - 1)
+            next.continuation.resume(returning: true)
+            return
         }
+        activeNormalSlots = max(0, activeNormalSlots - 1)
     }
 
     private func schedulePersist() {
@@ -1139,7 +1211,7 @@ final class OfficialArtworkService {
     private let imageSession: URLSession
     private let decodedCache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
-        cache.totalCostLimit = 48 * 1_024 * 1_024
+        cache.totalCostLimit = 32 * 1_024 * 1_024
         return cache
     }()
     private var keyToURLCache: [String: URL] = [:]
@@ -1159,19 +1231,66 @@ final class OfficialArtworkService {
         config.waitsForConnectivity = false
         config.requestCachePolicy = .returnCacheDataElseLoad
         config.urlCache = URLCache(
-            memoryCapacity: 20 * 1_024 * 1_024,
-            diskCapacity: 80 * 1_024 * 1_024,
+            memoryCapacity: 16 * 1_024 * 1_024,
+            diskCapacity: 64 * 1_024 * 1_024,
             diskPath: "ShaudiArtworkURLCache"
         )
         return URLSession(configuration: config)
     }
 
+    /// Rewrites known full-size provider URLs (Deezer 1000px, iTunes 1000px, CAA front-1200) to
+    /// lightweight thumbnail variants (~70-90% fewer bytes) when fetching for list rows (max 240 px).
+    nonisolated static func thumbnailVariantURL(for url: URL) -> URL {
+        let raw = url.absoluteString
+        if let host = url.host?.lowercased() {
+            if host.contains("dzcdn.net") || host.contains("deezer.com") {
+                let smaller = raw
+                    .replacingOccurrences(of: "/1000x1000-", with: "/250x250-")
+                    .replacingOccurrences(of: "/500x500-", with: "/250x250-")
+                if let candidate = URL(string: smaller) { return candidate }
+            } else if host.contains("mzstatic.com") {
+                let smaller = raw.replacingOccurrences(of: #"\d+x\d+bb"#, with: "300x300bb", options: .regularExpression)
+                if let candidate = URL(string: smaller) { return candidate }
+            } else if host.contains("coverartarchive.org") {
+                let smaller = raw
+                    .replacingOccurrences(of: "/front-1200", with: "/front-250")
+                    .replacingOccurrences(of: "/front-500", with: "/front-250")
+                if let candidate = URL(string: smaller) { return candidate }
+            }
+        }
+        return url
+    }
+
     /// Synchronous zero-latency memory cache lookup so SwiftUI views render on frame 1 with zero flicker.
+    /// Reuses an already-decoded `.large` image for `.thumbnail` requests and caches trimmed fallbacks.
     func cachedImage(for request: ArtworkLookupRequest, tier: ArtworkResolutionTier) -> UIImage? {
-        if let url = request.persistedOfficialURL ?? keyToURLCache[cacheMappingKey(request.canonicalKey, tier: tier)],
+        if let persisted = request.persistedOfficialURL {
+            let target = tier == .thumbnail ? Self.thumbnailVariantURL(for: persisted) : persisted
+            if let hit = decodedCache.object(forKey: decodedKey(url: target, tier: tier)) {
+                return hit
+            }
+            if target != persisted, let hit = decodedCache.object(forKey: decodedKey(url: persisted, tier: tier)) {
+                return hit
+            }
+            if tier == .thumbnail, let largeHit = decodedCache.object(forKey: decodedKey(url: persisted, tier: .large)) {
+                return largeHit
+            }
+        }
+        if let url = keyToURLCache[cacheMappingKey(request.canonicalKey, tier: tier)],
            let hit = decodedCache.object(forKey: decodedKey(url: url, tier: tier))
         {
             return hit
+        }
+        if tier == .thumbnail,
+           let largeURL = keyToURLCache[cacheMappingKey(request.canonicalKey, tier: .large)],
+           let largeHit = decodedCache.object(forKey: decodedKey(url: largeURL, tier: .large))
+        {
+            return largeHit
+        }
+        if !request.videoID.isEmpty,
+           let fallbackHit = decodedCache.object(forKey: fallbackCacheKey(videoID: request.videoID, tier: tier, trimmed: true))
+        {
+            return fallbackHit
         }
         return nil
     }
@@ -1184,12 +1303,21 @@ final class OfficialArtworkService {
         trimFallbackLetterbox: Bool = true
     ) async -> ResolvedArtworkImage? {
         if let hit = cachedImage(for: request, tier: tier) {
-            return ResolvedArtworkImage(image: hit, isOfficial: true, source: nil, match: nil)
+            let isFallback = !request.videoID.isEmpty
+                && decodedCache.object(forKey: fallbackCacheKey(videoID: request.videoID, tier: tier, trimmed: trimFallbackLetterbox)) === hit
+            return ResolvedArtworkImage(image: hit, isOfficial: !isFallback, source: nil, match: nil)
         }
 
-        // 1. If the Track already persisted a verified official cover URL, fetch/decode it directly first.
+        // 1. If the Track already persisted a verified official cover URL, fetch the tier-appropriate size first.
         if let persistedURL = request.persistedOfficialURL {
-            if let image = await fetchDecodedImage(url: persistedURL, tier: tier) {
+            let targetURL = tier == .thumbnail ? Self.thumbnailVariantURL(for: persistedURL) : persistedURL
+            if let image = await fetchDecodedImage(url: targetURL, tier: tier) {
+                keyToURLCache[cacheMappingKey(request.canonicalKey, tier: tier)] = targetURL
+                return ResolvedArtworkImage(image: image, isOfficial: true, source: nil, match: nil)
+            }
+            if targetURL != persistedURL,
+               let image = await fetchDecodedImage(url: persistedURL, tier: tier)
+            {
                 keyToURLCache[cacheMappingKey(request.canonicalKey, tier: tier)] = persistedURL
                 return ResolvedArtworkImage(image: image, isOfficial: true, source: nil, match: nil)
             }
@@ -1203,21 +1331,27 @@ final class OfficialArtworkService {
                 keyToURLCache[cacheMappingKey(request.canonicalKey, tier: tier)] = targetURL
                 return ResolvedArtworkImage(image: image, isOfficial: true, source: match.provider, match: match)
             }
-            // If large URL (e.g. 1200px CAA) failed, fall back to standard URL (500/600px).
-            if targetURL != match.artworkURL,
-               let image = await fetchDecodedImage(url: match.artworkURL, tier: tier)
+            // If preferred tier URL failed, fall back to the alternate tier URL.
+            let alternateURL = targetURL == match.artworkURL ? match.largeArtworkURL : match.artworkURL
+            if alternateURL != targetURL,
+               let image = await fetchDecodedImage(url: alternateURL, tier: tier)
             {
-                keyToURLCache[cacheMappingKey(request.canonicalKey, tier: tier)] = match.artworkURL
+                keyToURLCache[cacheMappingKey(request.canonicalKey, tier: tier)] = alternateURL
                 return ResolvedArtworkImage(image: image, isOfficial: true, source: match.provider, match: match)
             }
         }
 
         if Task.isCancelled { return nil }
 
-        // 3. Final fallback: YouTube thumbnail (letterbox-trimmed for clean square framing).
+        // 3. Final fallback: tier-matched YouTube thumbnail (letterbox-trimmed & cached so scrolls never redo CPU work).
+        let fbKey = fallbackCacheKey(videoID: request.videoID, tier: tier, trimmed: trimFallbackLetterbox)
+        if !request.videoID.isEmpty, let cachedFallback = decodedCache.object(forKey: fbKey) {
+            return ResolvedArtworkImage(image: cachedFallback, isOfficial: false, source: nil, match: nil)
+        }
         guard let fallback = await YouTubeArtwork.shared.image(
             videoID: request.videoID,
-            fallback: request.fallbackThumbnailURL
+            fallback: request.fallbackThumbnailURL,
+            tier: tier
         ) else {
             return nil
         }
@@ -1228,11 +1362,17 @@ final class OfficialArtworkService {
         } else {
             finalImage = fallback
         }
+        if !request.videoID.isEmpty {
+            let cost = Int(finalImage.size.width * finalImage.scale * finalImage.size.height * finalImage.scale) * 4
+            decodedCache.setObject(finalImage, forKey: fbKey, cost: cost)
+        }
         return ResolvedArtworkImage(image: finalImage, isOfficial: false, source: nil, match: nil)
     }
 
     /// Non-blocking prefetch for currently playing or prepared-next songs.
+    /// Skips speculative prefetch in Low Data Mode or offline to preserve cellular bandwidth.
     func prefetch(_ request: ArtworkLookupRequest, tier: ArtworkResolutionTier = .large, priority: ArtworkPriority = .high) {
+        guard priority == .critical || RecommendationNetworkConditions.current.allowsOptionalNetwork else { return }
         let key = cacheMappingKey(request.canonicalKey, tier: tier)
         guard cachedImage(for: request, tier: tier) == nil, prefetchTasks[key] == nil else { return }
         prefetchTasks[key] = Task(priority: priority == .critical ? .userInitiated : .utility) { [weak self] in
@@ -1314,6 +1454,10 @@ final class OfficialArtworkService {
 
     private func cacheMappingKey(_ canonicalKey: String, tier: ArtworkResolutionTier) -> String {
         "\(tier.rawValue)|\(canonicalKey)"
+    }
+
+    private func fallbackCacheKey(videoID: String, tier: ArtworkResolutionTier, trimmed: Bool) -> NSString {
+        "fallback|\(tier.rawValue)|\(trimmed ? 1 : 0)|\(videoID)" as NSString
     }
 }
 

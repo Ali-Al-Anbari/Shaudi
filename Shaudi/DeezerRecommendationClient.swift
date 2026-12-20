@@ -33,10 +33,15 @@ nonisolated struct DeezerRecommendationClient: Sendable {
 
     // Finds the seed artist. A track search is tried first because it disambiguates artists
     // that share a name; every alias is tried so a native-script name still resolves.
+    // Harvests the matching track's cover artwork and ISRC from the same response for free.
     func resolveArtist(names: [String], title: String) async throws -> Artist? {
         let keys = Set(names.map(SongNormalization.text).filter { !$0.isEmpty })
         for name in names.prefix(3) {
             let rows = try await rows(path: "search/track", query: ["q": "\(name) \(title)", "limit": "6"])
+            let cleaned = ArtworkIdentityMatcher.cleanedIdentity(artist: name, title: title)
+            if let match = DeezerArtworkProvider.bestMatch(in: rows, cleaned: cleaned) {
+                await OfficialArtworkResolver.shared.recordExternalDeezerMatch(artist: name, title: title, match: match)
+            }
             for row in rows {
                 guard let artist = Self.artist(in: row) else { continue }
                 if keys.contains(SongNormalization.text(artist.name)) { return artist }
@@ -68,9 +73,14 @@ nonisolated struct DeezerRecommendationClient: Sendable {
     }
 
     // The artist's own radio over-represents the artist, so the seed artist is dropped here
-    // and what remains is the neighbourhood.
+    // and what remains is the neighbourhood. Also harvests verified covers from the same rows for free.
     func radio(for artist: Artist, excluding keys: Set<String>) async throws -> [RecommendationChannelItem] {
-        try await rows(path: "artist/\(artist.id)/radio", query: ["limit": "40"]).compactMap { row in
+        let fetched = try await rows(path: "artist/\(artist.id)/radio", query: ["limit": "40"])
+        let harvested = Self.harvestableArtworkMatches(from: fetched)
+        if !harvested.isEmpty {
+            await OfficialArtworkResolver.shared.recordExternalDeezerMatches(harvested)
+        }
+        return fetched.compactMap { row in
             guard let item = Self.item(from: row), !keys.contains(SongNormalization.text(item.artist)) else { return nil }
             return item
         }
@@ -83,11 +93,12 @@ nonisolated struct DeezerRecommendationClient: Sendable {
     func relatedTracks(for artist: Artist, relatedLimit: Int = 6, deadline: TimeInterval = 0.8) async throws -> [RecommendationChannelItem] {
         let related = try await rows(path: "artist/\(artist.id)/related", query: ["limit": "12"])
         let ids = related.prefix(relatedLimit).compactMap { $0["id"] as? Int }
-        return await withTaskGroup(of: (Int, [RecommendationChannelItem])?.self) { group in
+        let (items, harvested) = await withTaskGroup(of: (Int, [RecommendationChannelItem], [(artist: String, title: String, match: OfficialArtworkMatch)])?.self) { group in
             for (index, id) in ids.enumerated() {
                 group.addTask(priority: .utility) {
                     let top = (try? await self.rows(path: "artist/\(id)/top", query: ["limit": "5"])) ?? []
-                    return (index, top.dropFirst().prefix(3).compactMap(Self.item(from:)))
+                    let picked = Array(top.dropFirst().prefix(3))
+                    return (index, picked.compactMap(Self.item(from:)), Self.harvestableArtworkMatches(from: picked))
                 }
             }
             group.addTask(priority: .utility) {
@@ -95,12 +106,44 @@ nonisolated struct DeezerRecommendationClient: Sendable {
                 return nil
             }
             var byRank: [Int: [RecommendationChannelItem]] = [:]
+            var allHarvested: [(artist: String, title: String, match: OfficialArtworkMatch)] = []
             for await result in group {
-                guard let (index, items) = result else { group.cancelAll(); break }
+                guard let (index, items, covers) = result else { group.cancelAll(); break }
                 byRank[index] = items
+                allHarvested.append(contentsOf: covers)
                 if byRank.count == ids.count { group.cancelAll() }
             }
-            return byRank.sorted { $0.key < $1.key }.flatMap(\.value)
+            return (byRank.sorted { $0.key < $1.key }.flatMap(\.value), allHarvested)
+        }
+        if !harvested.isEmpty {
+            await OfficialArtworkResolver.shared.recordExternalDeezerMatches(harvested)
+        }
+        return items
+    }
+
+    static func harvestableArtworkMatches(from rows: [[String: Any]]) -> [(artist: String, title: String, match: OfficialArtworkMatch)] {
+        rows.compactMap { row in
+            guard let artist = Self.artist(in: row)?.name,
+                  let rawTitle = row["title"] as? String,
+                  let urls = DeezerArtworkProvider.coverURLs(from: row)
+            else { return nil }
+            let albumTitle = (row["album"] as? [String: Any])?["title"] as? String
+            guard !ArtworkIdentityMatcher.isCompilationAlbum(albumTitle) else { return nil }
+            let version = (row["title_version"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let fullTitle = version.isEmpty || rawTitle.localizedCaseInsensitiveContains(version)
+                ? rawTitle
+                : "\(rawTitle) \(version)"
+            let match = OfficialArtworkMatch(
+                artworkURL: urls.standard,
+                largeArtworkURL: urls.large,
+                provider: .deezer,
+                isrc: AcousticIdentity.normalizedISRC(row["isrc"] as? String),
+                matchedArtist: artist,
+                matchedTitle: fullTitle,
+                albumTitle: albumTitle,
+                score: 90.0
+            )
+            return (artist: artist, title: fullTitle, match: match)
         }
     }
 

@@ -13,7 +13,9 @@ import UIKit
 @MainActor
 final class RadioPalette {
     static let shared = RadioPalette()
+    private static let maximumEntries = 128
     private var cache: [String: Color] = [:]
+    private var cacheOrder: [String] = []
 
     /// The artwork's dominant colour, lifted or dimmed so it always reads as a glow on the dark canvas.
     func color(artist: String? = nil, title: String? = nil, videoID: String, url: URL?) async -> Color? {
@@ -21,11 +23,25 @@ final class RadioPalette {
         let key = request.canonicalKey
         guard !key.isEmpty else { return nil }
         if let hit = cache[key] { return hit }
-        guard let image = await RadioArtworkLoader.shared.image(
-            artist: artist, title: title, videoID: videoID, url: url, tier: .thumbnail, priority: .high
-        ) else { return nil }
+        // Reuse any already-decoded image (large or thumbnail) before starting a separate download.
+        let image: UIImage?
+        if let cached = OfficialArtworkService.shared.cachedImage(for: request, tier: .thumbnail) {
+            image = cached
+        } else {
+            image = await RadioArtworkLoader.shared.image(
+                artist: artist, title: title, videoID: videoID, url: url, tier: .thumbnail, priority: .high
+            )
+        }
+        guard let image else { return nil }
         let color = await Task.detached(priority: .utility) { Self.dominant(of: image) }.value
-        if let color { cache[key] = color }
+        if let color {
+            cache[key] = color
+            cacheOrder.removeAll { $0 == key }
+            cacheOrder.append(key)
+            if cacheOrder.count > Self.maximumEntries {
+                cache.removeValue(forKey: cacheOrder.removeFirst())
+            }
+        }
         return color
     }
 
@@ -81,7 +97,15 @@ final class RadioPalette {
 @MainActor
 final class RadioArtworkLoader {
     static let shared = RadioArtworkLoader()
-    private let cache = NSCache<NSString, UIImage>()
+    private let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 16 * 1_024 * 1_024
+        return cache
+    }()
+
+    func clearMemoryCache() {
+        cache.removeAllObjects()
+    }
 
     /// Official release artwork when matched with confidence, else YouTube artwork with letterbox bars cut away.
     func image(
