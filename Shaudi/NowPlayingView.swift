@@ -163,10 +163,14 @@ struct NowPlayingView: View {
             updatePlaybackTime()
         }
         .onReceive(playbackClock) { _ in
-            guard !isScrubbing else {
+            guard !isScrubbing, playbackManager.state == .playing else {
                 return
             }
 
+            updatePlaybackTime()
+        }
+        .onChange(of: playbackManager.state) { _, _ in
+            guard !isScrubbing else { return }
             updatePlaybackTime()
         }
         .onChange(of: playbackManager.currentPlayableTrack?.id) { _, _ in

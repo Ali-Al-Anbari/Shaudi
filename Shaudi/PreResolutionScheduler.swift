@@ -41,6 +41,8 @@ nonisolated struct PreResolutionConditions: Equatable, Sendable {
     var audioCritical = false
     /// A foreground or prepared-next resolution is in flight.
     var foregroundBusy = false
+    /// App is backgrounded: keep playing queue/Radio lookahead running, pause UI-screen speculation.
+    var isAppBackgrounded = false
 
     /// 0 means "start nothing now". Speculative work yields completely to playback.
     var maxConcurrent: Int {
@@ -50,18 +52,50 @@ nonisolated struct PreResolutionConditions: Equatable, Sendable {
         return 2
     }
 
-    /// Starting target counts (adaptive, not quotas): fewer on cellular, Low Power Mode, or a warm device.
+    /// Starting target counts (adaptive, not quotas): preserve useful preparation on Wi-Fi and cellular,
+    /// trimming aggressively only under explicit Low Data Mode (`isConstrained`).
     var generous: Bool { maxConcurrent >= 2 }
-    var searchTargets: Int { generous ? 5 : 3 }
-    var listTargets: Int { generous ? 4 : 3 }
-    var queueLookahead: Int { generous ? 3 : 2 }
+    var searchTargets: Int {
+        if isConstrained { return 1 }
+        return generous ? 5 : 3
+    }
+    var listTargets: Int {
+        if isConstrained { return 0 }
+        return generous ? 4 : 3
+    }
+    var dashboardTargets: Int {
+        if isConstrained { return 0 }
+        return generous ? 6 : 3
+    }
+    var queueLookahead: Int {
+        if isConstrained { return 1 }
+        return generous ? 3 : 2
+    }
+
+    /// Whether a queued entry should be dispatched right now.
+    func allowsDispatch(priority: PreResolutionPriority, context: PreResolutionContext) -> Bool {
+        if isAppBackgrounded {
+            switch context {
+            case .queue, .radio:
+                return true
+            default:
+                return priority <= .preparedNext
+            }
+        }
+        if isConstrained && priority == .background {
+            return false
+        }
+        return true
+    }
 
     static func current(route: PlaybackNetworkRoute, isExpensive: Bool, isConstrained: Bool,
-                        audioCritical: Bool, foregroundBusy: Bool, memoryPressure: Bool) -> Self {
+                        audioCritical: Bool, foregroundBusy: Bool, memoryPressure: Bool,
+                        isAppBackgrounded: Bool = false) -> Self {
         let info = ProcessInfo.processInfo
         return Self(route: route, isExpensive: isExpensive, isConstrained: isConstrained,
                     lowPowerMode: info.isLowPowerModeEnabled, thermal: info.thermalState,
-                    memoryPressure: memoryPressure, audioCritical: audioCritical, foregroundBusy: foregroundBusy)
+                    memoryPressure: memoryPressure, audioCritical: audioCritical,
+                    foregroundBusy: foregroundBusy, isAppBackgrounded: isAppBackgrounded)
     }
 }
 
@@ -246,13 +280,29 @@ final class PreResolutionScheduler {
         ownerIDs.removeAll()
     }
 
-    /// Call when the route, thermal state, Low Power Mode or playback activity changes.
-    func conditionsChanged() { pump() }
+    /// Call when the route, thermal state, Low Power Mode, app background state or playback activity changes.
+    func conditionsChanged() {
+        let conditions = backend.conditions()
+        if conditions.isAppBackgrounded {
+            for (id, var entry) in entries where entry.task != nil && !entry.promoted
+                && !conditions.allowsDispatch(priority: entry.priority, context: entry.context)
+            {
+                backend.cancel(id)
+                entry.task?.cancel()
+                entry.task = nil
+                entry.run += 1
+                entries[id] = entry
+                bump(entry.context, \.cancelled)
+            }
+        }
+        pump()
+    }
 
     // MARK: Introspection (tests, benchmarks)
 
     var queuedIDs: [String] { entries.values.filter { $0.task == nil }.sorted(by: Self.order).map(\.id) }
     var runningIDs: Set<String> { Set(entries.values.filter { $0.task != nil }.map(\.id)) }
+    var isRecheckArmed: Bool { recheck != nil }
     func ids(for owner: String) -> [String] { ownerIDs[owner] ?? [] }
 
     func statsSnapshot() -> [String: Counters] {
@@ -270,29 +320,69 @@ final class PreResolutionScheduler {
     private func pump() {
         recheck?.cancel()
         recheck = nil
-        guard entries.values.contains(where: { $0.task == nil }) else { return }
+        let pending = entries.values.filter { $0.task == nil }
+        guard !pending.isEmpty else { return }
 
         let t = now()
-        var limit = backend.conditions().maxConcurrent
+        let conditions = backend.conditions()
+        let eligible = pending.filter { conditions.allowsDispatch(priority: $0.priority, context: $0.context) }
+        guard !eligible.isEmpty else { return }
+
+        var limit = conditions.maxConcurrent
         if memoryPressureUntil.map({ t < $0 }) == true { limit = 0 }
         if breaker.isOpen(now: t) { limit = 0 } else if breaker.isHalfOpen(now: t) { limit = min(limit, 1) }
 
         var running = entries.values.filter { $0.task != nil }.count
-        for entry in entries.values.filter({ $0.task == nil }).sorted(by: Self.order) where running < limit {
+        for entry in eligible.sorted(by: Self.order) where running < limit {
             start(entry.id)
             running += 1
         }
 
-        armRecheck()
+        if let delay = recheckDelay(conditions: conditions, now: t) {
+            armRecheck(after: delay)
+        }
     }
 
-    /// Blocked by conditions that raise no notification (audio-critical lease, thermal): look again shortly.
-    private func armRecheck() {
+    /// Computes when to re-check stalled entries, or `nil` when resumption is fully event-driven
+    /// (offline, serious/critical thermal, memoryPressure flag) so idle wakeups stay at zero.
+    private func recheckDelay(conditions: PreResolutionConditions, now t: Date) -> Duration? {
+        guard entries.values.contains(where: { $0.task == nil && conditions.allowsDispatch(priority: $0.priority, context: $0.context) }) else {
+            return nil
+        }
+        // If already running up to concurrency limit, `finish(...)` calls `pump()` when a slot frees.
+        let running = entries.values.filter { $0.task != nil }.count
+        if running > 0 { return nil }
+        // Event-driven pauses wake via NWPathMonitor / thermalStateDidChangeNotification / foreground observers.
+        if conditions.route == .unavailable || conditions.memoryPressure
+            || conditions.thermal == .serious || conditions.thermal == .critical
+        {
+            return nil
+        }
+        // Timed cooldowns sleep once until their exact expiry instead of polling every second.
+        var deadline: Date?
+        if let until = memoryPressureUntil, t < until {
+            deadline = until
+        }
+        if breaker.isOpen(now: t), let until = breaker.openUntil {
+            deadline = deadline.map { max($0, until) } ?? until
+        }
+        if let deadline {
+            let seconds = max(0.25, deadline.timeIntervalSince(t))
+            return .milliseconds(Int((seconds * 1000).rounded(.up)))
+        }
+        // Only audio-critical leases / foregroundBusy lack a direct completion notification in every path.
+        if conditions.audioCritical || conditions.foregroundBusy {
+            return .seconds(1)
+        }
+        return nil
+    }
+
+    private func armRecheck(after delay: Duration = .seconds(1)) {
         recheck?.cancel()
         recheck = nil
         guard entries.values.contains(where: { $0.task == nil }) else { return }
         recheck = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1))
+            try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
             self?.pump()
         }

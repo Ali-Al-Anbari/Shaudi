@@ -519,7 +519,7 @@ struct LibraryView: View {
         }
 
         playbackManager.preResolve(
-            Array(visiblePlaylistHeadVideoIDs.prefix(playbackManager.preResolutionConditions.generous ? 6 : 3)),
+            Array(visiblePlaylistHeadVideoIDs.prefix(playbackManager.preResolutionConditions.dashboardTargets)),
             owner: "library.playlists",
             context: .library,
             priority: .background,

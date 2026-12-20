@@ -98,11 +98,14 @@ enum YouTubeHLSAudio {
 
     /// Nil means "play the M4A", including whenever the choice is not certain.
     static func renditionURL(for youtube: YouTube) async -> URL? {
+        guard !Task.isCancelled else { return nil }
         guard let master = try? await youtube.livestreams.first(where: { $0.streamType == .hls })?.url
         else { return nil }
+        guard !Task.isCancelled else { return nil }
         var request = URLRequest(url: master)
         request.timeoutInterval = 5
         guard let (data, response) = try? await URLSession.shared.data(for: request),
+              !Task.isCancelled,
               (response as? HTTPURLResponse)?.statusCode == 200
         else { return nil }
         return renditionURL(inMaster: String(decoding: data, as: UTF8.self))
@@ -138,6 +141,22 @@ nonisolated enum PlaybackNetworkRoute: Equatable, Sendable {
         (old == .wifi && new == .cellular)
             || (old == .cellular && new == .wifi)
             || (old == .unavailable && (new == .wifi || new == .cellular))
+    }
+}
+
+/// Preserves full active-playback stall resistance (`0` = AVFoundation automatic on Wi-Fi and cellular)
+/// while preventing paused prepared-next items from downloading entire multi-minute upcoming tracks
+/// beyond a comfortable startup cushion (3+ HLS segments on Wi-Fi/cellular).
+nonisolated enum PlaybackBufferPolicy {
+    static func preparedNextForwardBuffer(for conditions: PreResolutionConditions) -> TimeInterval {
+        if conditions.isConstrained { return 10 }
+        return 15
+    }
+
+    static func activeForwardBuffer(for conditions: PreResolutionConditions) -> TimeInterval {
+        // Never restrict active playback buffering on cellular: stall resistance takes precedence.
+        if conditions.isConstrained { return 20 }
+        return 0
     }
 }
 
@@ -588,7 +607,8 @@ final class PlaybackManager: ObservableObject {
     private var nonSpeculativeStreamIDs: Set<String> = []
     private var speculativeStreamIDs: Set<String> = []
     private var preResolutionNetworkCost = (isExpensive: false, isConstrained: false)
-    private var preResolutionMemoryObserver: NSObjectProtocol?
+    private var isAppBackgrounded = false
+    private var preResolutionObservers: [NSObjectProtocol] = []
 #if DEBUG
     /// Unit tests pin the conditions: the real ones include process-wide playback leases other tests may hold.
     var testPreResolutionConditions: PreResolutionConditions?
@@ -629,6 +649,9 @@ final class PlaybackManager: ObservableObject {
 
     deinit {
         playbackNetworkMonitor?.cancel()
+        for observer in preResolutionObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
 #if os(iOS)
         if let audioSessionInterruptionObserver {
             NotificationCenter.default.removeObserver(audioSessionInterruptionObserver)
@@ -1052,7 +1075,8 @@ final class PlaybackManager: ObservableObject {
             isConstrained: preResolutionNetworkCost.isConstrained,
             audioCritical: RecommendationPlaybackActivity.isAudioCritical,
             foregroundBusy: inFlightResolutions.values.contains { $0.source == .foreground || $0.source == .preResolution },
-            memoryPressure: false
+            memoryPressure: false,
+            isAppBackgrounded: isAppBackgrounded
         )
     }
 
@@ -1094,22 +1118,71 @@ final class PlaybackManager: ObservableObject {
     }
 
     private func configurePreResolutionObservers() {
+        let center = NotificationCenter.default
 #if os(iOS)
-        preResolutionMemoryObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.preResolver.noteMemoryPressure()
-                self.trimResolvedStreamCache(maximum: 0)
+        preResolutionObservers.append(
+            center.addObserver(
+                forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.preResolver.noteMemoryPressure()
+                    self.trimResolvedStreamCache(maximum: 0)
+                    OfficialArtworkService.shared.clearMemoryCaches()
+                    YouTubeArtwork.shared.clearMemoryCache()
+                    RadioArtworkLoader.shared.clearMemoryCache()
+                }
             }
-        }
+        )
+        preResolutionObservers.append(
+            center.addObserver(
+                forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.isAppBackgrounded = true
+                    self.preResolver.conditionsChanged()
+                    PersistentYouTubeResolutionCache.shared.flush()
+                    Task(priority: .utility) {
+                        await OfficialArtworkResolver.shared.flushToDisk()
+                        await RecommendationTasteStore.shared.flush()
+                        await RecommendationChannelCache.shared.flush()
+                        await RecommendationCooldownStore.shared.flush()
+                    }
+                }
+            }
+        )
+        preResolutionObservers.append(
+            center.addObserver(
+                forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.isAppBackgrounded = false
+                    self.preResolver.conditionsChanged()
+                }
+            }
+        )
 #endif
         for name in [ProcessInfo.thermalStateDidChangeNotification, Notification.Name.NSProcessInfoPowerStateDidChange] {
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.preResolver.conditionsChanged() }
-            }
+            preResolutionObservers.append(
+                center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        self.applyPlaybackBufferPolicies()
+                        self.preResolver.conditionsChanged()
+                    }
+                }
+            )
         }
+    }
+
+    private func applyPlaybackBufferPolicies() {
+        let conditions = preResolutionConditions
+        player?.currentItem?.preferredForwardBufferDuration =
+            PlaybackBufferPolicy.activeForwardBuffer(for: conditions)
+        preparedNextPlayback?.item.preferredForwardBufferDuration =
+            PlaybackBufferPolicy.preparedNextForwardBuffer(for: conditions)
     }
 
     /// Bounded cache: speculative entries are capped, then the whole cache; whatever playback needs is never evicted.
@@ -1160,18 +1233,31 @@ final class PlaybackManager: ObservableObject {
         playlistShufflePlanKeys.removeAll { $0 == playlistID }
     }
 
-    /// A playlist was opened (or changed): resolve the first two songs of the regular order and of the predetermined shuffled
-    /// order. Overlap is resolved once. Does not touch the playback queue.
+    /// A playlist was opened (or changed): resolve the first two songs of the regular order and of the
+    /// predetermined shuffled order (at most four unique) on both Wi-Fi and cellular so Play and Shuffle
+    /// are both fast. Only explicit Low Data Mode (`isConstrained`) trims to the active mode's first song.
     func preResolvePlaylistHeads(_ tracks: [Track], playlistID: PersistentIdentifier) {
         guard !hasActivePlaylistQueue(for: playlistID) else {
             releasePlaylistPreResolution()
             return
         }
-        func heads(_ order: [Track]) -> [String] {
-            Array(order.map { normalizedVideoID($0.youtubeVideoID) }.filter { !$0.isEmpty }.prefix(2))
+        func heads(_ order: [Track], limit: Int) -> [String] {
+            Array(order.map { normalizedVideoID($0.youtubeVideoID) }.filter { !$0.isEmpty }.prefix(limit))
         }
-        let regular = heads(uniqueQueue(tracks))
-        let shuffled = heads(predeterminedShuffleOrder(tracks, playlistID: playlistID))
+        if preResolutionConditions.isConstrained {
+            if isShuffleEnabled {
+                cancelPreResolution(owner: "playlist.regular")
+                let shuffled = heads(predeterminedShuffleOrder(tracks, playlistID: playlistID), limit: 1)
+                preResolve(shuffled, owner: "playlist.shuffle", context: .playlistShuffle, priority: .visibleTarget)
+            } else {
+                cancelPreResolution(owner: "playlist.shuffle")
+                let regular = heads(uniqueQueue(tracks), limit: 1)
+                preResolve(regular, owner: "playlist.regular", context: .playlist, priority: .visibleTarget)
+            }
+            return
+        }
+        let regular = heads(uniqueQueue(tracks), limit: 2)
+        let shuffled = heads(predeterminedShuffleOrder(tracks, playlistID: playlistID), limit: 2)
         // The mode that is on gets the better rank; the other is still ready if the user flips Shuffle before pressing Play.
         let submissions = [
             (owner: "playlist.regular", context: PreResolutionContext.playlist, ids: regular),
@@ -2940,6 +3026,9 @@ final class PlaybackManager: ObservableObject {
                 if inFlightResolutions[videoID]?.id == resolutionID {
                     inFlightResolutions[videoID] = nil
                 }
+                if source == .foreground || source == .preResolution {
+                    preResolver.conditionsChanged()
+                }
             }
 
             let youtube = YouTube(
@@ -3068,6 +3157,17 @@ final class PlaybackManager: ObservableObject {
         let preResolutionID = UUID()
         activePreResolutionID = preResolutionID
 
+#if os(iOS)
+        // Prefetch prepared-next artwork only after current playback has settled (never during startup resolution).
+        if nextTrack.customCoverID == nil {
+            OfficialArtworkService.shared.prefetch(
+                ArtworkLookupRequest(track: nextTrack),
+                tier: .large,
+                priority: .high
+            )
+        }
+#endif
+
         guard !videoID.isEmpty else {
             activePreResolutionID = nil
             beginLookaheadFill(from: currentIndex)
@@ -3187,11 +3287,15 @@ final class PlaybackManager: ObservableObject {
             asset: asset,
             automaticallyLoadedAssetKeys: [.isPlayable, .duration]
         )
+        item.preferredForwardBufferDuration =
+            PlaybackBufferPolicy.preparedNextForwardBuffer(for: preResolutionConditions)
 #if DEBUG
         log("[PlaybackProbe] prepared.T2_T4 itemCreated automaticAssetKeys=isPlayable,duration videoID=\(videoID) prepID=\(preparationID) dt=\(String(format: "%.3f", currentTime - preparationStartedAt))s")
 #endif
         let playbackRange = effectivePlaybackRange(for: PlayableTrack(track: track))
         applyEffectiveEndTime(to: item, playbackRange: playbackRange)
+        item.preferredForwardBufferDuration =
+            PlaybackBufferPolicy.activeForwardBuffer(for: preResolutionConditions)
 
         let preparationPlayer = AVPlayer(playerItem: item)
 #if DEBUG
@@ -3247,11 +3351,12 @@ final class PlaybackManager: ObservableObject {
         }
 
         // Position 0 is the prepared-next song. The window is "next 2-3", adaptive to conditions.
+        // Briefly debounced so rapid Next tapping doesn't waste resolutions on skipped positions.
         let window = preResolutionConditions.queueLookahead
         let videoIDs = upcomingQueueIndices(after: anchorIndex, limit: window).enumerated()
             .compactMap { position, index in position > 0 ? normalizedVideoID(queue[index].youtubeVideoID) : nil }
         let context: PreResolutionContext = playbackOrigin == .recommendations ? .radio : .queue
-        preResolve(videoIDs, owner: "queue", context: context, priority: .upcoming)
+        preResolve(videoIDs, owner: "queue", context: context, priority: .upcoming, debounce: .milliseconds(600))
     }
 
     private func handleNextItemStatus(
@@ -3547,6 +3652,8 @@ final class PlaybackManager: ObservableObject {
         let trackDuration = currentPlayableTrack?.duration
 
         applyEffectiveEndTime(to: item, playbackRange: playbackRange)
+        item.preferredForwardBufferDuration =
+            PlaybackBufferPolicy.activeForwardBuffer(for: preResolutionConditions)
 
         activePlaybackStartTime = playbackStartTime
         activeItemHasPlayed = false
@@ -3812,6 +3919,7 @@ final class PlaybackManager: ObservableObject {
                     playerPreparationStartedAt: playerPreparationStartedAt
                 )
                 self.beginPreResolvingNextTrack()
+                self.preResolver.conditionsChanged()
             }
         }
 
@@ -4025,7 +4133,6 @@ final class PlaybackManager: ObservableObject {
         kind: RecoveryKind,
         positionOverride: TimeInterval? = nil
     ) -> Bool {
-        RecommendationPlaybackActivity.begin(.retrying)
         let isFallback = kind == .m4aFallback
         guard isActive(requestID),
               let currentPlayer = player,
@@ -4037,6 +4144,7 @@ final class PlaybackManager: ObservableObject {
               !isAudioInterrupted,
               completedPlaybackRequestID != requestID
         else { return false }
+        RecommendationPlaybackActivity.begin(.retrying)
 
         let playbackRange = effectivePlaybackRange(for: currentPlayableTrack)
         let position = positionOverride ?? currentPlayer.currentTime().seconds
@@ -4233,15 +4341,6 @@ final class PlaybackManager: ObservableObject {
         let nowPlayingCenter = MPNowPlayingInfoCenter.default()
         nowPlayingCenter.nowPlayingInfo = information
         nowPlayingCenter.playbackState = .paused
-
-        // Prefetch prepared-next artwork at high priority (never blocks playback).
-        if let upcoming = nextQueueTrack, upcoming.customCoverID == nil {
-            OfficialArtworkService.shared.prefetch(
-                ArtworkLookupRequest(track: upcoming),
-                tier: .large,
-                priority: .high
-            )
-        }
 
         guard information[MPMediaItemPropertyArtwork] == nil else {
             return
@@ -4587,6 +4686,8 @@ final class PlaybackManager: ObservableObject {
         }
 
         applyEffectiveEndTime(to: item, playbackRange: playbackRange)
+        item.preferredForwardBufferDuration =
+            PlaybackBufferPolicy.activeForwardBuffer(for: preResolutionConditions)
         installPlaybackBoundaryObserver(
             on: player,
             item: item,
@@ -6785,9 +6886,15 @@ final class PlaybackManager: ObservableObject {
             }
             let description = "\(route) expensive=\(path.isExpensive) constrained=\(path.isConstrained)"
             let cost = (isExpensive: path.isExpensive, isConstrained: path.isConstrained)
+            RecommendationNetworkConditions.update(
+                route: route,
+                isExpensive: path.isExpensive,
+                isConstrained: path.isConstrained
+            )
             Task { @MainActor in
                 managerReference.value?.preResolutionNetworkCost = cost
                 managerReference.value?.handleNetworkRouteChange(to: route, description: description)
+                managerReference.value?.applyPlaybackBufferPolicies()
                 managerReference.value?.preResolver.conditionsChanged()
             }
         }

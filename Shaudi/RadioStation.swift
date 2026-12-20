@@ -389,11 +389,18 @@ final class RadioStationStore: ObservableObject {
     }
 
     /// Where the station's current song is now. Cheap to call often; written to disk soon after the last change.
-    func recordPosition(stationID: UUID, videoID: String, seconds: TimeInterval, duration: TimeInterval?) {
+    func recordPosition(
+        stationID: UUID,
+        videoID: String,
+        seconds: TimeInterval,
+        duration: TimeInterval?,
+        persist: Bool = true
+    ) {
         guard seconds.isFinite, seconds >= 0, let index = stations.firstIndex(where: { $0.id == stationID }) else { return }
         guard stations[index].resumePoint?.videoID == videoID else { return }
         stations[index].position = RadioResumePosition(videoID: videoID, seconds: seconds, duration: duration)
-        save()
+        isDirty = true
+        if persist { save() }
     }
 
     func forgetPosition(for id: UUID) { update(id) { $0.position = nil } }
@@ -499,9 +506,11 @@ final class RadioStationStore: ObservableObject {
     // MARK: Persistence
 
     private var saveTask: Task<Void, Never>?
+    private var isDirty = false
 
     /// Writes soon after the last change, so dragging a slider is one write, not hundreds.
     private func save() {
+        isDirty = true
         guard fileURL != nil else { return }
         saveTask?.cancel()
         saveTask = Task { [weak self] in
@@ -511,13 +520,20 @@ final class RadioStationStore: ObservableObject {
         }
     }
 
+    func flushIfDirty() {
+        guard isDirty else { return }
+        flush()
+    }
+
     func flush() {
         saveTask?.cancel()
-        guard let fileURL else { return }
+        saveTask = nil
+        guard let fileURL else { isDirty = false; return }
         do {
             let data = try JSONEncoder().encode(Snapshot(stations: stations))
             try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            isDirty = false
         } catch {
             notice = "Couldn’t save your stations. Free up some space and try again."
         }
@@ -557,23 +573,68 @@ struct RadioSongRef: Equatable {
     }
 }
 
-/// Notes the playing station's second every few seconds, and the moment playback pauses or the app leaves the
-/// screen, so Resume comes back to the same song at the same place.
+/// Notes the playing station's second periodically while a Radio station is actively playing,
+/// and flushes immediately when playback pauses or the app leaves the foreground.
+/// When idle, paused, or playing non-Radio audio, no timer runs at all.
 @MainActor
 final class RadioPositionTracker {
+    static let captureInterval: TimeInterval = 15
+    private static let ticksPerFlush = 4 // persist periodic checkpoints every 60s; pause/background flush immediately
+
     private var timer: Timer?
+    private var ticksSinceFlush = 0
     private var cancellables = Set<AnyCancellable>()
 
+    var isTimerActiveForTesting: Bool { timer != nil }
+
     init(store: RadioStationStore, playback: PlaybackManager) {
-        func capture() {
+        func capture(persist: Bool) {
             guard let now = playback.radioPositionSnapshot else { return }
-            store.recordPosition(stationID: now.stationID, videoID: now.videoID, seconds: now.seconds, duration: now.duration)
+            store.recordPosition(
+                stationID: now.stationID,
+                videoID: now.videoID,
+                seconds: now.seconds,
+                duration: now.duration,
+                persist: persist
+            )
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { _ in Task { @MainActor in capture() } }
-        playback.$state.removeDuplicates().sink { _ in capture(); store.flush() }.store(in: &cancellables)
+
+        func updateTimer() {
+            let shouldRun = playback.activeRadioStationID != nil && playback.state == .playing
+            if shouldRun, timer == nil {
+                ticksSinceFlush = 0
+                timer = Timer.scheduledTimer(withTimeInterval: Self.captureInterval, repeats: true) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        self.ticksSinceFlush += 1
+                        let shouldPersist = self.ticksSinceFlush >= Self.ticksPerFlush
+                        if shouldPersist { self.ticksSinceFlush = 0 }
+                        capture(persist: shouldPersist)
+                    }
+                }
+                timer?.tolerance = 2.0
+            } else if !shouldRun, let active = timer {
+                active.invalidate()
+                timer = nil
+                ticksSinceFlush = 0
+            }
+        }
+
+        playback.$state.removeDuplicates().sink { _ in
+            capture(persist: true)
+            store.flushIfDirty()
+            updateTimer()
+        }.store(in: &cancellables)
+        playback.$activeRadioStationID.removeDuplicates().sink { _ in
+            updateTimer()
+        }.store(in: &cancellables)
         for name in [UIApplication.willResignActiveNotification, UIApplication.didEnterBackgroundNotification] {
-            NotificationCenter.default.publisher(for: name).sink { _ in capture(); store.flush() }.store(in: &cancellables)
+            NotificationCenter.default.publisher(for: name).sink { _ in
+                capture(persist: true)
+                store.flushIfDirty()
+            }.store(in: &cancellables)
         }
+        updateTimer()
     }
 
     deinit { timer?.invalidate() }

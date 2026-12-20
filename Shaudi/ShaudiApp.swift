@@ -27,11 +27,12 @@ struct ShaudiApp: App {
                 }
             }
             .task(priority: .background) {
-                // Unpacks and verifies the model shipped in the app, off the main actor, after launch.
+                // Warm lightweight local caches first so early artwork/acoustic lookups share ISRCs immediately.
                 await OfficialArtworkResolver.shared.warm()
+                if RecommendationAcousticMode.current == .on { await AcousticFeatureService.shared.warm() }
+                // Unpacks and verifies the models shipped in the app, off the main actor, after launch settles.
                 try? await Task.sleep(for: .seconds(5))
                 await RecommendationBundleManager.shared.ensureBundledModel()
-                if RecommendationAcousticMode.current == .on { await AcousticFeatureService.shared.warm() }
                 if RecommendationGraphMode.current == .on { await RecommendationGraphManager.shared.ensureBundledGraph() }
             }
             .task {
