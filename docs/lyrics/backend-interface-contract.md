@@ -152,3 +152,18 @@ This automatically maps `line.startTime` back through the inverse SponsorBlock +
 - **Zero extra YouTube `/player` requests:** `YouTubeCaptionLyricsProvider` reads `YouTubeCaptionTrack` metadata harvested from YouTubeKit's already-completed `.visionOS` extraction response and only fetches `fmt=json3` on demand when LRCLIB misses and the YouTube rate-limit circuit breaker is closed.
 - **Zero duplicate metadata lookups:** `LyricsResolver` reuses `OfficialArtworkResolver`'s cached `OfficialArtworkMatch` (`matchedArtist`, `matchedTitle`, `albumTitle`, `isrc`).
 - **Modular providers:** Add, reorder, or remove any `LyricsProvider` or `LyricsTimingProvider` implementation in `LyricsResolver(providers:timingProvider:)` without modifying `LyricsController` or any UI code.
+
+---
+
+## Handoff Status for UI Implementation
+
+- **Backend branch:** `feature/lyrics-backend` (branched from `main` at `15829da`, worktree at `/Users/alialanbari/Developer/Shaudi-lyrics-backend`).
+- **SwiftPM dependency:** Pinned to remote `https://github.com/Ali-Al-Anbari/YouTubeKit` at revision `97e5bcbefaca5c4ca15eb929559ca295ef07c2f1` (`shaudi-lyrics-captions`).
+- **UI files intentionally untouched:** `NowPlayingView.swift`, `MiniPlayerView.swift`, and all other views remain unmodified on `feature/lyrics-backend` so UI implementation can branch directly from `feature/lyrics-backend` without merge conflicts.
+- **Quick UI integration checklist:**
+  1. Branch the UI worktree directly from `feature/lyrics-backend` (do not merge into `main` until both backend + UI are validated together).
+  2. Observe `playbackManager.lyricsController` inside the lyrics UI view; call `loadLyrics(for:)` only when lyrics are opened or when `playbackManager.currentPlayableTrack?.youtubeVideoID` changes while lyrics are visible.
+  3. Pass `playbackManager.currentPlaybackTime` (raw video seconds) into `timelineSnapshot(atVideoTime:)` and call `playbackManager.seek(toLyricLine:)` for tap-to-seek.
+  4. Render per-line RTL using `line.isRTL`, and handle `.instrumental(let doc)` separately from `.unavailable(_, let reason)`.
+  5. Surface a compact sync control backed by `nudgeManualOffset(by:forVideoID:)`, `syncLine(_:toVideoTime:forVideoID:)`, and `resetManualOffset(forVideoID:)` (optionally highlighting it when `payload.timing.autoSyncConfidence == .uncertain && !payload.timing.hasUserManualOffset`).
+

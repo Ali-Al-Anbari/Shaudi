@@ -535,7 +535,7 @@
 /* Begin XCRemoteSwiftPackageReference section */
 		B8DE65513054869B0008FE7A /* XCRemoteSwiftPackageReference "YouTubeKit" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "file:///Users/alialanbari/Developer/YouTubeKit-lyrics-captions";
+			repositoryURL = "https://github.com/Ali-Al-Anbari/YouTubeKit";
 			requirement = {
 				kind = revision;
 				revision = 97e5bcbefaca5c4ca15eb929559ca295ef07c2f1;
