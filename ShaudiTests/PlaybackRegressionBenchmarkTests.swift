@@ -27,7 +27,7 @@ private func cpuSeconds() -> Double {
     return seconds(usage.ru_utime) + seconds(usage.ru_stime)
 }
 
-private func percentile(_ values: [Double], _ p: Double) -> Double {
+nonisolated private func percentile(_ values: [Double], _ p: Double) -> Double {
     guard !values.isEmpty else { return .nan }
     let sorted = values.sorted()
     return sorted[min(sorted.count - 1, Int(Double(sorted.count - 1) * p))]
@@ -52,7 +52,7 @@ final class PlaybackRegressionBenchmarkTests: XCTestCase {
         "ZbZSe6N_BXs", "uelHwf8o7_U", "PIh2xe4jnpk", "NUsoVlDFqZg", "iy4mXZN1Zzk", "SlPhMPnQ58k", "gdZLi9oWNZg", "k2qgadSvNyU"
     ]
 
-    private struct Sample { var fresh, cached, seek, bufferingRecovery, preparedNext: Double? }
+    fileprivate struct Sample { var fresh, cached, seek, bufferingRecovery, preparedNext: Double? }
 
     private func track(_ id: String) -> Track {
         Track(title: id, youtubeURL: URL(string: "https://www.youtube.com/watch?v=\(id)")!, youtubeVideoID: id, duration: 200)
@@ -130,13 +130,48 @@ final class PlaybackRegressionBenchmarkTests: XCTestCase {
         return sample
     }
 
+    /// Plain, synchronous and free of key paths: nothing here shares a frame with the async benchmark loop.
+    nonisolated private static func buildReport(
+        networkKind: String, rounds: Int, failures: Int, loadIterations: Int,
+        results: [String: [Sample]], cpu: [String: [Double]], stalls: [String: [Double]]
+    ) -> [String: Any] {
+        let metrics: [(String, (Sample) -> Double?)] = [
+            ("fresh_start", { $0.fresh }), ("cached_replay", { $0.cached }), ("seek", { $0.seek }),
+            ("buffering_recovery_far_seek", { $0.bufferingRecovery }), ("prepared_next", { $0.preparedNext })
+        ]
+        var report: [String: Any] = ["network": networkKind, "rounds": rounds, "failed_trials": failures, "load_iterations_total": loadIterations,
+                                      "thermal": ["nominal", "fair", "serious", "critical"][ProcessInfo.processInfo.thermalState.rawValue],
+                                      "low_power_mode": ProcessInfo.processInfo.isLowPowerModeEnabled]
+        let offSamples = results["off"] ?? [], onSamples = results["on"] ?? []
+        var summary: [String: Any] = [:]
+        for (name, value) in metrics {
+            let off = offSamples.compactMap(value), on = onSamples.compactMap(value)
+            // Pair trial k of each condition (the ABBA order spreads drift evenly).
+            var paired: [Double] = []
+            for (a, b) in zip(offSamples, onSamples) { if let x = value(a), let y = value(b) { paired.append(y - x) } }
+            summary[name] = [
+                "off_ms": ["n": off.count, "median": percentile(off, 0.5), "p95": percentile(off, 0.95)],
+                "on_ms": ["n": on.count, "median": percentile(on, 0.5), "p95": percentile(on, 0.95)],
+                "median_of_paired_delta_ms": percentile(paired, 0.5), "paired_n": paired.count,
+                "median_delta_ms": percentile(on, 0.5) - percentile(off, 0.5), "p95_delta_ms": percentile(on, 0.95) - percentile(off, 0.95)
+            ] as [String: Any]
+        }
+        report["metrics"] = summary
+        report["main_thread_stall_ms"] = ["off": ["p99": percentile(stalls["off"] ?? [], 0.99), "max": (stalls["off"] ?? []).max() ?? 0],
+                                          "on": ["p99": percentile(stalls["on"] ?? [], 0.99), "max": (stalls["on"] ?? []).max() ?? 0]]
+        report["cpu_cores_while_playing_median"] = ["off": percentile(cpu["off"] ?? [], 0.5), "on": percentile(cpu["on"] ?? [], 0.5)]
+        report["raw"] = results.mapValues { $0.map { [$0.fresh ?? -1, $0.cached ?? -1, $0.seek ?? -1, $0.bufferingRecovery ?? -1, $0.preparedNext ?? -1] } }
+        return report
+    }
+
     func testPlaybackWithAndWithoutTheModel() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["SHAUDI_LIVE_BENCH"] == "1", "Opt-in live benchmark; set SHAUDI_LIVE_BENCH=1")
         let rounds = Int(ProcessInfo.processInfo.environment["SHAUDI_PLAYBACK_ROUNDS"] ?? "") ?? 6
 
         // The shipped model, installed into a temporary folder.
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("playback-bench-\(UUID())")
-        defer { try? FileManager.default.removeItem(at: root) }
+        // Teardown blocks, not `defer`: defers in this long async function aborted the process on return (swift_task_dealloc_specific).
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
         let manager = RecommendationBundleManager(root: root, environment: .init(allowsHeavyWork: { true }, bundledResources: Bundle.main.resourceURL))
         let installed = await manager.installBundledModelIfNeeded()
         guard case .installed = installed else { return XCTFail("model not installed: \(installed)") }
@@ -172,7 +207,7 @@ final class PlaybackRegressionBenchmarkTests: XCTestCase {
 
         let defaults = UserDefaults.standard
         let originalMode = defaults.string(forKey: RecommendationHybridMode.defaultsKey)
-        defer { defaults.set(originalMode, forKey: RecommendationHybridMode.defaultsKey) }
+        addTeardownBlock { UserDefaults.standard.set(originalMode, forKey: RecommendationHybridMode.defaultsKey) }
 
         let networkKind = await withCheckedContinuation { (continuation: CheckedContinuation<String, Never>) in
             let monitor = NWPathMonitor()
@@ -277,34 +312,12 @@ final class PlaybackRegressionBenchmarkTests: XCTestCase {
             }
         }
 
-        // Summaries.
-        let metrics: [(String, KeyPath<Sample, Double?>)] = [
-            ("fresh_start", \.fresh), ("cached_replay", \.cached), ("seek", \.seek),
-            ("buffering_recovery_far_seek", \.bufferingRecovery), ("prepared_next", \.preparedNext)
-        ]
-        var report: [String: Any] = ["network": networkKind, "rounds": rounds, "failed_trials": failures, "load_iterations_total": loadIterations,
-                                      "thermal": ["nominal", "fair", "serious", "critical"][ProcessInfo.processInfo.thermalState.rawValue],
-                                      "low_power_mode": ProcessInfo.processInfo.isLowPowerModeEnabled]
-        var summary: [String: Any] = [:]
-        for (name, path) in metrics {
-            let off = results["off"]!.compactMap { $0[keyPath: path] }, on = results["on"]!.compactMap { $0[keyPath: path] }
-            // Pair trial k of each condition (the ABBA order spreads drift evenly).
-            let paired = zip(results["off"]!, results["on"]!).compactMap { a, b -> Double? in
-                guard let x = a[keyPath: path], let y = b[keyPath: path] else { return nil }
-                return y - x
-            }
-            summary[name] = [
-                "off_ms": ["n": off.count, "median": percentile(off, 0.5), "p95": percentile(off, 0.95)],
-                "on_ms": ["n": on.count, "median": percentile(on, 0.5), "p95": percentile(on, 0.95)],
-                "median_of_paired_delta_ms": percentile(paired, 0.5), "paired_n": paired.count,
-                "median_delta_ms": percentile(on, 0.5) - percentile(off, 0.5), "p95_delta_ms": percentile(on, 0.95) - percentile(off, 0.95)
-            ] as [String: Any]
-        }
-        report["metrics"] = summary
-        report["main_thread_stall_ms"] = ["off": ["p99": percentile(stalls["off"]!, 0.99), "max": stalls["off"]!.max() ?? 0],
-                                          "on": ["p99": percentile(stalls["on"]!, 0.99), "max": stalls["on"]!.max() ?? 0]]
-        report["cpu_cores_while_playing_median"] = ["off": percentile(cpu["off"]!, 0.5), "on": percentile(cpu["on"]!, 0.5)]
-        report["raw"] = results.mapValues { $0.map { [$0.fresh ?? -1, $0.cached ?? -1, $0.seek ?? -1, $0.bufferingRecovery ?? -1, $0.preparedNext ?? -1] } }
+        // The summary is built by a plain synchronous function: doing it inside this long async function (with its defers,
+        // detached tasks and key-path tuples) aborted the test process with "freed pointer was not the last allocation".
+        let report = Self.buildReport(
+            networkKind: networkKind, rounds: rounds, failures: failures, loadIterations: loadIterations,
+            results: results, cpu: cpu, stalls: stalls
+        )
 
         let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
         let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")

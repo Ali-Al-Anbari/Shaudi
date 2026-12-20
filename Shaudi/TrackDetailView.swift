@@ -96,6 +96,8 @@ struct TrackDetailView: View {
         }
         .scrollContentBackground(.hidden)
         .background(ShaudiTheme.canvas)
+        .onAppear { playbackManager.preResolve([track.youtubeVideoID], owner: "trackDetail", context: .trackDetail, priority: .immediate) }
+        .onDisappear { playbackManager.cancelPreResolution(owner: "trackDetail") }
         .tint(ShaudiTheme.accent)
         .navigationTitle(track.displayTitle)
         .toolbar {

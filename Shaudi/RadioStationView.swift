@@ -39,6 +39,12 @@ struct RadioStationView: View {
             }
         }
         .background(background)
+        .onAppear { preResolveStation() }
+        .onDisappear {
+            playbackManager.cancelPreResolution(owner: "radio.station")
+            playbackManager.cancelPreResolution(owner: "radio.station.seeds")
+        }
+        .onChange(of: store.station(stationID)?.resumePoint?.videoID) { preResolveStation() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -178,6 +184,15 @@ struct RadioStationView: View {
             .accessibilityElement(children: .combine)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    /// Resume starts a known song: resolve it now. A few seeds follow, since tapping one starts a station from it.
+    private func preResolveStation() {
+        guard let station = store.station(stationID), playbackManager.activeRadioStationID != stationID else { return }
+        let resume = station.resumePoint?.videoID ?? station.seedVideoID
+        playbackManager.preResolve([resume], owner: "radio.station", context: .radioStation, priority: .immediate)
+        let seeds = station.seeds.map(\.videoID).filter { $0 != resume }.prefix(playbackManager.preResolutionConditions.generous ? 3 : 1)
+        playbackManager.preResolve(Array(seeds), owner: "radio.station.seeds", context: .radioStation, priority: .background)
     }
 
     private func playControls(_ station: RadioStation) -> some View {

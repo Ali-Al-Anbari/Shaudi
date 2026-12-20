@@ -131,7 +131,7 @@ enum YouTubeHLSAudio {
     }
 }
 
-enum PlaybackNetworkRoute: Equatable {
+nonisolated enum PlaybackNetworkRoute: Equatable, Sendable {
     case unavailable, wifi, cellular, other
 
     static func shouldInvalidateSpeculativeURLs(from old: Self, to new: Self) -> Bool {
@@ -187,7 +187,8 @@ struct PlayableTrack: Identifiable, Hashable {
 
 @MainActor
 final class PlaybackManager: ObservableObject {
-    private let streamLookaheadCount = 10
+    /// Current plus the next songs that eviction protects; the scheduler resolves the same window (PreResolutionConditions.queueLookahead).
+    private let streamLookaheadCount = 3
     private let recommendationUpcomingLimit = RecommendationRadioPolicy.upcomingQueueLimit
     private let recommendationHistoryLimit = RecommendationRadioPolicy.historyQueueLimit
     private let recommendationUpcomingWatermark = RecommendationRadioPolicy.targetUpcomingCount
@@ -287,10 +288,7 @@ final class PlaybackManager: ObservableObject {
     private enum StreamResolutionSource: String {
         case foreground = "normal foreground extraction"
         case preResolution = "pre-resolution"
-        case lookahead = "lookahead"
-        case dashboardWarmup = "dashboard warmup"
-        case playlistWarmup = "playlist warmup"
-        case searchPreResolve = "Search pre-resolution"
+        case speculative = "pre-resolution scheduler"
         case memoryCache = "in-memory cache"
     }
 
@@ -448,9 +446,6 @@ final class PlaybackManager: ObservableObject {
     private var activeRequestStartedAt: TimeInterval = 0
     private var playbackTask: Task<Void, Never>?
     private var preResolutionTask: Task<Void, Never>?
-    private var lookaheadTask: Task<Void, Never>?
-    private var dashboardWarmupTask: Task<Void, Never>?
-    private var playlistWarmupTask: Task<Void, Never>?
     private var nextItemPrerollTask: Task<Void, Never>?
     private var recommendationTasks: [String: Task<Void, Never>] = [:]
     private var recommendationRefillTask: Task<Void, Never>?
@@ -489,8 +484,10 @@ final class PlaybackManager: ObservableObject {
     private var playlistQueueInNormalOrder: [Track] = []
     private var shuffledPlaylistID: PersistentIdentifier?
     private var shuffledPlaylistOrder: [Track] = []
+    /// Predetermined shuffled orders for playlists that were opened, so Shuffle plays exactly what was pre-resolved.
+    private var playlistShufflePlans: [PersistentIdentifier: [Track]] = [:]
+    private var playlistShufflePlanKeys: [PersistentIdentifier] = []
     private var activePreResolutionID: UUID?
-    private var activeLookaheadID: UUID?
     private var lastRecordedTrackPlaybackRequestID: UUID?
     private var activeListeningPeriod: ActiveListeningPeriod?
     private var listeningHistoryRecorder: ListeningHistoryRecorder?
@@ -589,16 +586,22 @@ final class PlaybackManager: ObservableObject {
     private var resolvedStreamCache: [String: CachedStream] = [:]
     private var inFlightResolutions: [String: InFlightResolution] = [:]
     private var nonSpeculativeStreamIDs: Set<String> = []
-    private var dashboardSpeculativeStreamIDs: Set<String> = []
-    private var playlistSpeculativeStreamIDs: Set<String> = []
-    private var searchSpeculativeStreamIDs: Set<String> = []
-    private var activeDashboardWarmupID: UUID?
-    private var activeDashboardResolutionVideoID: String?
-    private var activePlaylistWarmupID: UUID?
-    private var activePlaylistResolutionVideoID: String?
-    private var searchPreResolutionTask: Task<Void, Never>?
-    private var activeSearchPreResolutionID: UUID?
-    private var activeSearchResolutionVideoID: String?
+    private var speculativeStreamIDs: Set<String> = []
+    private var preResolutionNetworkCost = (isExpensive: false, isConstrained: false)
+    private var preResolutionMemoryObserver: NSObjectProtocol?
+#if DEBUG
+    /// Unit tests pin the conditions: the real ones include process-wide playback leases other tests may hold.
+    var testPreResolutionConditions: PreResolutionConditions?
+#endif
+    private lazy var preResolver = PreResolutionScheduler(backend: .init(
+        isReady: { [weak self] in self?.reusableCachedStream(for: $0) != nil },
+        resolve: { [weak self] videoID in
+            guard let self else { throw CancellationError() }
+            _ = try await resolutionTask(for: videoID, source: .speculative).value
+        },
+        cancel: { [weak self] in self?.cancelSpeculativeResolution($0) },
+        conditions: { [weak self] in self?.preResolutionConditions ?? PreResolutionConditions(route: .unavailable) }
+    ))
 #if os(iOS)
     private var remoteCommandTargets: [Any] = []
     private var artworkTask: Task<Void, Never>?
@@ -617,6 +620,7 @@ final class PlaybackManager: ObservableObject {
         repeatMode = RepeatMode(rawValue: appearanceSettings.repeatMode) ?? .off
 #if os(iOS)
         configureNetworkPathMonitoring()
+        configurePreResolutionObservers()
         configureRemoteCommands()
         configureAudioSessionDiagnostics()
 #endif
@@ -705,7 +709,6 @@ final class PlaybackManager: ObservableObject {
             )
         }
 
-        let previousPlaylistID = playlistID(from: playbackOrigin)
         pauseSpeculativeWarmupsForPlayback(
             requestedVideoID: normalizedVideoID(track.youtubeVideoID)
         )
@@ -734,6 +737,7 @@ final class PlaybackManager: ObservableObject {
                 queueEntries = automaticQueueEntries(
                     queueStartingWithSelectedTrack(track, in: stableOrder)
                 )
+                if let playlistID { consumePlaylistPlan(playlistID) }
                 shuffledPlaylistOrder = queue
                 currentIndex = queue.startIndex
                 queueLog("shuffled order rebuilt count=\(queue.count)")
@@ -747,22 +751,6 @@ final class PlaybackManager: ObservableObject {
                 currentIndex = queue.startIndex
             }
 
-            let newPlaylistVideoIDs = Set(queue.compactMap { track in
-                let videoID = normalizedVideoID(track.youtubeVideoID)
-                return videoID.isEmpty ? nil : videoID
-            })
-
-            if
-                let previousPlaylistID,
-                case let .playlist(newPlaylistID) = origin,
-                previousPlaylistID != newPlaylistID
-            {
-                evictObsoleteSpeculativeEntries(
-                    from: previousPlaylistID,
-                    for: newPlaylistID,
-                    retaining: newPlaylistVideoIDs
-                )
-            }
         } else {
             playlistQueueInNormalOrder = []
             if let selectedIndex = orderedQueue.firstIndex(where: { $0 === track }) {
@@ -800,7 +788,8 @@ final class PlaybackManager: ObservableObject {
         )
 
         if isShuffleEnabled {
-            let freshShuffledOrder = normalOrder.shuffled()
+            // The order that was pre-resolved when the playlist opened; a fresh one only if none exists yet.
+            let freshShuffledOrder = predeterminedShuffleOrder(normalOrder, playlistID: playlistID)
             guard let firstShuffledPlayableTrack = freshShuffledOrder.first(where: {
                 !normalizedVideoID($0.youtubeVideoID).isEmpty
             }) else {
@@ -814,10 +803,12 @@ final class PlaybackManager: ObservableObject {
                 in: normalOrder,
                 origin: .playlist(playlistID)
             )
+            releasePlaylistPreResolution(keepingShuffle: true)
             return
         }
 
         play(firstPlayableTrack, in: normalOrder, origin: .playlist(playlistID))
+        releasePlaylistPreResolution(keepingShuffle: false)
     }
 
     func play(
@@ -1048,264 +1039,153 @@ final class PlaybackManager: ObservableObject {
     /// The station that is playing, for quick actions that need to know it.
     var radioSeedCount: Int { recommendationRadioSession?.station?.allSeeds.count ?? 0 }
 
-    func preResolveSearchResults(_ results: [YouTubeSearchResult]) {
-        let candidates = SearchPreResolutionPlan.candidates(from: results)
-        let candidateVideoIDs = Set(candidates.map(\.videoID))
+    // MARK: Unified pre-resolution (contract: docs/playback/unified-preresolution.md)
 
-        guard !candidates.isEmpty else {
-            replaceSearchPreResolution(with: [])
-            return
-        }
-
-        if
-            activeSearchPreResolutionID != nil,
-            searchSpeculativeStreamIDs == candidateVideoIDs
-        {
-            return
-        }
-
-        replaceSearchPreResolution(with: candidateVideoIDs)
-
-        let preResolutionID = UUID()
-        activeSearchPreResolutionID = preResolutionID
-        searchPreResolutionTask = Task(priority: .utility) { [weak self] in
-            guard let self else {
-                return
-            }
-
-            defer {
-                if activeSearchPreResolutionID == preResolutionID {
-                    activeSearchPreResolutionID = nil
-                    activeSearchResolutionVideoID = nil
-                    searchPreResolutionTask = nil
-                }
-            }
-
-            for candidate in candidates {
-                guard
-                    !Task.isCancelled,
-                    activeSearchPreResolutionID == preResolutionID
-                else {
-                    return
-                }
-
-                let videoID = candidate.videoID
-                if reusableCachedStream(for: videoID) != nil {
-                    searchPreResolveLog("cacheHit videoID=\(videoID)")
-                    continue
-                }
-
-                activeSearchResolutionVideoID = videoID
-                searchPreResolveLog("started videoID=\(videoID) rank=\(candidate.rank)")
-                let task = resolutionTask(for: videoID, source: .searchPreResolve)
-
-                do {
-                    _ = try await task.value
-                    try Task.checkCancellation()
-
-                    guard activeSearchPreResolutionID == preResolutionID else {
-                        return
-                    }
-
-                    let duration = candidate.duration.map {
-                        String(format: "%.0f", $0)
-                    } ?? "unknown"
-                    searchPreResolveLog("completed videoID=\(videoID) duration=\(duration)")
-                } catch is CancellationError {
-                    guard activeSearchPreResolutionID == preResolutionID else {
-                        return
-                    }
-                    searchPreResolveLog("cancelled videoID=\(videoID)")
-                    return
-                } catch {
-                    guard activeSearchPreResolutionID == preResolutionID else {
-                        return
-                    }
-
-                    searchPreResolveLog("failed videoID=\(videoID)")
-                }
-
-                if activeSearchPreResolutionID == preResolutionID {
-                    activeSearchResolutionVideoID = nil
-                }
-            }
-        }
+    /// Conditions the scheduler is working under; screens use it to size their lists.
+    var preResolutionConditions: PreResolutionConditions {
+#if DEBUG
+        if let testPreResolutionConditions { return testPreResolutionConditions }
+#endif
+        return PreResolutionConditions.current(
+            route: activeNetworkRoute ?? .wifi,
+            isExpensive: preResolutionNetworkCost.isExpensive,
+            isConstrained: preResolutionNetworkCost.isConstrained,
+            audioCritical: RecommendationPlaybackActivity.isAudioCritical,
+            foregroundBusy: inFlightResolutions.values.contains { $0.source == .foreground || $0.source == .preResolution },
+            memoryPressure: false
+        )
     }
 
-    func cancelSearchPreResolution() {
-        replaceSearchPreResolution(with: [])
-    }
-
-    func promoteSearchPreResolution(for videoID: String) {
-        let normalizedID = normalizedVideoID(videoID)
-        guard !normalizedID.isEmpty else {
-            return
-        }
-
-        markStreamAsNonSpeculative(normalizedID)
-    }
-
-    func warmDashboardPage(
-        _ candidates: [DashboardWarmupCandidate],
-        page: Int
+    /// Replaces everything `owner` asked for before; `videoIDs` in priority order. Stream URLs and metadata only.
+    func preResolve(
+        _ videoIDs: [String],
+        owner: String,
+        context: PreResolutionContext,
+        priority: PreResolutionPriority,
+        debounce: Duration = .zero
     ) {
-        let uniqueCandidates = deduplicatedDashboardCandidates(candidates)
-        let candidateVideoIDs = Set(uniqueCandidates.map(\.videoID))
+        preResolver.submit(
+            owner: owner,
+            context: context,
+            ids: videoIDs.map(normalizedVideoID),
+            priority: priority,
+            debounce: debounce
+        )
+    }
 
-        releasePlaylistWarmup(forDashboardCandidates: candidateVideoIDs)
-        replaceDashboardWarmup(with: candidateVideoIDs)
+    /// Navigation away, a new query or scrolling past: drop what the owner asked for.
+    func cancelPreResolution(owner: String) {
+        preResolver.release(owner: owner)
+    }
 
-        dashboardLog("page=\(page) candidates=\(uniqueCandidates.count)")
-        guard !uniqueCandidates.isEmpty else {
+    func promotePreResolution(for videoID: String) {
+        let id = normalizedVideoID(videoID)
+        guard !id.isEmpty else { return }
+        markStreamAsNonSpeculative(id)
+        preResolver.promote(id)
+    }
+
+    func preResolutionStats() -> [String: PreResolutionScheduler.Counters] { preResolver.statsSnapshot() }
+    func preResolutionStatsReset() { preResolver.resetStats() }
+
+    private func cancelSpeculativeResolution(_ videoID: String) {
+        guard !nonSpeculativeStreamIDs.contains(videoID), !isNeededByActivePlayback(videoID) else { return }
+        inFlightResolutions[videoID]?.task.cancel()
+    }
+
+    private func configurePreResolutionObservers() {
+#if os(iOS)
+        preResolutionMemoryObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.preResolver.noteMemoryPressure()
+                self.trimResolvedStreamCache(maximum: 0)
+            }
+        }
+#endif
+        for name in [ProcessInfo.thermalStateDidChangeNotification, Notification.Name.NSProcessInfoPowerStateDidChange] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.preResolver.conditionsChanged() }
+            }
+        }
+    }
+
+    /// Bounded cache: speculative entries are capped, then the whole cache; whatever playback needs is never evicted.
+    private static let maximumSpeculativeStreams = 24
+    private static let maximumCachedStreams = 64
+
+    private func trimResolvedStreamCache(maximum: Int? = nil) {
+        func evict(_ ids: [String], keeping limit: Int) {
+            var remaining = ids.count
+            for id in ids where remaining > limit {
+                guard !isNeededByActivePlayback(id) else { continue }
+                removeCachedStream(for: id)
+                remaining -= 1
+            }
+        }
+        let oldestFirst: ([String]) -> [String] = { $0.sorted { (self.resolvedStreamCache[$0]?.resolvedAt ?? .distantPast) < (self.resolvedStreamCache[$1]?.resolvedAt ?? .distantPast) } }
+        evict(oldestFirst(speculativeStreamIDs.filter { resolvedStreamCache[$0] != nil }), keeping: maximum ?? Self.maximumSpeculativeStreams)
+        evict(oldestFirst(Array(resolvedStreamCache.keys)), keeping: maximum ?? Self.maximumCachedStreams)
+    }
+
+    // MARK: Playlist plans
+
+    /// The shuffled order for a playlist, decided when it is first asked for (opening the playlist) and kept until a shuffle
+    /// playback consumes it. Songs removed since are dropped, songs added since are appended in random order; nothing else
+    /// moves, so what was pre-resolved is what plays. Never touches the active queue.
+    func predeterminedShuffleOrder(_ tracks: [Track], playlistID: PersistentIdentifier) -> [Track] {
+        let unique = uniqueQueue(tracks)
+        var order: [Track]
+        if let planned = playlistShufflePlans[playlistID] {
+            let current = Dictionary(unique.map { (queueIdentity(for: $0), $0) }, uniquingKeysWith: { first, _ in first })
+            let kept = planned.compactMap { current[queueIdentity(for: $0)] }
+            let keptIdentities = Set(kept.map { queueIdentity(for: $0) })
+            order = kept + unique.filter { !keptIdentities.contains(queueIdentity(for: $0)) }.shuffled()
+        } else {
+            order = unique.shuffled()
+        }
+        playlistShufflePlans[playlistID] = order
+        playlistShufflePlanKeys.removeAll { $0 == playlistID }
+        playlistShufflePlanKeys.append(playlistID)
+        if playlistShufflePlanKeys.count > 8 {
+            playlistShufflePlans.removeValue(forKey: playlistShufflePlanKeys.removeFirst())
+        }
+        return order
+    }
+
+    private func consumePlaylistPlan(_ playlistID: PersistentIdentifier) {
+        playlistShufflePlans.removeValue(forKey: playlistID)
+        playlistShufflePlanKeys.removeAll { $0 == playlistID }
+    }
+
+    /// A playlist was opened (or changed): resolve the first two songs of the regular order and of the predetermined shuffled
+    /// order. Overlap is resolved once. Does not touch the playback queue.
+    func preResolvePlaylistHeads(_ tracks: [Track], playlistID: PersistentIdentifier) {
+        guard !hasActivePlaylistQueue(for: playlistID) else {
+            releasePlaylistPreResolution()
             return
         }
-
-        let warmupID = UUID()
-        activeDashboardWarmupID = warmupID
-        dashboardWarmupTask = Task(priority: .utility) { [weak self] in
-            guard let self else {
-                return
-            }
-
-            defer {
-                if activeDashboardWarmupID == warmupID {
-                    activeDashboardWarmupID = nil
-                    activeDashboardResolutionVideoID = nil
-                    dashboardWarmupTask = nil
-                }
-            }
-
-            for candidate in uniqueCandidates {
-                guard
-                    !Task.isCancelled,
-                    activeDashboardWarmupID == warmupID
-                else {
-                    return
-                }
-
-                let videoID = candidate.videoID
-                if reusableCachedStream(for: videoID) != nil {
-                    dashboardLog("cache hit track=\(videoID)")
-                    continue
-                }
-
-                activeDashboardResolutionVideoID = videoID
-                dashboardLog(
-                    "resolving track=\(videoID) playlist=\(candidate.playlistID)"
-                )
-                let task = resolutionTask(for: videoID, source: .dashboardWarmup)
-
-                do {
-                    _ = try await task.value
-                    try Task.checkCancellation()
-
-                    guard activeDashboardWarmupID == warmupID else {
-                        return
-                    }
-
-                    dashboardLog("resolved track=\(videoID)")
-                } catch is CancellationError {
-                    return
-                } catch {
-                    guard activeDashboardWarmupID == warmupID else {
-                        return
-                    }
-
-                    dashboardLog("failed track=\(videoID)")
-                }
-
-                if activeDashboardWarmupID == warmupID {
-                    activeDashboardResolutionVideoID = nil
-                }
-            }
+        func heads(_ order: [Track]) -> [String] {
+            Array(order.map { normalizedVideoID($0.youtubeVideoID) }.filter { !$0.isEmpty }.prefix(2))
+        }
+        let regular = heads(uniqueQueue(tracks))
+        let shuffled = heads(predeterminedShuffleOrder(tracks, playlistID: playlistID))
+        // The mode that is on gets the better rank; the other is still ready if the user flips Shuffle before pressing Play.
+        let submissions = [
+            (owner: "playlist.regular", context: PreResolutionContext.playlist, ids: regular),
+            (owner: "playlist.shuffle", context: PreResolutionContext.playlistShuffle, ids: shuffled)
+        ]
+        for submission in isShuffleEnabled ? submissions.reversed() : submissions {
+            preResolve(submission.ids, owner: submission.owner, context: submission.context, priority: .visibleTarget)
         }
     }
 
-    func cancelDashboardWarmup() {
-        cancelDashboardWarmupWork()
-    }
-
-    func warmPlaylist(
-        _ orderedVideoIDs: [String],
-        playlistID: PersistentIdentifier
-    ) {
-        let videoIDs = deduplicatedVideoIDs(orderedVideoIDs)
-        let candidateVideoIDs = Set(videoIDs)
-
-        replacePlaylistWarmup(with: candidateVideoIDs)
-        releaseDashboardWarmup(forPlaylistCandidates: candidateVideoIDs)
-
-        playlistLog("playlist=\(playlistID) candidates=\(videoIDs.count)")
-        guard !videoIDs.isEmpty else {
-            return
-        }
-
-        let warmupID = UUID()
-        activePlaylistWarmupID = warmupID
-        playlistWarmupTask = Task(priority: .utility) { [weak self] in
-            guard let self else {
-                return
-            }
-
-            defer {
-                if activePlaylistWarmupID == warmupID {
-                    activePlaylistWarmupID = nil
-                    activePlaylistResolutionVideoID = nil
-                    playlistWarmupTask = nil
-                }
-            }
-
-            for videoID in videoIDs {
-                guard
-                    !Task.isCancelled,
-                    activePlaylistWarmupID == warmupID
-                else {
-                    return
-                }
-
-                if reusableCachedStream(for: videoID) != nil {
-                    playlistLog("cache hit track=\(videoID)")
-                    continue
-                }
-
-                activePlaylistResolutionVideoID = videoID
-                let joinedExistingResolution = inFlightResolutions[videoID] != nil
-                if joinedExistingResolution {
-                    playlistLog("joined in-flight track=\(videoID)")
-                } else {
-                    playlistLog("resolving track=\(videoID)")
-                }
-
-                let task = resolutionTask(for: videoID, source: .playlistWarmup)
-
-                do {
-                    _ = try await task.value
-                    try Task.checkCancellation()
-
-                    guard activePlaylistWarmupID == warmupID else {
-                        return
-                    }
-
-                    playlistLog("resolved track=\(videoID)")
-                } catch is CancellationError {
-                    return
-                } catch {
-                    guard activePlaylistWarmupID == warmupID else {
-                        return
-                    }
-
-                    playlistLog("failed track=\(videoID)")
-                }
-
-                if activePlaylistWarmupID == warmupID {
-                    activePlaylistResolutionVideoID = nil
-                }
-            }
-        }
-    }
-
-    func cancelPlaylistWarmup() {
-        cancelPlaylistWarmupWork()
+    /// Leaving the playlist, or a playback mode was chosen: the other mode's speculative requests are no longer relevant.
+    func releasePlaylistPreResolution(keepingShuffle: Bool? = nil) {
+        if keepingShuffle != true { cancelPreResolution(owner: "playlist.shuffle") }
+        if keepingShuffle != false { cancelPreResolution(owner: "playlist.regular") }
     }
 
     func effectivePlaylistOrder(
@@ -1318,6 +1198,10 @@ final class PlaybackManager: ObservableObject {
         }
 
         let normalIdentities = Set(uniqueNormalOrder.map { queueIdentity(for: $0) })
+        if shuffledPlaylistID != playlistID, playlistShufflePlans[playlistID] != nil {
+            shuffledPlaylistID = playlistID
+            shuffledPlaylistOrder = predeterminedShuffleOrder(uniqueNormalOrder, playlistID: playlistID)
+        }
         if shuffledPlaylistID == playlistID {
             let retainedOrder = shuffledPlaylistOrder.filter {
                 normalIdentities.contains(queueIdentity(for: $0))
@@ -2075,6 +1959,7 @@ final class PlaybackManager: ObservableObject {
             )
 #endif
             markStreamAsNonSpeculative(videoID)
+            preResolver.promote(videoID)
             startupMetrics = StartupMetrics(
                 videoID: videoID,
                 streamSource: "In-memory cache"
@@ -2097,6 +1982,7 @@ final class PlaybackManager: ObservableObject {
             )
         } else {
             let isJoiningInFlightResolution = inFlightResolutions[videoID] != nil
+            if isJoiningInFlightResolution { markStreamAsNonSpeculative(videoID); preResolver.promote(videoID) }
             startupMetrics = StartupMetrics(
                 videoID: videoID,
                 streamSource: isJoiningInFlightResolution
@@ -2853,349 +2739,11 @@ final class PlaybackManager: ObservableObject {
         }
     }
 
-    private func deduplicatedDashboardCandidates(
-        _ candidates: [DashboardWarmupCandidate]
-    ) -> [DashboardWarmupCandidate] {
-        var seenVideoIDs: Set<String> = []
-
-        return candidates.compactMap { candidate in
-            let videoID = normalizedVideoID(candidate.videoID)
-            guard !videoID.isEmpty, seenVideoIDs.insert(videoID).inserted else {
-                return nil
-            }
-
-            return DashboardWarmupCandidate(
-                playlistID: candidate.playlistID,
-                videoID: videoID
-            )
-        }
-    }
-
-    private func deduplicatedVideoIDs(_ videoIDs: [String]) -> [String] {
-        var seenVideoIDs: Set<String> = []
-
-        return videoIDs.compactMap { rawVideoID in
-            let videoID = normalizedVideoID(rawVideoID)
-            guard !videoID.isEmpty, seenVideoIDs.insert(videoID).inserted else {
-                return nil
-            }
-
-            return videoID
-        }
-    }
-
-    private func replaceSearchPreResolution(with candidateVideoIDs: Set<String>) {
-        _ = cancelSearchPreResolutionWork(
-            preserving: candidateVideoIDs,
-            cancelObsoleteResolution: true
-        )
-
-        let activePlaybackVideoIDs = Set(
-            searchSpeculativeStreamIDs.filter(isNeededByActivePlayback)
-        )
-        let obsoleteVideoIDs = SearchPreResolutionPlan.obsoleteVideoIDs(
-            previous: searchSpeculativeStreamIDs,
-            retaining: candidateVideoIDs,
-            nonSpeculative: nonSpeculativeStreamIDs,
-            activePlayback: activePlaybackVideoIDs
-        )
-        for videoID in obsoleteVideoIDs {
-            removeCachedStream(for: videoID)
-        }
-
-        let protectedVideoIDs = searchSpeculativeStreamIDs.subtracting(obsoleteVideoIDs)
-        for videoID in protectedVideoIDs where !candidateVideoIDs.contains(videoID) {
-            markStreamAsNonSpeculative(videoID)
-        }
-
-        searchSpeculativeStreamIDs.formIntersection(candidateVideoIDs)
-    }
-
-    @discardableResult
-    private func cancelSearchPreResolutionWork(
-        preserving preservedVideoIDs: Set<String> = [],
-        cancelObsoleteResolution: Bool = false
-    ) -> Bool {
-        let hadActivePreResolution = activeSearchPreResolutionID != nil
-        let activeVideoID = activeSearchResolutionVideoID
-        activeSearchPreResolutionID = nil
-        searchPreResolutionTask?.cancel()
-        searchPreResolutionTask = nil
-
-        if
-            cancelObsoleteResolution,
-            let activeVideoID,
-            !preservedVideoIDs.contains(activeVideoID),
-            !nonSpeculativeStreamIDs.contains(activeVideoID),
-            !isNeededByActivePlayback(activeVideoID)
-        {
-            inFlightResolutions[activeVideoID]?.task.cancel()
-            searchPreResolveLog("cancelled videoID=\(activeVideoID)")
-        }
-
-        activeSearchResolutionVideoID = nil
-        return hadActivePreResolution
-    }
-
-    private func replaceDashboardWarmup(with candidateVideoIDs: Set<String>) {
-        let hadActiveWarmup = cancelDashboardWarmupWork(
-            preserving: candidateVideoIDs,
-            cancelObsoleteResolution: true
-        )
-
-        let obsoleteVideoIDs = dashboardSpeculativeStreamIDs
-            .subtracting(candidateVideoIDs)
-
-        for videoID in obsoleteVideoIDs {
-            if nonSpeculativeStreamIDs.contains(videoID) || isNeededByActivePlayback(videoID) {
-                markStreamAsNonSpeculative(videoID)
-                continue
-            }
-
-            removeCachedStream(for: videoID)
-            dashboardLog("evicted speculative track=\(videoID)")
-        }
-
-        dashboardSpeculativeStreamIDs.formIntersection(candidateVideoIDs)
-
-        if hadActiveWarmup {
-            dashboardLog("cancelled old page")
-        }
-    }
-
-    @discardableResult
-    private func cancelDashboardWarmupWork(
-        preserving preservedVideoIDs: Set<String> = [],
-        cancelObsoleteResolution: Bool = false
-    ) -> Bool {
-        let hadActiveWarmup = activeDashboardWarmupID != nil
-        activeDashboardWarmupID = nil
-        dashboardWarmupTask?.cancel()
-        dashboardWarmupTask = nil
-
-        if cancelObsoleteResolution {
-            if
-                let videoID = activeDashboardResolutionVideoID,
-                !preservedVideoIDs.contains(videoID),
-                !nonSpeculativeStreamIDs.contains(videoID),
-                !isNeededByActivePlayback(videoID)
-            {
-                inFlightResolutions[videoID]?.task.cancel()
-            }
-
-            activeDashboardResolutionVideoID = nil
-        }
-
-        return hadActiveWarmup
-    }
-
-    private func replacePlaylistWarmup(with candidateVideoIDs: Set<String>) {
-        let hadActiveWarmup = cancelPlaylistWarmupWork(
-            preserving: candidateVideoIDs,
-            cancelObsoleteResolution: true
-        )
-
-        let obsoleteVideoIDs = playlistSpeculativeStreamIDs
-            .subtracting(candidateVideoIDs)
-
-        for videoID in obsoleteVideoIDs {
-            if nonSpeculativeStreamIDs.contains(videoID) || isNeededByActivePlayback(videoID) {
-                markStreamAsNonSpeculative(videoID)
-                continue
-            }
-
-            removeCachedStream(for: videoID)
-            playlistLog("evicted speculative track=\(videoID)")
-        }
-
-        playlistSpeculativeStreamIDs.formIntersection(candidateVideoIDs)
-
-        if hadActiveWarmup {
-            playlistLog("cancelled")
-        }
-    }
-
-    @discardableResult
-    private func cancelPlaylistWarmupWork(
-        preserving preservedVideoIDs: Set<String> = [],
-        cancelObsoleteResolution: Bool = false
-    ) -> Bool {
-        let hadActiveWarmup = activePlaylistWarmupID != nil
-        activePlaylistWarmupID = nil
-        playlistWarmupTask?.cancel()
-        playlistWarmupTask = nil
-
-        if cancelObsoleteResolution {
-            if
-                let videoID = activePlaylistResolutionVideoID,
-                !preservedVideoIDs.contains(videoID),
-                !nonSpeculativeStreamIDs.contains(videoID),
-                !isNeededByActivePlayback(videoID)
-            {
-                inFlightResolutions[videoID]?.task.cancel()
-            }
-
-            activePlaylistResolutionVideoID = nil
-        }
-
-        return hadActiveWarmup
-    }
-
-    private func releaseDashboardWarmup(
-        forPlaylistCandidates candidateVideoIDs: Set<String>
-    ) {
-        _ = cancelDashboardWarmupWork(
-            preserving: candidateVideoIDs,
-            cancelObsoleteResolution: true
-        )
-
-        let retainedVideoIDs = dashboardSpeculativeStreamIDs
-            .intersection(candidateVideoIDs)
-        let obsoleteVideoIDs = dashboardSpeculativeStreamIDs
-            .subtracting(candidateVideoIDs)
-
-        for videoID in obsoleteVideoIDs {
-            if nonSpeculativeStreamIDs.contains(videoID) || isNeededByActivePlayback(videoID) {
-                markStreamAsNonSpeculative(videoID)
-            } else {
-                removeCachedStream(for: videoID)
-                dashboardLog("evicted speculative track=\(videoID)")
-            }
-        }
-
-        dashboardSpeculativeStreamIDs.subtract(candidateVideoIDs)
-        playlistSpeculativeStreamIDs.formUnion(retainedVideoIDs)
-    }
-
-    private func releasePlaylistWarmup(
-        forDashboardCandidates candidateVideoIDs: Set<String>
-    ) {
-        _ = cancelPlaylistWarmupWork(
-            preserving: candidateVideoIDs,
-            cancelObsoleteResolution: true
-        )
-
-        let retainedVideoIDs = playlistSpeculativeStreamIDs
-            .intersection(candidateVideoIDs)
-        let obsoleteVideoIDs = playlistSpeculativeStreamIDs
-            .subtracting(candidateVideoIDs)
-
-        for videoID in obsoleteVideoIDs {
-            if nonSpeculativeStreamIDs.contains(videoID) || isNeededByActivePlayback(videoID) {
-                markStreamAsNonSpeculative(videoID)
-            } else {
-                removeCachedStream(for: videoID)
-                playlistLog("evicted speculative track=\(videoID)")
-            }
-        }
-
-        playlistSpeculativeStreamIDs.subtract(candidateVideoIDs)
-        dashboardSpeculativeStreamIDs.formUnion(retainedVideoIDs)
-    }
-
+    /// A foreground request wins: the tapped song is promoted (its in-flight resolution is joined, not restarted) and every
+    /// other running speculative resolution steps aside until playback is steady.
     private func pauseSpeculativeWarmupsForPlayback(requestedVideoID: String) {
-        markStreamAsNonSpeculative(requestedVideoID)
-
-        let hadActiveWarmup = activeDashboardWarmupID != nil
-        activeDashboardWarmupID = nil
-        dashboardWarmupTask?.cancel()
-        dashboardWarmupTask = nil
-
-        if
-            let activeVideoID = activeDashboardResolutionVideoID,
-            activeVideoID != requestedVideoID,
-            !nonSpeculativeStreamIDs.contains(activeVideoID),
-            !isNeededByActivePlayback(activeVideoID)
-        {
-            inFlightResolutions[activeVideoID]?.task.cancel()
-        }
-        activeDashboardResolutionVideoID = nil
-
-        let hadActivePlaylistWarmup = activePlaylistWarmupID != nil
-        activePlaylistWarmupID = nil
-        playlistWarmupTask?.cancel()
-        playlistWarmupTask = nil
-
-        if
-            let activeVideoID = activePlaylistResolutionVideoID,
-            activeVideoID != requestedVideoID,
-            !nonSpeculativeStreamIDs.contains(activeVideoID),
-            !isNeededByActivePlayback(activeVideoID)
-        {
-            inFlightResolutions[activeVideoID]?.task.cancel()
-        }
-        activePlaylistResolutionVideoID = nil
-
-        let hadActiveSearchPreResolution = cancelSearchPreResolutionWork(
-            preserving: [requestedVideoID],
-            cancelObsoleteResolution: true
-        )
-
-        if hadActiveWarmup {
-            dashboardLog("cancelled for foreground playback")
-        }
-
-        if hadActivePlaylistWarmup {
-            playlistLog("cancelled for foreground playback")
-        }
-
-        if hadActiveSearchPreResolution {
-            searchPreResolveLog("cancelled for foreground playback")
-        }
-    }
-
-    private func evictObsoleteSpeculativeEntries(
-        from previousPlaylistID: PersistentIdentifier,
-        for newPlaylistID: PersistentIdentifier,
-        retaining newPlaylistVideoIDs: Set<String>
-    ) {
-        let consideredVideoIDs = playlistSpeculativeStreamIDs
-        let promotedVideoIDs = consideredVideoIDs.intersection(nonSpeculativeStreamIDs)
-        let activePlaybackVideoIDs = Set(
-            consideredVideoIDs.filter(isNeededByActivePlayback)
-        )
-        let newPlaylistProtectedVideoIDs = consideredVideoIDs
-            .intersection(newPlaylistVideoIDs)
-        let protectedVideoIDs = promotedVideoIDs
-            .union(activePlaybackVideoIDs)
-            .union(newPlaylistProtectedVideoIDs)
-        let obsoleteVideoIDs = consideredVideoIDs.subtracting(protectedVideoIDs)
-
-        playlistLog(
-            "switch previous=\(previousPlaylistID) new=\(newPlaylistID) "
-                + "considered=\(consideredVideoIDs.sorted())"
-        )
-
-        if !protectedVideoIDs.isEmpty {
-            playlistLog(
-                "switch protected promoted=\(promotedVideoIDs.sorted()) "
-                    + "active=\(activePlaybackVideoIDs.sorted()) "
-                    + "new=\(newPlaylistProtectedVideoIDs.sorted())"
-            )
-        }
-
-        var cancelledResolutionVideoIDs: [String] = []
-        var evictedCachedVideoIDs: [String] = []
-
-        for videoID in obsoleteVideoIDs {
-            if let resolution = inFlightResolutions[videoID] {
-                resolution.task.cancel()
-                cancelledResolutionVideoIDs.append(videoID)
-            }
-
-            if resolvedStreamCache[videoID] != nil {
-                evictedCachedVideoIDs.append(videoID)
-            }
-
-            removeCachedStream(for: videoID)
-        }
-
-        if !evictedCachedVideoIDs.isEmpty || !cancelledResolutionVideoIDs.isEmpty {
-            playlistLog(
-                "switch evicted=\(evictedCachedVideoIDs.sorted()) "
-                    + "cancelled=\(cancelledResolutionVideoIDs.sorted())"
-            )
-        }
+        promotePreResolution(for: requestedVideoID)
+        preResolver.yieldToPlayback(keeping: [requestedVideoID])
     }
 
     private func isNeededByActivePlayback(_ videoID: String) -> Bool {
@@ -3226,16 +2774,12 @@ final class PlaybackManager: ObservableObject {
         }
 
         nonSpeculativeStreamIDs.insert(videoID)
-        dashboardSpeculativeStreamIDs.remove(videoID)
-        playlistSpeculativeStreamIDs.remove(videoID)
-        searchSpeculativeStreamIDs.remove(videoID)
+        speculativeStreamIDs.remove(videoID)
     }
 
     private func removeCachedStream(for videoID: String) {
         resolvedStreamCache.removeValue(forKey: videoID)
-        dashboardSpeculativeStreamIDs.remove(videoID)
-        playlistSpeculativeStreamIDs.remove(videoID)
-        searchSpeculativeStreamIDs.remove(videoID)
+        speculativeStreamIDs.remove(videoID)
         nonSpeculativeStreamIDs.remove(videoID)
     }
 
@@ -3254,8 +2798,7 @@ final class PlaybackManager: ObservableObject {
 
     private func isSpeculativeStreamSource(_ source: StreamResolutionSource) -> Bool {
         switch source {
-        case .preResolution, .lookahead, .dashboardWarmup,
-             .playlistWarmup, .searchPreResolve:
+        case .preResolution, .speculative:
             return true
         case .foreground, .memoryCache:
             return false
@@ -3322,19 +2865,11 @@ final class PlaybackManager: ObservableObject {
         allowHLS: Bool = true
     ) -> Task<URL, Error> {
         switch source {
-        case .dashboardWarmup:
+        case .speculative:
             if !nonSpeculativeStreamIDs.contains(videoID) {
-                dashboardSpeculativeStreamIDs.insert(videoID)
+                speculativeStreamIDs.insert(videoID)
             }
-        case .playlistWarmup:
-            if !nonSpeculativeStreamIDs.contains(videoID) {
-                playlistSpeculativeStreamIDs.insert(videoID)
-            }
-        case .searchPreResolve:
-            if !nonSpeculativeStreamIDs.contains(videoID) {
-                searchSpeculativeStreamIDs.insert(videoID)
-            }
-        case .foreground, .preResolution, .lookahead, .memoryCache:
+        case .foreground, .preResolution, .memoryCache:
             markStreamAsNonSpeculative(videoID)
         }
 
@@ -3385,6 +2920,7 @@ final class PlaybackManager: ObservableObject {
                     source: source,
                     diagnostics: diagnostics
                 )
+                trimResolvedStreamCache()
                 return url
             }
             inFlightResolutions[videoID] = InFlightResolution(
@@ -3497,6 +3033,7 @@ final class PlaybackManager: ObservableObject {
                 source: source,
                 diagnostics: diagnostics
             )
+            trimResolvedStreamCache()
             return url
         }
 
@@ -3617,7 +3154,6 @@ final class PlaybackManager: ObservableObject {
         preResolutionTask = nil
         preparedNextVideoID = nil
         discardPreparedNextPlayback()
-        cancelLookaheadFill()
     }
 
     private func beginPreparingNextItem(
@@ -3703,154 +3239,19 @@ final class PlaybackManager: ObservableObject {
         }
     }
 
+    /// Songs after the prepared-next one, through the shared scheduler; the same rolling window serves Radio and manual queues.
     private func beginLookaheadFill(from anchorIndex: Int) {
-        guard repeatMode != .one else {
+        guard repeatMode != .one, currentIndex == anchorIndex, queue.indices.contains(anchorIndex) else {
+            preResolver.release(owner: "queue")
             return
         }
 
-        guard
-            currentIndex == anchorIndex,
-            queue.indices.contains(anchorIndex)
-        else {
-            return
-        }
-
-        cancelLookaheadFill()
-
-        let upcomingIndices = upcomingQueueIndices(
-            after: anchorIndex,
-            limit: streamLookaheadCount
-        )
-        var candidates: [(queueIndex: Int, track: Track, videoID: String)] = []
-        var seenVideoIDs: Set<String> = []
-
-        for (position, candidateIndex) in upcomingIndices.enumerated() {
-            let track = queue[candidateIndex]
-            let videoID = normalizedVideoID(track.youtubeVideoID)
-
-            // Position one is handled by prepared-next. Later positions are URL-only lookahead.
-            guard position > 0, !videoID.isEmpty, seenVideoIDs.insert(videoID).inserted else {
-                continue
-            }
-
-            candidates.append(
-                (queueIndex: candidateIndex, track: track, videoID: videoID)
-            )
-        }
-
-        guard !candidates.isEmpty else {
-            return
-        }
-
-        let lookaheadID = UUID()
-        activeLookaheadID = lookaheadID
-        log("Lookahead fill started from index \(anchorIndex)")
-
-        lookaheadTask = Task { [weak self] in
-            defer {
-                if let self, activeLookaheadID == lookaheadID {
-                    activeLookaheadID = nil
-                    lookaheadTask = nil
-                }
-            }
-
-            for (candidateOffset, candidate) in candidates.enumerated() {
-                guard
-                    let self,
-                    !Task.isCancelled,
-                    isActiveLookahead(
-                        lookaheadID,
-                        anchorIndex: anchorIndex,
-                        candidate: candidate
-                    )
-                else {
-                    return
-                }
-
-                let videoID = candidate.videoID
-                let offset = candidateOffset + 2
-
-                if reusableCachedStream(for: videoID) != nil {
-                    markStreamAsNonSpeculative(videoID)
-                    log("Lookahead cache hit for \(videoID) at +\(offset)")
-                    continue
-                }
-
-                let joinedExistingResolution = inFlightResolutions[videoID] != nil
-                if joinedExistingResolution {
-                    log("Lookahead joined existing resolution for \(videoID) at +\(offset)")
-                } else {
-                    log("Lookahead resolving \(videoID) at +\(offset)")
-                }
-
-                let startedAt = currentTime
-                let resolutionTask = resolutionTask(for: videoID, source: .lookahead)
-
-                do {
-                    _ = try await resolutionTask.value
-
-                    guard
-                        !Task.isCancelled,
-                        isActiveLookahead(
-                            lookaheadID,
-                            anchorIndex: anchorIndex,
-                            candidate: candidate
-                        )
-                    else {
-                        return
-                    }
-
-                    let elapsedTime = currentTime - startedAt
-                    log(
-                        "Lookahead resolved \(videoID) at +\(offset) in "
-                            + "\(String(format: "%.3f", elapsedTime)) s"
-                    )
-                } catch {
-                    guard
-                        !Task.isCancelled,
-                        isActiveLookahead(
-                            lookaheadID,
-                            anchorIndex: anchorIndex,
-                            candidate: candidate
-                        )
-                    else {
-                        return
-                    }
-
-                    log("Lookahead resolution failed for \(videoID) at +\(offset)")
-                }
-            }
-        }
-    }
-
-    private func isActiveLookahead(
-        _ lookaheadID: UUID,
-        anchorIndex: Int,
-        candidate: (queueIndex: Int, track: Track, videoID: String)
-    ) -> Bool {
-        guard
-            activeLookaheadID == lookaheadID,
-            currentIndex == anchorIndex,
-            queue.indices.contains(candidate.queueIndex)
-        else {
-            return false
-        }
-
-        let queuedTrack = queue[candidate.queueIndex]
-        return queuedTrack === candidate.track
-            && queuedTrack.youtubeVideoID.trimmingCharacters(in: .whitespacesAndNewlines)
-                == candidate.videoID
-    }
-
-    private func cancelLookaheadFill() {
-        let hadActiveLookahead = activeLookaheadID != nil
-        activeLookaheadID = nil
-        lookaheadTask?.cancel()
-        lookaheadTask = nil
-
-        if hadActiveLookahead {
-            log("Lookahead cancelled")
-        }
+        // Position 0 is the prepared-next song. The window is "next 2-3", adaptive to conditions.
+        let window = preResolutionConditions.queueLookahead
+        let videoIDs = upcomingQueueIndices(after: anchorIndex, limit: window).enumerated()
+            .compactMap { position, index in position > 0 ? normalizedVideoID(queue[index].youtubeVideoID) : nil }
+        let context: PreResolutionContext = playbackOrigin == .recommendations ? .radio : .queue
+        preResolve(videoIDs, owner: "queue", context: context, priority: .upcoming)
     }
 
     private func handleNextItemStatus(
@@ -7383,8 +6784,11 @@ final class PlaybackManager: ObservableObject {
                 route = .other
             }
             let description = "\(route) expensive=\(path.isExpensive) constrained=\(path.isConstrained)"
+            let cost = (isExpensive: path.isExpensive, isConstrained: path.isConstrained)
             Task { @MainActor in
+                managerReference.value?.preResolutionNetworkCost = cost
                 managerReference.value?.handleNetworkRouteChange(to: route, description: description)
+                managerReference.value?.preResolver.conditionsChanged()
             }
         }
         monitor.start(queue: DispatchQueue(label: "Shaudi.Playback.Network"))
@@ -7456,24 +6860,6 @@ final class PlaybackManager: ObservableObject {
     }
 #endif
 
-    private func dashboardLog(_ message: String) {
-#if DEBUG
-        print("[DashboardWarmup] \(message)")
-#endif
-    }
-
-    private func playlistLog(_ message: String) {
-#if DEBUG
-        print("[PlaylistWarmup] \(message)")
-#endif
-    }
-
-    private func searchPreResolveLog(_ message: String) {
-#if DEBUG
-        print("[SearchPreResolve] \(message)")
-#endif
-    }
-
 #if DEBUG
     var preparedNextVideoIDForTesting: String? { preparedNextPlayback?.videoID ?? preparedNextVideoID }
 
@@ -7484,7 +6870,7 @@ final class PlaybackManager: ObservableObject {
         resolvedAt: Date = .now,
         speculative: Bool = false
     ) {
-        let source: StreamResolutionSource = speculative ? .lookahead : .foreground
+        let source: StreamResolutionSource = speculative ? .speculative : .foreground
         let expiresAt = SignedStreamURLPolicy.expirationDate(in: url)
         let diagnostics = StreamDiagnostics(
             fileExtension: url.pathExtension,

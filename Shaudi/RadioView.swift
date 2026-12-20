@@ -124,6 +124,7 @@ struct RadioView: View {
     @ObservedObject private var store: RadioStationStore
     @StateObject private var search = RadioSearchModel()
     @StateObject private var connectivity = RadioConnectivity()
+    @StateObject private var stationViewport = PreResolutionViewport(owner: "radio.savedStations", context: .savedStations, priority: .background)
     @State private var path: [UUID] = []
     @State private var startingID: String?
     @State private var startError: String?
@@ -187,7 +188,9 @@ struct RadioView: View {
         }
         .onAppear {
             if let id = store.consumeOpenRequest() { path = [id] }
+            stationViewport.attach(playbackManager)
         }
+        .onDisappear { stationViewport.reset() }
         .sensoryFeedback(.success, trigger: launched)
         .onChange(of: search.query) { _, _ in search.queryChanged() }
         .task {
@@ -273,13 +276,15 @@ struct RadioView: View {
                 .foregroundStyle(ShaudiTheme.accent)
                 .accessibilityAddTraits(.isHeader)
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 14, alignment: .top), GridItem(.flexible(), spacing: 14, alignment: .top)], spacing: 22) {
-                ForEach(store.sorted) { station in
+                ForEach(Array(store.sorted.enumerated()), id: \.element.id) { index, station in
                     Button { path.append(station.id) } label: {
                         RadioStationTile(station: station, tuning: store.tuning(for: station),
                                          isOnAir: playbackManager.activeRadioStationID == station.id,
                                          isPlaying: playbackManager.state == .playing)
                     }
                     .buttonStyle(RadioPressStyle())
+                    // Only stations that were played have a resume song worth resolving.
+                    .preResolvesWhileVisible(station.lastPlayedAt == nil ? "" : (station.resumePoint?.videoID ?? ""), order: index, in: stationViewport)
                     .contextMenu {
                         Button { play(station) } label: { Label(station.resumePoint == nil ? "Play" : "Resume", systemImage: "play.fill") }
                         Button { withAnimation { store.setPinned(!station.isPinned, for: station.id) } } label: {

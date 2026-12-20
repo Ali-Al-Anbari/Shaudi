@@ -31,6 +31,7 @@ struct LibraryView: View {
     @State private var selectedPlaylistPage = 0
     @State private var dashboardContentWidth: CGFloat = 360
     @State private var isLibraryVisible = false
+    @StateObject private var collectionViewport = PreResolutionViewport(owner: "library.collection", context: .library, priority: .background)
     @State private var isSelectingTracks = false
     @State private var selectedTrackIDs: Set<PersistentIdentifier> = []
     @State private var isShowingDeleteConfirmation = false
@@ -81,7 +82,8 @@ struct LibraryView: View {
         dashboardPlaylists.map(\.persistentModelID)
     }
 
-    private var visibleDashboardWarmupCandidates: [PlaybackManager.DashboardWarmupCandidate] {
+    /// The song each tile on the visible page would start: a tap on a tile plays the first playable song.
+    private var visiblePlaylistHeadVideoIDs: [String] {
         let startIndex = selectedPlaylistPage * playlistPageSize
         guard startIndex < dashboardPlaylists.count else {
             return []
@@ -89,17 +91,9 @@ struct LibraryView: View {
 
         let endIndex = min(startIndex + playlistPageSize, dashboardPlaylists.count)
         return dashboardPlaylists[startIndex..<endIndex].compactMap { playlist in
-            let candidate = playlist.tracksInPlaybackOrder
-                .first { !$0.youtubeVideoID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-
-            guard let candidate else {
-                return nil
-            }
-
-            return PlaybackManager.DashboardWarmupCandidate(
-                playlistID: playlist.persistentModelID,
-                videoID: candidate.youtubeVideoID
-            )
+            playlist.tracksInPlaybackOrder
+                .first { !$0.youtubeVideoID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }?
+                .youtubeVideoID
         }
     }
 
@@ -189,11 +183,13 @@ struct LibraryView: View {
         .background(ShaudiTheme.dashboardBackground)
         .onAppear {
             isLibraryVisible = true
+            collectionViewport.attach(playbackManager)
             updateDashboardWarmup()
         }
         .onDisappear {
             isLibraryVisible = false
-            playbackManager.cancelDashboardWarmup()
+            collectionViewport.reset()
+            playbackManager.cancelPreResolution(owner: "library.playlists")
         }
         .onChange(of: selectedPlaylistPage) {
             updateDashboardWarmup()
@@ -211,7 +207,8 @@ struct LibraryView: View {
             if phase == .active {
                 updateDashboardWarmup()
             } else if isLibraryVisible {
-                playbackManager.cancelDashboardWarmup()
+                collectionViewport.reset()
+                playbackManager.cancelPreResolution(owner: "library.playlists")
             }
         }
         .navigationDestination(isPresented: Binding(
@@ -372,8 +369,9 @@ struct LibraryView: View {
                     .padding(.vertical, 24)
             } else {
                 LazyVStack(spacing: 10) {
-                    ForEach(dashboardTracks) { track in
+                    ForEach(Array(dashboardTracks.enumerated()), id: \.element.id) { index, track in
                         libraryTrackRow(track)
+                            .preResolvesWhileVisible(track.youtubeVideoID, order: index, in: collectionViewport)
                     }
                 }
             }
@@ -520,9 +518,12 @@ struct LibraryView: View {
             return
         }
 
-        playbackManager.warmDashboardPage(
-            visibleDashboardWarmupCandidates,
-            page: selectedPlaylistPage
+        playbackManager.preResolve(
+            Array(visiblePlaylistHeadVideoIDs.prefix(playbackManager.preResolutionConditions.generous ? 6 : 3)),
+            owner: "library.playlists",
+            context: .library,
+            priority: .background,
+            debounce: .milliseconds(250)
         )
     }
 
