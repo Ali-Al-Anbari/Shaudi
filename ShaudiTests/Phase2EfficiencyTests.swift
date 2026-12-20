@@ -102,8 +102,8 @@ final class Phase2EfficiencyTests: XCTestCase {
                 title: "Song \(i)",
                 youtubeURL: URL(string: "https://www.youtube.com/watch?v=vid\(String(format: "%08d", i))")!,
                 youtubeVideoID: "vid\(String(format: "%08d", i))",
-                channelTitle: "Artist \(i % 40)",
-                dateAdded: baseDate.addingTimeInterval(offset)
+                dateAdded: baseDate.addingTimeInterval(offset),
+                channelTitle: "Artist \(i % 40)"
             ))
         }
         playlist.tracks = tracks
@@ -262,7 +262,7 @@ final class Phase2EfficiencyTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let store = PlaylistRejectionStore(defaults: defaults)
-        let song = SongIdentity(title: "Test Song", artist: "Test Artist")
+        let song = SongIdentity(artist: "Test Artist", title: "Test Song")
         store.reject(song, videoID: "vid12345678", for: "playlist-active")
         store.reject(song, videoID: "vid12345678", for: "playlist-deleted")
         defaults.set(Data("feedback-preserved".utf8), forKey: "shaudi.recommendations.feedback.v1")
@@ -291,13 +291,18 @@ final class Phase2EfficiencyTests: XCTestCase {
 
         // Seed legacy cache file using an initial store pointed at legacyURL.
         let legacyStore = PersistentYouTubeResolutionCache(fileURL: legacyURL, legacyFileURL: nil, persistDebounce: .zero)
-        let seedIdentity = SongIdentity(title: "Creep", artist: "Radiohead")
-        await legacyStore.store(videoID: "XFkzRNyygfk", for: seedIdentity)
+        let seedIdentity = SongIdentity(artist: "Radiohead", title: "Creep")
+        _ = await legacyStore.learn(
+            seedIdentity,
+            videoID: "XFkzRNyygfk",
+            metadata: YouTubeResolutionMetadata(title: "Creep", channel: "Radiohead", thumbnailURL: nil, duration: 237),
+            source: .library
+        )
         XCTAssertTrue(fm.fileExists(atPath: legacyURL.path))
 
         // Open migrated store with activeURL + legacyURL -> reads legacy, writes active, deletes legacy!
         let migrated = PersistentYouTubeResolutionCache(fileURL: activeURL, legacyFileURL: legacyURL, persistDebounce: .zero)
-        let found = await migrated.videoID(for: seedIdentity)
+        let found = await migrated.result(for: seedIdentity)?.youtubeVideoID
         XCTAssertEqual(found, "XFkzRNyygfk")
         XCTAssertTrue(fm.fileExists(atPath: activeURL.path))
         XCTAssertFalse(fm.fileExists(atPath: legacyURL.path), "Stale legacy Caches copy must be removed after migration")

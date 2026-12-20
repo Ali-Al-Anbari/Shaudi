@@ -193,11 +193,16 @@ final class PersistentYouTubeResolutionCache: YouTubeResolutionCaching {
     private var persistTask: Task<Void, Never>?
     private var writeSerialQueue = DispatchQueue(label: "Shaudi.YouTubeResolutionCache.Write", qos: .utility)
 
-    init(fileURL: URL? = nil, policy: Policy = .standard, persistDebounce: Duration? = nil) {
+    init(
+        fileURL: URL? = nil,
+        legacyFileURL: URL? = nil,
+        policy: Policy = .standard,
+        persistDebounce: Duration? = nil
+    ) {
         self.policy = policy
         if let fileURL {
             self.fileURL = fileURL
-            legacyFileURL = nil
+            self.legacyFileURL = legacyFileURL
             self.persistDebounce = persistDebounce ?? .zero
         } else {
             let fileManager = FileManager.default
@@ -212,7 +217,7 @@ final class PersistentYouTubeResolutionCache: YouTubeResolutionCaching {
                 for: .cachesDirectory,
                 in: .userDomainMask
             ).first ?? fileManager.temporaryDirectory
-            legacyFileURL = cachesDirectory
+            self.legacyFileURL = legacyFileURL ?? cachesDirectory
                 .appendingPathComponent("Shaudi", isDirectory: true)
                 .appendingPathComponent("youtube-resolution-cache.json")
             self.persistDebounce = persistDebounce ?? .milliseconds(800)
