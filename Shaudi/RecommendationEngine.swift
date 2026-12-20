@@ -262,6 +262,7 @@ nonisolated struct RecommendationEngineServices: Sendable {
     var deezerRelated: @Sendable (DeezerArtist) async throws -> [RecommendationChannelItem]
     var fatigue: @Sendable (_ keys: [(artist: String, song: String)]) async -> [(song: Double, artist: Double)]
     var resourcePolicy: @Sendable () -> RecommendationResourcePolicy
+    var deezerTop: @Sendable (DeezerArtist) async throws -> [RecommendationChannelItem] = { _ in [] }
 
     static func live() -> RecommendationEngineServices {
         let listenBrainz = ListenBrainzRecommendationService(session: RecommendationNetwork.speculativeSession)
@@ -278,7 +279,8 @@ nonisolated struct RecommendationEngineServices: Sendable {
             deezerRadio: { try await deezer.radio(for: $0, excluding: $1) },
             deezerRelated: { try await deezer.relatedTracks(for: $0) },
             fatigue: { await RecommendationCooldownStore.shared.fatigues($0) },
-            resourcePolicy: { .current }
+            resourcePolicy: { .current },
+            deezerTop: { try await deezer.topTracks(for: $0) }
         )
     }
 }
@@ -766,6 +768,38 @@ nonisolated struct RecommendationEngine: Sendable {
             guard var entry = entries[key] else { return nil }
             entry.features.relevance = score / top
             return entry
+        }
+    }
+
+    /// The best-known songs of a station's own artists, fetched only when the listener asks for more of them. Time-boxed,
+    /// a few artists at once, and empty on any failure: the station then simply plays what it already had.
+    func seedArtistTracks(for seeds: [(artist: String, title: String)], perArtist: Int = 8) async -> [LastFMSimilarTrack] {
+        guard services.resourcePolicy().allowsOptionalChannels else { return [] }
+        let found = await withTaskGroup(of: (Int, [RecommendationChannelItem]).self) { group in
+            for (index, seed) in seeds.enumerated() {
+                group.addTask(priority: .utility) {
+                    guard let artist = try? await services.deezerArtist([seed.artist], seed.title),
+                          let top = try? await services.deezerTop(artist) else { return (index, []) }
+                    return (index, Array(top.prefix(perArtist)))
+                }
+            }
+            group.addTask(priority: .utility) {
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                return (-1, [])
+            }
+            var byIndex: [Int: [RecommendationChannelItem]] = [:]
+            for await (index, items) in group {
+                if index < 0 { group.cancelAll(); break }
+                byIndex[index] = items
+                if byIndex.count == seeds.count { group.cancelAll() }
+            }
+            return byIndex
+        }
+        return found.sorted { $0.key < $1.key }.flatMap { _, items in
+            items.enumerated().map { rank, item in
+                LastFMSimilarTrack(artist: item.artist, title: item.title, match: 0.6 - 0.015 * Double(rank), url: nil,
+                                   features: RecommendationCandidateFeatures(tags: item.tags, country: item.country, beginYear: item.beginYear, channels: ["seed_artist"]))
+            }
         }
     }
 

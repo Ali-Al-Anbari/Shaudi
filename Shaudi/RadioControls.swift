@@ -27,6 +27,10 @@ private enum RadioWords {
     static func taste(_ v: Double) -> String { pick(v, ["Song first", "Mostly the song", "Even", "Leans on you", "All you"]) }
     static func discovery(_ v: Double) -> String { pick(v, ["Familiar names", "Mostly known", "A mix", "Newer names", "Deep cuts"]) }
     static func variety(_ v: Double) -> String { pick(v, ["Tight", "Cohesive", "Varied", "Wide", "Always fresh"]) }
+    static func seedArtists(_ v: Double) -> String {
+        let percent = "\(Int((v * 100).rounded()))%"
+        return percent + " · " + (v < 0.03 ? "Never" : pick(v, ["Other artists", "Mostly others", "Balanced", "More of them", "Mostly them"]))
+    }
     static func influence(_ v: Double) -> String { v < 0.03 ? "Off" : pick(v, ["Light", "Light", "Standard", "Strong", "Maximum"]) }
     private static func pick(_ v: Double, _ words: [String]) -> String { words[min(words.count - 1, Int(max(0, min(v, 0.999)) * Double(words.count)))] }
 }
@@ -60,6 +64,8 @@ struct RadioTuningControls: View {
                        value: $tuning.discovery, word: RadioWords.discovery(tuning.discovery))
                 slider("Variety", hint: "How often the same artist or sound may come back.",
                        value: $tuning.variety, word: RadioWords.variety(tuning.variety))
+                slider("Seed artists", hint: "Lower steers toward other artists; higher plays more of the artists this station began with.",
+                       value: $tuning.seedArtistPreference, word: RadioWords.seedArtists(tuning.seedArtistPreference))
             }
             advanced
         }

@@ -1171,7 +1171,27 @@ struct RecommendationService {
                 return []
             }
             let exclusions = mix?.exclusions ?? RadioExclusions()
-            return filteredCandidates(candidates, seed: seed, excluding: excludingSongIdentities)
+            var preferred = candidates
+            // Seed Artist Preference: the station's own artists, whichever song this epoch happens to be anchored on.
+            if let tuning, let mix, RadioSeedArtistPreference.isActive(tuning.seedArtistPreference) {
+                var lead: [String: String] = [:]
+                for song in mix.seeds { lead[RecommendationEngine.leadArtistKey(song.cleanedArtist)] = song.cleanedTitle }
+                var extra: [LastFMSimilarTrack] = []
+                if tuning.seedArtistPreference > RadioSeedArtistPreference.addsSongsAbove {
+                    let turn = lead.keys.sorted()
+                    let start = mix.rotation % max(turn.count, 1)
+                    let picked = (turn[start...] + turn[..<start]).prefix(3)
+                    let seedSongs = Set(mix.seeds.map(\.songIdentity))
+                    extra = await radioEngine.seedArtistTracks(for: picked.map { key in
+                        let song = mix.seeds.first { RecommendationEngine.leadArtistKey($0.cleanedArtist) == key }
+                        return (song?.cleanedArtist ?? key, lead[key] ?? "")
+                    }).filter { !seedSongs.contains(SongIdentity(artist: $0.artist, title: $0.title)) }
+                }
+                preferred = RadioSeedArtistPreference.apply(
+                    to: preferred, preference: tuning.seedArtistPreference, seedArtistKeys: Set(lead.keys), extra: extra
+                )
+            }
+            return filteredCandidates(preferred, seed: seed, excluding: excludingSongIdentities)
                 .filter { !exclusions.excludes($0.identity) }
                 .sorted(by: rankedSongOrder)
         }

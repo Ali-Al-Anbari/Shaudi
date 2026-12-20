@@ -79,12 +79,42 @@ nonisolated struct RadioTuning: Codable, Equatable, Sendable {
     var artistInfluence = 0.50
     /// Sound: energy, mood, rhythm and texture.
     var acousticInfluence = 0.50
+    /// Independent of every preset: 0 steers away from the station's own artists, 0.5 leaves Radio as validated,
+    /// 1 leans heavily on them. Presets never change it.
+    var seedArtistPreference = 0.5
     /// Re-ranks what's next from your skips and replays while you listen.
     var adaptiveSteering = true
     /// Lets plays on this station shape your taste profile.
     var learnFromStation = true
 
     static let standard = RadioPreset.balanced.tuning
+
+    init(preset: RadioPreset = .balanced, closeness: Double = 0.5, personalTaste: Double = 0.5, discovery: Double = 0.5,
+         variety: Double = 0.5, songInfluence: Double = 0.5, artistInfluence: Double = 0.5, acousticInfluence: Double = 0.5,
+         seedArtistPreference: Double = 0.5, adaptiveSteering: Bool = true, learnFromStation: Bool = true) {
+        self.preset = preset; self.closeness = closeness; self.personalTaste = personalTaste; self.discovery = discovery
+        self.variety = variety; self.songInfluence = songInfluence; self.artistInfluence = artistInfluence
+        self.acousticInfluence = acousticInfluence; self.seedArtistPreference = seedArtistPreference
+        self.adaptiveSteering = adaptiveSteering; self.learnFromStation = learnFromStation
+    }
+
+    /// Settings saved before a control existed keep working: a missing value is its neutral default.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            preset: try c.decodeIfPresent(RadioPreset.self, forKey: .preset) ?? .balanced,
+            closeness: try c.decodeIfPresent(Double.self, forKey: .closeness) ?? 0.5,
+            personalTaste: try c.decodeIfPresent(Double.self, forKey: .personalTaste) ?? 0.5,
+            discovery: try c.decodeIfPresent(Double.self, forKey: .discovery) ?? 0.5,
+            variety: try c.decodeIfPresent(Double.self, forKey: .variety) ?? 0.5,
+            songInfluence: try c.decodeIfPresent(Double.self, forKey: .songInfluence) ?? 0.5,
+            artistInfluence: try c.decodeIfPresent(Double.self, forKey: .artistInfluence) ?? 0.5,
+            acousticInfluence: try c.decodeIfPresent(Double.self, forKey: .acousticInfluence) ?? 0.5,
+            seedArtistPreference: try c.decodeIfPresent(Double.self, forKey: .seedArtistPreference) ?? 0.5,
+            adaptiveSteering: try c.decodeIfPresent(Bool.self, forKey: .adaptiveSteering) ?? true,
+            learnFromStation: try c.decodeIfPresent(Bool.self, forKey: .learnFromStation) ?? true
+        )
+    }
 
     /// Clamped so a stored or imported value can never push a weight out of range.
     var clamped: RadioTuning {
@@ -94,6 +124,7 @@ nonisolated struct RadioTuning: Codable, Equatable, Sendable {
         copy.discovery = unit(discovery); copy.variety = unit(variety)
         copy.songInfluence = unit(songInfluence); copy.artistInfluence = unit(artistInfluence)
         copy.acousticInfluence = unit(acousticInfluence)
+        copy.seedArtistPreference = unit(seedArtistPreference)
         return copy
     }
 
@@ -111,6 +142,7 @@ nonisolated struct RadioTuning: Codable, Equatable, Sendable {
         var next = preset.tuning
         next.adaptiveSteering = adaptiveSteering
         next.learnFromStation = learnFromStation
+        next.seedArtistPreference = seedArtistPreference
         return next
     }
 
@@ -155,7 +187,7 @@ nonisolated struct RadioRankingProfile: Equatable, Sendable {
         // for up to nine times as much, and the seed's own artist stops being held back.
         let tightening = max(0, 2 * t.closeness - 1)
         semanticScale = 1 + 8 * tightening
-        seedArtistPenalty = 0.12 * (1 - tightening)
+        seedArtistPenalty = 0.12 * (1 - tightening) * min(1, max(0, 1 - 2 * (t.seedArtistPreference - 0.5)))
         let song = 2 * t.songInfluence, artist = 2 * t.artistInfluence
         // Sound is a deliberately small signal at its validated weight, so the top half of its slider reaches 3x.
         let acousticFactor = t.acousticInfluence <= 0.5 ? 2 * t.acousticInfluence : 1 + 4 * (t.acousticInfluence - 0.5)
@@ -186,5 +218,38 @@ nonisolated struct RadioRankingProfile: Equatable, Sendable {
         repetitionAvoidance = 0.6 + 0.8 * t.variety
         lambda = 0.90 - 0.36 * t.variety
         artistWindow = 4 + Int((t.variety * 4).rounded())
+    }
+}
+
+/// Applies the Seed Artist Preference to ranked candidates. Pure, so every point of the slider is testable.
+/// Neutral (0.5) returns the candidates untouched; below it the station's own artists sink (and vanish at 0);
+/// above it they rise, and their best-known songs join the pool so there is something to rise.
+nonisolated enum RadioSeedArtistPreference {
+    /// Below this the slider is "never the station's artists".
+    static let excludeBelow = 0.02
+    /// Above this the pool is topped up with the seed artists' own songs.
+    static let addsSongsAbove = 0.55
+
+    static func isActive(_ preference: Double) -> Bool { abs(preference - 0.5) >= 0.02 }
+
+    static func apply(to candidates: [LastFMSimilarTrack], preference: Double, seedArtistKeys: Set<String>, extra: [LastFMSimilarTrack] = []) -> [LastFMSimilarTrack] {
+        guard isActive(preference), !seedArtistKeys.isEmpty else { return candidates }
+        func isSeedArtist(_ track: LastFMSimilarTrack) -> Bool {
+            seedArtistKeys.contains(RecommendationEngine.leadArtistKey(track.artist))
+        }
+        func rescored(_ track: LastFMSimilarTrack, _ match: Double) -> LastFMSimilarTrack {
+            LastFMSimilarTrack(artist: track.artist, title: track.title, match: match, url: track.url, features: track.features)
+        }
+        let lean = 2 * min(1, max(0, preference)) - 1
+        if lean < 0 {
+            if preference <= excludeBelow {
+                let others = candidates.filter { !isSeedArtist($0) }
+                return others.isEmpty ? candidates : others
+            }
+            return candidates.map { isSeedArtist($0) ? rescored($0, $0.match * (1 + 0.9 * lean)) : $0 }
+        }
+        var seen = Set(candidates.map { SongIdentity(artist: $0.artist, title: $0.title) })
+        let added = extra.filter { isSeedArtist($0) && seen.insert(SongIdentity(artist: $0.artist, title: $0.title)).inserted }
+        return (candidates + added).map { isSeedArtist($0) ? rescored($0, $0.match + 0.7 * lean) : $0 }
     }
 }
