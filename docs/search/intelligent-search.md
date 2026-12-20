@@ -39,3 +39,11 @@ Measured on the real catalog: "radiohed", "tame impla", "kendrik lamar", "coldpl
 "dracula tame impla" are corrected; "kamal haddad", "the weekend" (a real obscure catalog artist), "khalid", "radioh",
 "hotline bling", "drake" are left alone. ~0.06 ms per query.
 Not corrected: song titles (no local title list is large or reliable enough), misspellings of 2+ letters, short names.
+
+## Known flaky tests (not caused by search)
+
+`YouTubeRequestOptimizationTests.testBackgroundSpacingPacesBackgroundWithoutDelayingHighIntentTargets` and
+`testPreResolutionBreakerPersistsRateLimitAcrossCrashAndRelaunch` wait with `settle()` = 25 `Task.yield()` calls, so they depend
+on scheduler timing. They failed on this branch while the Mac's load average was 100–340 (concurrent builds), the breaker test
+passed on rerun, and the spacing test passed on `main` under lighter load. No search code touches `PreResolutionScheduler`.
+Not investigated further; a deterministic wait (await the fake backend) would fix them.
