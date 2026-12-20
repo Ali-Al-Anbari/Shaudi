@@ -581,33 +581,15 @@ struct SearchView: View {
 
     private var filteredResultsSection: some View {
         VStack(spacing: 10) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    viewModel.toggleFilteredResults()
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: viewModel.isShowingFilteredResults ? "eye.slash" : "eye")
-                        .font(.caption)
-                    Text(
-                        viewModel.isShowingFilteredResults
-                            ? "Hide \(viewModel.filteredResults.count) filtered \(viewModel.filteredResults.count == 1 ? "result" : "results")"
-                            : "Show \(viewModel.filteredResults.count) filtered \(viewModel.filteredResults.count == 1 ? "result" : "results")"
-                    )
-                    .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote))
-                }
-                .foregroundStyle(.secondary)
-                .padding(.vertical, 6)
-            }
-            .buttonStyle(.plain)
+            FilteredVideosControl(
+                filtered: viewModel.filteredResults,
+                isShowing: Binding(get: { viewModel.isShowingFilteredResults }, set: { viewModel.setShowingFilteredResults($0) })
+            )
 
             if viewModel.isShowingFilteredResults {
                 ForEach(viewModel.filteredResults) { filtered in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(filtered.reason.label)
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
+                        FilteredReasonLabel(reason: filtered.reason)
                         searchResultRow(filtered.result)
                     }
                 }

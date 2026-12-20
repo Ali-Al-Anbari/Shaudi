@@ -148,7 +148,10 @@ struct RadioStationView: View {
                     RadioDial(position: tuning.dialPosition)
                         .padding(.top, 2)
                 }
-                RadioTuningControls(tuning: binding, availability: availability, startsExpanded: startsExpanded)
+                RadioTuningControls(
+                    tuning: binding, availability: availability,
+                    seedArtistNote: exhaustedNote(for: station, tuning: tuning), startsExpanded: startsExpanded
+                )
                 settingsFooter(station)
                 exclusionsSection(station)
                 recent(station)
@@ -157,6 +160,15 @@ struct RadioStationView: View {
             .padding(.bottom, 36)
         }
         .scrollIndicators(.hidden)
+    }
+
+    /// Said out loud instead of quietly playing other artists: the listener asked for only these.
+    private func exhaustedNote(for station: RadioStation, tuning: RadioTuning) -> String? {
+        guard playbackManager.radioSeedArtistsExhausted, playbackManager.activeRadioStationID == station.id,
+              RadioSeedArtistPreference.isExclusive(tuning.seedArtistPreference) else { return nil }
+        return station.seeds.count > 1
+            ? "Radio has played everything it can find by this station\u{2019}s artists. Lower this to hear others."
+            : "Radio has played everything it can find by this artist. Lower this to hear others."
     }
 
     private func hero(_ station: RadioStation) -> some View {
@@ -494,7 +506,7 @@ struct RadioSeedPicker: View {
                     case .empty: Text("Nothing by that name").foregroundStyle(ShaudiTheme.dashboardSecondaryText).padding(.top, 20)
                     case .failed: Text("Search is unavailable right now").foregroundStyle(ShaudiTheme.dashboardSecondaryText).padding(.top, 20)
                     case .results:
-                        ForEach(search.results) { result in
+                        ForEach(search.results + (search.showsFiltered ? search.filtered.map(\.result) : [])) { result in
                             Button { pick(result) } label: {
                                 HStack(spacing: 12) {
                                     RadioArtwork(
@@ -521,6 +533,7 @@ struct RadioSeedPicker: View {
                             .buttonStyle(RadioPressStyle())
                             .disabled(working != nil)
                         }
+                        FilteredVideosControl(filtered: search.filtered, isShowing: $search.showsFiltered)
                     }
                 }
                 .padding(16)

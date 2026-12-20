@@ -601,6 +601,8 @@ final class PlaybackManager: ObservableObject {
     private var recommendationTransportMetadata: [String: RecommendationTransportMetadata] = [:]
     private var recommendationManualSeeds: [String: RecommendationSeed] = [:]
     private var recommendationRadioSession: RecommendationRadioSession?
+    /// True while Seed Artist Preference is at 100% and the station's artists have no more songs to offer.
+    @Published private(set) var radioSeedArtistsExhausted = false
     private var radioTuningTask: Task<Void, Never>?
     private var resolvedStreamCache: [String: CachedStream] = [:]
     private var inFlightResolutions: [String: InFlightResolution] = [:]
@@ -942,6 +944,7 @@ final class PlaybackManager: ObservableObject {
             session.station?.stationID == stationID
         else { return }
         let previous = session.station?.tuning
+        if previous?.seedArtistPreference != tuning.seedArtistPreference { radioSeedArtistsExhausted = false }
         session.updateTuning(tuning.clamped)
         recommendationRadioSession = session
         guard previous?.sameRanking(as: tuning) != true else { return }
@@ -5942,6 +5945,7 @@ final class PlaybackManager: ObservableObject {
                     recommendationLog("stale epoch result ignored")
                     return
                 }
+                radioSeedArtistsExhausted = batch.seedArtistsExhausted
                 recommendationRadioSession?.remember(batch.evidence)
                 _ = recommendationRadioSession?.replaceReservoir(
                     batch.reservoirCandidates,

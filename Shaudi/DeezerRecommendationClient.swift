@@ -86,6 +86,11 @@ nonisolated struct DeezerRecommendationClient: Sendable {
         }
     }
 
+    /// The artist's own most played songs, for stations whose listener wants more of their seed artists.
+    func topTracks(for artist: Artist, limit: Int = 100) async throws -> [RecommendationChannelItem] {
+        try await rows(path: "artist/\(artist.id)/top", query: ["limit": String(limit)]).compactMap(Self.item(from:))
+    }
+
     // Tracks two to four of each related artist: the top track is usually the hit everyone
     // already knows, and Radio is meant to find the next ones. The artists are queried
     // together and whatever has arrived when the deadline passes is returned, so a slow

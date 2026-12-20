@@ -27,6 +27,12 @@ private enum RadioWords {
     static func taste(_ v: Double) -> String { pick(v, ["Song first", "Mostly the song", "Even", "Leans on you", "All you"]) }
     static func discovery(_ v: Double) -> String { pick(v, ["Familiar names", "Mostly known", "A mix", "Newer names", "Deep cuts"]) }
     static func variety(_ v: Double) -> String { pick(v, ["Tight", "Cohesive", "Varied", "Wide", "Always fresh"]) }
+    static func seedArtists(_ v: Double) -> String {
+        let percent = "\(Int((v * 100).rounded()))%"
+        if v < 0.005 { return percent + " · Never" }
+        if v >= 0.995 { return percent + " · Only them" }
+        return percent + " · " + pick(v, ["Other artists", "Mostly others", "Balanced", "More of them", "Mostly them"])
+    }
     static func influence(_ v: Double) -> String { v < 0.03 ? "Off" : pick(v, ["Light", "Light", "Standard", "Strong", "Maximum"]) }
     private static func pick(_ v: Double, _ words: [String]) -> String { words[min(words.count - 1, Int(max(0, min(v, 0.999)) * Double(words.count)))] }
 }
@@ -34,6 +40,8 @@ private enum RadioWords {
 struct RadioTuningControls: View {
     @Binding var tuning: RadioTuning
     var availability: RadioAvailability
+    /// Shown under Seed artists, e.g. when a 100% station has played everything its artists offer.
+    var seedArtistNote: String?
     /// Called with the preset name when a preset is chosen, for haptics and the caller's own bookkeeping.
     var onPreset: ((RadioPreset) -> Void)?
 
@@ -41,10 +49,11 @@ struct RadioTuningControls: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    init(tuning: Binding<RadioTuning>, availability: RadioAvailability = RadioAvailability(), startsExpanded: Bool = false, onPreset: ((RadioPreset) -> Void)? = nil) {
+    init(tuning: Binding<RadioTuning>, availability: RadioAvailability = RadioAvailability(), seedArtistNote: String? = nil, startsExpanded: Bool = false, onPreset: ((RadioPreset) -> Void)? = nil) {
         _tuning = tuning
         self.availability = availability
         self.onPreset = onPreset
+        self.seedArtistNote = seedArtistNote
         _showsAdvanced = State(initialValue: startsExpanded)
     }
 
@@ -60,6 +69,9 @@ struct RadioTuningControls: View {
                        value: $tuning.discovery, word: RadioWords.discovery(tuning.discovery))
                 slider("Variety", hint: "How often the same artist or sound may come back.",
                        value: $tuning.variety, word: RadioWords.variety(tuning.variety))
+                slider("Seed artists", hint: "Lower steers toward other artists; higher plays more of the artists this station began with.",
+                       value: $tuning.seedArtistPreference, word: RadioWords.seedArtists(tuning.seedArtistPreference),
+                       note: seedArtistNote)
             }
             advanced
         }
