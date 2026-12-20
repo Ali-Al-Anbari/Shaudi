@@ -16,8 +16,10 @@ final class LocalSearchIndexCache: ObservableObject {
 
     /// Bumped whenever the index is replaced (a library change, or aliases arriving), so an open search re-runs.
     @Published private(set) var revision = 0
+    private(set) var fullRebuildCount = 0
     private(set) var index = LocalSearchIndex(tracks: [], playlists: [], stations: [])
     private var signature: Int?
+    private var playCountSignature: Int?
     private var aliases: [String: [String]] = [:]
     private var aliasedNames: Set<String> = []
     private var latest: (tracks: [SearchTrackInput], playlists: [SearchPlaylistInput], stations: [SearchStationInput])?
@@ -43,8 +45,34 @@ final class LocalSearchIndexCache: ObservableObject {
         for playlist in playlistInputs { hasher.combine(playlist.id); hasher.combine(playlist.name); hasher.combine(playlist.songCount) }
         for station in stationInputs { hasher.combine(station.id); hasher.combine(station.name); hasher.combine(station.seedTitles) }
         let newSignature = hasher.finalize()
-        guard newSignature != signature else { return }
+
+        var popularityHasher = Hasher()
+        for track in trackInputs { popularityHasher.combine(track.id); popularityHasher.combine(track.playCount) }
+        let newPlayCountSignature = popularityHasher.finalize()
+
+        if newSignature == signature {
+            guard newPlayCountSignature != playCountSignature else { return }
+            playCountSignature = newPlayCountSignature
+            latest = (trackInputs, playlistInputs, stationInputs)
+            var trackPlays: [PersistentIdentifier: Int] = [:]
+            trackPlays.reserveCapacity(trackInputs.count)
+            var artistPlays: [String: Int] = [:]
+            for track in trackInputs {
+                trackPlays[track.id] = track.playCount
+                if let artist = track.artist, !artist.isEmpty {
+                    for name in LocalSearchIndex.artistNames(in: artist) {
+                        let key = SearchFold.fold(name)
+                        if !key.isEmpty { artistPlays[key, default: 0] += track.playCount }
+                    }
+                }
+            }
+            index.updatePopularity(trackPlayCounts: trackPlays, artistPlayCounts: artistPlays)
+            revision += 1
+            return
+        }
+
         signature = newSignature
+        playCountSignature = newPlayCountSignature
         latest = (trackInputs, playlistInputs, stationInputs)
         rebuild()
     }
@@ -59,6 +87,7 @@ final class LocalSearchIndexCache: ObservableObject {
             }.value
             guard let self, !Task.isCancelled else { return }
             index = built
+            fullRebuildCount += 1
             revision += 1
             await loadAliases(for: latest.tracks)
         }

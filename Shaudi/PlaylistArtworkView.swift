@@ -16,10 +16,13 @@ struct PlaylistArtworkView: View {
 
     private var activeCustomCover: PlaylistCoverMedia? {
         guard let artworkID = playlist.artworkID else { return nil }
+        if let cached = ArtworkStorage.cachedPlaylistCover(for: artworkID) {
+            return cached
+        }
         if loadedArtworkID == artworkID, let loadedCover {
             return loadedCover
         }
-        return ArtworkStorage.cachedPlaylistCover(for: artworkID)
+        return nil
     }
 
     private var isAwaitingCustomCover: Bool {

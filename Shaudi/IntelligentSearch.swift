@@ -396,15 +396,36 @@ nonisolated struct LocalSearchIndex: Sendable {
         let title: String
         let subtitle: String
         let fields: [PreparedField]
-        let popularity: Double
+        var popularity: Double
         let artworkTrack: PersistentIdentifier?
         var nameLength: Int { fields.first?.folded.count ?? 0 }
     }
 
-    private let documents: [Document]
+    private var documents: [Document]
     let signature: Int
 
     var count: Int { documents.count }
+
+    /// Refreshes song and artist popularity tie-breakers in O(N) without rebuilding folded search tokens.
+    mutating func updatePopularity(
+        trackPlayCounts: [PersistentIdentifier: Int],
+        artistPlayCounts: [String: Int]
+    ) {
+        for index in documents.indices {
+            switch documents[index].ref {
+            case let .song(id):
+                if let plays = trackPlayCounts[id] {
+                    documents[index].popularity = Double(plays)
+                }
+            case let .artist(key):
+                if let plays = artistPlayCounts[key] {
+                    documents[index].popularity = Double(plays)
+                }
+            case .playlist, .station:
+                break
+            }
+        }
+    }
 
     /// `aliases` maps a folded artist name to other names the same artist is known by (a local dataset, never the network).
     init(

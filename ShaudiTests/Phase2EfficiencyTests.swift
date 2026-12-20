@@ -126,44 +126,56 @@ final class Phase2EfficiencyTests: XCTestCase {
         XCTAssertLessThan(linearMinMs, fullSortMs)
     }
 
-    // MARK: 3. Intelligent search does not rebuild index on playCount increments
+    // MARK: 3. Intelligent search refreshes popularity ranking live WITHOUT full index rebuild
 
-    func testLocalSearchIndexDoesNotRebuildWhenOnlyPlayCountChanges() async throws {
+    func testLocalSearchIndexRefreshesPopularityWithoutFullRebuild() async throws {
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: Track.self, Playlist.self, ListeningHistoryEntry.self, configurations: config)
         let context = ModelContext(container)
 
-        let track = Track(
-            title: "Midnight City",
-            youtubeURL: URL(string: "https://www.youtube.com/watch?v=dX3k_QDnzHE")!,
-            youtubeVideoID: "dX3k_QDnzHE",
-            channelTitle: "M83"
+        let trackA = Track(
+            title: "Starlight",
+            youtubeURL: URL(string: "https://www.youtube.com/watch?v=starA000001")!,
+            youtubeVideoID: "starA000001",
+            channelTitle: "Alpha"
         )
-        context.insert(track)
+        let trackB = Track(
+            title: "Starlight",
+            youtubeURL: URL(string: "https://www.youtube.com/watch?v=starB000002")!,
+            youtubeVideoID: "starB000002",
+            channelTitle: "Beta"
+        )
+        context.insert(trackA)
+        context.insert(trackB)
         try context.save()
 
         let cache = LocalSearchIndexCache.shared
-        let revBefore = cache.revision
-        cache.update(tracks: [track], playlists: [], stations: [])
-        for _ in 0..<40 where cache.revision == revBefore {
+        let rebuildsBefore = cache.fullRebuildCount
+        cache.update(tracks: [trackA, trackB], playlists: [], stations: [])
+        for _ in 0..<40 where cache.fullRebuildCount == rebuildsBefore {
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
-        let revAfterInitial = cache.revision
-        XCTAssertGreaterThan(revAfterInitial, revBefore)
+        let rebuildsAfterInitial = cache.fullRebuildCount
+        XCTAssertGreaterThan(rebuildsAfterInitial, rebuildsBefore)
 
-        // Incrementing playCount after finishing a song must NOT trigger an index rebuild.
-        track.playCount += 3
-        cache.update(tracks: [track], playlists: [], stations: [])
-        try? await Task.sleep(nanoseconds: 80_000_000)
-        XCTAssertEqual(cache.revision, revAfterInitial, "Play count changes must not trigger full search index rebuild")
+        // Initially tied on title/length -> alphabetical ("Alpha" before "Beta").
+        let initialHits = cache.index.search("Starlight")[.song] ?? []
+        XCTAssertEqual(initialHits.first?.ref, .song(trackA.persistentModelID))
 
-        // Real metadata edits (renaming title) MUST still rebuild.
-        track.title = "Midnight City (Live)"
-        cache.update(tracks: [track], playlists: [], stations: [])
-        for _ in 0..<40 where cache.revision == revAfterInitial {
+        // Playing trackB must refresh search popularity tie-breaking immediately WITHOUT a full index rebuild.
+        trackB.playCount += 12
+        cache.update(tracks: [trackA, trackB], playlists: [], stations: [])
+        XCTAssertEqual(cache.fullRebuildCount, rebuildsAfterInitial, "Play count changes must update popularity in-place without a full rebuild")
+        let updatedHits = cache.index.search("Starlight")[.song] ?? []
+        XCTAssertEqual(updatedHits.first?.ref, .song(trackB.persistentModelID), "Higher playCount must immediately lift ranking on tied matches")
+
+        // Real metadata edits (renaming title) MUST still trigger a full rebuild.
+        trackA.title = "Starlight (Live)"
+        cache.update(tracks: [trackA, trackB], playlists: [], stations: [])
+        for _ in 0..<40 where cache.fullRebuildCount == rebuildsAfterInitial {
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
-        XCTAssertGreaterThan(cache.revision, revAfterInitial)
+        XCTAssertGreaterThan(cache.fullRebuildCount, rebuildsAfterInitial)
     }
 
     // MARK: 4. Lyrics disk cache enforces budget across timing/ + preserves manual offsets + excludes caches from backup

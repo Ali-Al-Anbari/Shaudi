@@ -33,10 +33,13 @@ struct SongArtworkView<Placeholder: View>: View {
     private var activeCustomCover: TrackCoverMedia? {
         if let customCoverMedia { return customCoverMedia }
         guard let customCoverID else { return nil }
+        if let cached = ArtworkStorage.cachedTrackCover(for: customCoverID) {
+            return cached
+        }
         if loadedCustomCoverID == customCoverID, let loadedCustomCover {
             return loadedCustomCover
         }
-        return ArtworkStorage.cachedTrackCover(for: customCoverID)
+        return nil
     }
 
     private var isAwaitingCustomCover: Bool {

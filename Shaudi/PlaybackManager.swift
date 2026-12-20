@@ -446,8 +446,7 @@ final class PlaybackManager: ObservableObject {
         let requestID: UUID
         let track: Track?
         let player: AVPlayer
-        var startedAt: TimeInterval
-        var pendingTrackDuration: TimeInterval = 0
+        let startedAt: TimeInterval
     }
 
     private struct SuspendedPlaybackContext {
@@ -541,7 +540,6 @@ final class PlaybackManager: ObservableObject {
     private var playbackStalledObserver: NSObjectProtocol?
     private var playbackBoundaryObserver: Any?
     private var trimPreviewTimeObserver: (player: AVPlayer, token: Any)?
-    private var listeningCheckpointObserver: (player: AVPlayer, token: Any)?
     private var activeRequestID: UUID?
     private var lastReportedPlaybackRequestID: UUID?
     private var playbackOrigin: PlaybackOrigin?
@@ -4027,8 +4025,6 @@ final class PlaybackManager: ObservableObject {
                 playbackRange: playbackRange,
                 requestID: requestID
             )
-        } else {
-            installListeningCheckpointObserver(on: player, requestID: requestID)
         }
 
         playbackEndObserver = NotificationCenter.default.addObserver(
@@ -6803,35 +6799,6 @@ final class PlaybackManager: ObservableObject {
         )
     }
 
-    private func checkpointActiveListeningPeriod(
-        for player: AVPlayer,
-        requestID: UUID
-    ) {
-        guard
-            var period = activeListeningPeriod,
-            period.requestID == requestID,
-            period.player === player
-        else {
-            return
-        }
-
-        let currentMediaTime = player.currentTime().seconds
-        guard currentMediaTime.isFinite, currentMediaTime >= period.startedAt else {
-            return
-        }
-
-        // Persist the ListeningHistoryEntry checkpoint without mutating SwiftData Track mid-song
-        // (avoiding 30s @Query cascades across mounted root tabs). Pending Track duration is
-        // flushed losslessly on pause, seek, background, track completion, or stop.
-        listeningHistoryRecorder?.checkpoint(
-            requestID: requestID,
-            mediaTime: currentMediaTime
-        )
-        period.pendingTrackDuration += currentMediaTime - period.startedAt
-        period.startedAt = currentMediaTime
-        activeListeningPeriod = period
-    }
-
     private func finishActiveListeningPeriod() {
         guard let activeListeningPeriod else {
             return
@@ -6840,20 +6807,16 @@ final class PlaybackManager: ObservableObject {
         self.activeListeningPeriod = nil
 
         let finishedAt = activeListeningPeriod.player.currentTime().seconds
-        let tailDelta: TimeInterval
-        if finishedAt.isFinite, finishedAt >= activeListeningPeriod.startedAt {
-            listeningHistoryRecorder?.closeSegment(
-                requestID: activeListeningPeriod.requestID,
-                mediaTime: finishedAt
-            )
-            tailDelta = finishedAt - activeListeningPeriod.startedAt
-        } else {
-            tailDelta = 0
+        guard finishedAt.isFinite, finishedAt >= activeListeningPeriod.startedAt else {
+            return
         }
 
-        let totalDelta = activeListeningPeriod.pendingTrackDuration + tailDelta
-        if let track = activeListeningPeriod.track, totalDelta > 0 {
-            track.totalListenedDuration += totalDelta
+        listeningHistoryRecorder?.closeSegment(
+            requestID: activeListeningPeriod.requestID,
+            mediaTime: finishedAt
+        )
+        if let track = activeListeningPeriod.track {
+            track.totalListenedDuration += finishedAt - activeListeningPeriod.startedAt
             scheduleGenreLookupIfNeeded(for: track)
         }
     }
@@ -7096,7 +7059,6 @@ final class PlaybackManager: ObservableObject {
             pendingListeningHistoryOutcome = nil
         }
         removeTrimPreviewTimeObserver()
-        removeListeningCheckpointObserver()
 
         if let playbackEndObserver {
             NotificationCenter.default.removeObserver(playbackEndObserver)
@@ -7156,46 +7118,6 @@ final class PlaybackManager: ObservableObject {
 #if DEBUG
         recommendationLog("personalization profile refreshed")
 #endif
-    }
-
-    private func installListeningCheckpointObserver(
-        on player: AVPlayer,
-        requestID: UUID
-    ) {
-        removeListeningCheckpointObserver()
-        let interval = CMTime(
-            seconds: ListeningHistoryPolicy.checkpointInterval,
-            preferredTimescale: 600
-        )
-        let managerReference = WeakReference(self)
-        let token = player.addPeriodicTimeObserver(
-            forInterval: interval,
-            queue: .main
-        ) { _ in
-            Task { @MainActor in
-                guard
-                    let self = managerReference.value,
-                    self.isActive(requestID),
-                    self.player === player,
-                    player.timeControlStatus == .playing,
-                    self.activeListeningPeriod?.requestID == requestID
-                else {
-                    return
-                }
-                self.checkpointActiveListeningPeriod(for: player, requestID: requestID)
-            }
-        }
-        listeningCheckpointObserver = (player, token)
-    }
-
-    private func removeListeningCheckpointObserver() {
-        guard let listeningCheckpointObserver else {
-            return
-        }
-        listeningCheckpointObserver.player.removeTimeObserver(
-            listeningCheckpointObserver.token
-        )
-        self.listeningCheckpointObserver = nil
     }
 
     private func isActive(_ requestID: UUID) -> Bool {

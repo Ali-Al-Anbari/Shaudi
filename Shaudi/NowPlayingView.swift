@@ -723,7 +723,9 @@ struct NowPlayingView: View {
                 }
 
                 let coverID = track.customCoverID ?? UUID()
-                try ArtworkStorage.saveTrackCover(data: data, for: coverID)
+                try await Task.detached(priority: .userInitiated) {
+                    try ArtworkStorage.saveTrackCover(data: data, for: coverID)
+                }.value
                 track.customCoverID = coverID
                 reloadCustomCover()
                 reloadAdjacentPages()
