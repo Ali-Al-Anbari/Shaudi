@@ -436,4 +436,227 @@ final class RecommendationIdentityTests: XCTestCase {
         XCTAssertNotNil(RecommendationService().youtubeScore(result, target: target))
     }
 
+    func testCollaborativeArtistCreditParsingProtectsBandsAndGeneralizesFormats() {
+        // Explicit collaboration formats
+        let wSlash = RecommendationEngine.parseArtistCredit("Lil Peep w/ Yung Bruh")
+        XCTAssertTrue(wSlash.isExplicitCollaboration)
+        XCTAssertEqual(wSlash.explicitArtists, ["Lil Peep", "Yung Bruh"])
+
+        let feat = RecommendationEngine.parseArtistCredit("Drake feat. Rihanna")
+        XCTAssertEqual(feat.explicitArtists, ["Drake", "Rihanna"])
+
+        let xCollab = RecommendationEngine.parseArtistCredit("Lil Peep x Lil Tracy")
+        XCTAssertEqual(xCollab.explicitArtists, ["Lil Peep", "Lil Tracy"])
+
+        let bracketed = RecommendationEngine.parseArtistCredit("Lil Peep (feat. Yung Bruh & Lil Tracy)")
+        XCTAssertEqual(bracketed.explicitArtists, ["Lil Peep", "Yung Bruh", "Lil Tracy"])
+
+        let withProd = RecommendationEngine.parseArtistCredit("Lil Peep w/ Yung Bruh (prod. Nedarb)")
+        XCTAssertEqual(withProd.explicitArtists, ["Lil Peep", "Yung Bruh"])
+
+        // Display metadata normalization preserves full collaborative artist credit
+        let normalized = MusicMetadataNormalizer.normalize(
+            title: "Lil Peep w/ Yung Bruh - White Tee (Official Video)",
+            channel: "Lil Peep"
+        )
+        XCTAssertEqual(normalized.artist, "Lil Peep w/ Yung Bruh")
+        XCTAssertEqual(normalized.title, "White Tee")
+
+        // Legitimate bands: never marked as explicit collaborations
+        for band in [
+            "Simon & Garfunkel",
+            "Hall & Oates",
+            "Florence + The Machine",
+            "Tyler, The Creator",
+            "Mumford & Sons",
+            "Nick Cave & The Bad Seeds",
+            "Of Monsters and Men",
+            "Sleeping with Sirens",
+            "Lil Nas X"
+        ] {
+            let parsed = RecommendationEngine.parseArtistCredit(band)
+            XCTAssertFalse(parsed.isExplicitCollaboration, "\(band) must not be treated as an explicit collaboration")
+        }
+
+        // Collective band patterns are also protected from fallback splitting
+        for collective in ["Tyler, The Creator", "Florence + The Machine", "Nick Cave & The Bad Seeds", "Mumford & Sons", "Of Monsters and Men"] {
+            let parsed = RecommendationEngine.parseArtistCredit(collective)
+            XCTAssertFalse(parsed.hasFallbackSplit, "\(collective) must be protected from fallback split")
+            XCTAssertEqual(RecommendationEngine.leadArtist(collective), collective)
+        }
+    }
+
+    func testCollaborativeSeedDrawsRecommendationsFromBothIndividualArtists() async throws {
+        let peepMBID = UUID()
+        let bruhMBID = UUID()
+        let whiteTeeMBID = UUID()
+        let peepRadioRec = UUID()
+        let bruhRadioRec = UUID()
+
+        actor QueryLog {
+            var deezerQueries: [[String]] = []
+            var radioMBIDs: [UUID] = []
+            func addDeezer(_ names: [String]) { deezerQueries.append(names) }
+            func addRadio(_ id: UUID) { radioMBIDs.append(id) }
+        }
+        let log = QueryLog()
+
+        let services = RecommendationEngineServices(
+            artistProfile: { _ in nil },
+            recordingSearch: { query in
+                if query.lowercased().contains("lil peep") && query.lowercased().contains("white tee") {
+                    return [ListenBrainzSimilarRecording(
+                        recordingMBID: whiteTeeMBID,
+                        title: "White Tee",
+                        artist: "Lil Peep & Yung Bruh",
+                        artistMBIDs: [peepMBID, bruhMBID],
+                        score: 100
+                    )]
+                }
+                return []
+            },
+            recordingLookup: { _, _ in nil },
+            similarRecordings: { mbid, _ in
+                guard mbid == whiteTeeMBID else { return [] }
+                return [ListenBrainzSimilarRecording(recordingMBID: UUID(), title: "Witchblades", artist: "Lil Peep", artistMBIDs: [peepMBID], score: 90)]
+            },
+            artistRadio: { mbid in
+                await log.addRadio(mbid)
+                if mbid == peepMBID { return [ListenBrainzRadioRecording(recordingMBID: peepRadioRec, artistMBID: nil, artistName: "Brennan Savage", listenCount: 100)] }
+                if mbid == bruhMBID { return [ListenBrainzRadioRecording(recordingMBID: bruhRadioRec, artistMBID: nil, artistName: "Black Kray", listenCount: 95)] }
+                return []
+            },
+            recordingMetadata: { _ in
+                [
+                    peepRadioRec: ListenBrainzRecordingMetadata(json: [
+                        "recording": ["name": "Look at Me Now"],
+                        "artist": ["name": "Brennan Savage", "artists": [["country": "US", "begin_year": 2017]]],
+                        "tag": ["artist": [["tag": "emo rap"]]]
+                    ])!,
+                    bruhRadioRec: ListenBrainzRecordingMetadata(json: [
+                        "recording": ["name": "Hydrocodone"],
+                        "artist": ["name": "Black Kray", "artists": [["country": "US", "begin_year": 2015]]],
+                        "tag": ["artist": [["tag": "cloud rap"]]]
+                    ])!
+                ]
+            },
+            deezerArtist: { names, _ in
+                await log.addDeezer(names)
+                if names.contains("Lil Peep") { return .init(id: 101, name: "Lil Peep") }
+                if names.contains("Yung Bruh") { return .init(id: 202, name: "Yung Bruh") }
+                return nil
+            },
+            deezerRadio: { artist, _ in
+                if artist.id == 101 {
+                    return [
+                        RecommendationChannelItem(artist: "Lil Peep", title: "White Tee"), // seed itself — must be excluded
+                        RecommendationChannelItem(artist: "Juice WRLD", title: "Lean Wit Me")
+                    ]
+                }
+                if artist.id == 202 {
+                    return [RecommendationChannelItem(artist: "Lil Tracy", title: "Heart")]
+                }
+                return []
+            },
+            deezerRelated: { _ in [] },
+            fatigue: { Array(repeating: (0, 0), count: $0.count) },
+            resourcePolicy: { RecommendationResourcePolicy(isLowPowerMode: false, thermalState: .nominal) }
+        )
+
+        let tempCache = RecommendationChannelCache(
+            fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("collab-test-\(UUID().uuidString).json")
+        )
+        let engine = RecommendationEngine(
+            services: services,
+            cache: tempCache,
+            budget: 3,
+            hybrid: RecommendationHybridProvider(mode: { .off }),
+            acoustic: nil,
+            graph: nil
+        )
+
+        let tracks = try await engine.candidates(artist: "Lil Peep w/ Yung Bruh", title: "White Tee", limit: 10)
+        let artists = Set(tracks.map { $0.artist })
+
+        XCTAssertTrue(artists.contains("Brennan Savage") || artists.contains("Juice WRLD"), "Expected recommendations from Lil Peep")
+        XCTAssertTrue(artists.contains("Black Kray") || artists.contains("Lil Tracy"), "Expected recommendations from Yung Bruh")
+        XCTAssertFalse(tracks.contains { $0.title == "White Tee" }, "Seed track itself must be excluded")
+
+        let deezerQueries = await log.deezerQueries
+        XCTAssertFalse(deezerQueries.flatMap { $0 }.contains("Lil Peep w/ Yung Bruh"), "Explicit collaboration should not waste a Deezer lookup on the unsplit w/ string")
+        let radioMBIDs = await log.radioMBIDs
+        XCTAssertEqual(Set(radioMBIDs), Set([peepMBID, bruhMBID]))
+    }
+
+    func testLegitimateBandResolvesIntactWithoutExtraRequests() async throws {
+        let bandMBID = UUID()
+        let songMBID = UUID()
+
+        actor QueryLog {
+            var deezerQueries: [[String]] = []
+            var profileQueries: [String] = []
+            func addDeezer(_ names: [String]) { deezerQueries.append(names) }
+            func addProfile(_ name: String) { profileQueries.append(name) }
+        }
+        let log = QueryLog()
+
+        let services = RecommendationEngineServices(
+            artistProfile: { name in
+                await log.addProfile(name)
+                return nil
+            },
+            recordingSearch: { query in
+                if query.contains("Simon & Garfunkel") {
+                    return [ListenBrainzSimilarRecording(
+                        recordingMBID: songMBID,
+                        title: "The Sound of Silence",
+                        artist: "Simon & Garfunkel",
+                        artistMBIDs: [bandMBID],
+                        score: 100
+                    )]
+                }
+                return []
+            },
+            recordingLookup: { _, _ in nil },
+            similarRecordings: { _, _ in
+                [ListenBrainzSimilarRecording(recordingMBID: UUID(), title: "Landslide", artist: "Fleetwood Mac", artistMBIDs: nil, score: 95)]
+            },
+            artistRadio: { _ in [] },
+            recordingMetadata: { _ in [:] },
+            deezerArtist: { names, _ in
+                await log.addDeezer(names)
+                if names.contains("Simon & Garfunkel") { return .init(id: 555, name: "Simon & Garfunkel") }
+                return nil
+            },
+            deezerRadio: { artist, _ in
+                guard artist.id == 555 else { return [] }
+                return [RecommendationChannelItem(artist: "Cat Stevens", title: "Wild World")]
+            },
+            deezerRelated: { _ in [] },
+            fatigue: { Array(repeating: (0, 0), count: $0.count) },
+            resourcePolicy: { RecommendationResourcePolicy(isLowPowerMode: false, thermalState: .nominal) }
+        )
+
+        let tempCache = RecommendationChannelCache(
+            fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("band-test-\(UUID().uuidString).json")
+        )
+        let engine = RecommendationEngine(
+            services: services,
+            cache: tempCache,
+            budget: 3,
+            hybrid: RecommendationHybridProvider(mode: { .off }),
+            acoustic: nil,
+            graph: nil
+        )
+
+        let tracks = try await engine.candidates(artist: "Simon & Garfunkel", title: "The Sound of Silence", limit: 10)
+        XCTAssertTrue(tracks.contains { $0.artist == "Cat Stevens" })
+        XCTAssertTrue(tracks.contains { $0.artist == "Fleetwood Mac" })
+
+        let deezerQueries = await log.deezerQueries
+        XCTAssertEqual(deezerQueries, [["Simon & Garfunkel"]], "Legitimate band must resolve in one query without splitting into Simon / Garfunkel")
+        let profileQueries = await log.profileQueries
+        XCTAssertTrue(profileQueries.isEmpty, "No fallback MusicBrainz profile queries should fire when band resolves intact")
+    }
+
 }

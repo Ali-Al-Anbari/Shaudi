@@ -203,6 +203,7 @@ private struct SyncedLyricsView: View {
     let fixedTime: TimeInterval?
 
     @StateObject private var playhead = LyricsPlayhead()
+    @ObservedObject private var appearanceSettings = AppearanceSettings.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isManual = false
     @State private var resumeTask: Task<Void, Never>?
@@ -313,6 +314,7 @@ private struct SyncedLyricsView: View {
         } label: {
             LyricLine(
                 line: line, isActive: active, distance: distance, isWordSynced: document.syncKind == .wordSynced,
+                accentColor: appearanceSettings.primaryColor,
                 playback: playback, controller: controller, isPlaying: isPlaying, seekToken: seekToken, fixedTime: fixedTime
             )
             .frame(maxWidth: .infinity, alignment: line.isRTL ? .trailing : .leading)
@@ -419,6 +421,7 @@ private struct LyricLine: View {
     let isActive: Bool
     let distance: Int?
     let isWordSynced: Bool
+    let accentColor: Color
     let playback: PlaybackManager
     let controller: LyricsController
     let isPlaying: Bool
@@ -432,11 +435,11 @@ private struct LyricLine: View {
     var body: some View {
         Group {
             if isActive, isWordSynced, line.hasWordTimings {
-                ActiveWordLine(line: line, playback: playback, controller: controller, isPlaying: isPlaying, seekToken: seekToken, fixedTime: fixedTime, size: Self.size)
+                ActiveWordLine(line: line, accentColor: accentColor, playback: playback, controller: controller, isPlaying: isPlaying, seekToken: seekToken, fixedTime: fixedTime, size: Self.size)
             } else {
                 Text(line.text)
                     .font(ShaudiTheme.bodyFont(size: Self.size, relativeTo: .title).weight(.bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(isActive ? accentColor : .white)
                     .multilineTextAlignment(line.isRTL ? .trailing : .leading)
             }
         }
@@ -461,6 +464,7 @@ private struct LyricLine: View {
 /// The line being sung: each word fills as it is sung. Only this view redraws at animation rate, and only while playing.
 private struct ActiveWordLine: View {
     let line: LyricsLine
+    let accentColor: Color
     let playback: PlaybackManager
     let controller: LyricsController
     let isPlaying: Bool
@@ -473,7 +477,7 @@ private struct ActiveWordLine: View {
             let lyricTime = (fixedTime ?? playback.currentPlaybackTime).flatMap { controller.timelineSnapshot(atVideoTime: $0)?.lyricTime } ?? 0
             WordFlow(isRTL: line.isRTL, spacing: size * 0.27, lineSpacing: 2) {
                 ForEach(line.words) { word in
-                    WordFill(text: word.text, progress: word.progress(atLyricTime: lyricTime), isRTL: line.isRTL, size: size)
+                    WordFill(text: word.text, progress: word.progress(atLyricTime: lyricTime), isRTL: line.isRTL, size: size, accentColor: accentColor)
                         .layoutValue(key: WordGapKey.self, value: !word.trailingWhitespace.isEmpty)
                 }
             }
@@ -487,6 +491,7 @@ private struct WordFill: View {
     let progress: Double
     let isRTL: Bool
     let size: CGFloat
+    let accentColor: Color
 
     private static let feather = 0.35
 
@@ -496,13 +501,13 @@ private struct WordFill: View {
             .font(font)
             .foregroundStyle(.white.opacity(0.42))
             .overlay {
-                Text(text).font(font).foregroundStyle(.white)
+                Text(text).font(font).foregroundStyle(accentColor)
                     .mask(
                         LinearGradient(
                             stops: stops, startPoint: isRTL ? .trailing : .leading, endPoint: isRTL ? .leading : .trailing
                         )
                     )
-                    .shadow(color: ShaudiTheme.accent.opacity(0.55 * glow), radius: 9)
+                    .shadow(color: accentColor.opacity(0.55 * glow), radius: 9)
             }
             .offset(y: -1.5 * glow)
     }

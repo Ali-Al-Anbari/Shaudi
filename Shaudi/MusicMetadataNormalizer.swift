@@ -237,7 +237,7 @@ nonisolated enum MusicMetadataNormalizer {
 
     private static func containsCollaborator(_ credit: String, _ artist: String) -> Bool {
         let parts = credit
-            .replacingOccurrences(of: #"(?i)\s+(?:feat\.?|ft\.?|featuring|x|with|and|vs\.?)\s+|\s*[,&+×،]\s*"#, with: "|", options: .regularExpression)
+            .replacingOccurrences(of: #"(?i)\s+(?:feat\.?|ft\.?|featuring|x|with|and|vs\.?|w\.)\s+|\s+w/\s*|\s*[,&+×،]\s*"#, with: "|", options: .regularExpression)
             .split(separator: "|").map(String.init)
         return parts.count > 1 && parts.contains { sameArtist($0, artist) }
     }

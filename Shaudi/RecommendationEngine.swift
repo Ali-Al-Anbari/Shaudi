@@ -290,8 +290,23 @@ nonisolated struct RecommendationEngine: Sendable {
     // Weights follow the measured usefulness of each channel for the seeds in the benchmark.
     static let weights: [String: Double] = [
         "lb_rec_180": 1.35, "lb_rec_7500": 1.15, "lb_rec_9000": 1.15, "lb_rec_mlhd": 1.15,
-        "lb_radio_artist": 1.00, "deezer_radio": 0.95, "deezer_related": 0.90
+        "lb_radio_artist": 1.00, "lb_radio_collab": 0.85,
+        "deezer_radio": 0.95, "deezer_radio_collab": 0.80, "deezer_related": 0.90
     ]
+
+    struct ParsedArtistCredit: Equatable, Sendable {
+        let original: String
+        /// Unambiguous collaboration split (`w/`, `feat.`, `ft.`, `featuring`, ` x `, ` × `).
+        /// Contains > 1 entries only when an explicit collaboration separator was present.
+        let explicitArtists: [String]
+        /// Conservative fallback split that also separates ambiguous joiners (`&`, `+`, `,`, `and`, `with`, `vs.`, `/`, `،`)
+        /// when they do not resemble a single band/group name (e.g. "X & The Y", "Tyler, The Creator", "Mumford & Sons").
+        /// Used only when full-name resolution finds no match, so legitimate bands resolve intact with zero extra requests.
+        let fallbackArtists: [String]
+
+        var isExplicitCollaboration: Bool { explicitArtists.count > 1 }
+        var hasFallbackSplit: Bool { fallbackArtists.count > 1 }
+    }
 
     private struct Channel {
         let name: String
@@ -300,7 +315,7 @@ nonisolated struct RecommendationEngine: Sendable {
 
     private struct Identity {
         var aliases: [String]
-        var artistMBID: UUID?
+        var artistMBIDs: [UUID]
         var recordingMBIDs: [UUID]
         var features: RecommendationCandidateFeatures
     }
@@ -474,10 +489,12 @@ nonisolated struct RecommendationEngine: Sendable {
     private static let graceSeconds = 0.8
 
     private func buildPool(artist: String, title: String) async throws -> (pool: [RecommendationPoolEntry], seed: Identity) {
+        let parsed = Self.parseArtistCredit(artist)
+        let initialAliases = parsed.isExplicitCollaboration ? ([artist] + parsed.explicitArtists) : [artist]
         // Identity resolution can be slow for seeds ListenBrainz cannot place (it falls back to
         // MusicBrainz at one request a second), and Deezer needs none of it, so both start now.
-        let identityTask = Task(priority: .utility) { try await self.resolveIdentity(artist: artist, title: title) }
-        var identity = Identity(aliases: [artist], artistMBID: nil, recordingMBIDs: [], features: .init())
+        let identityTask = Task(priority: .utility) { try await self.resolveIdentity(artist: artist, title: title, parsed: parsed) }
+        var identity = Identity(aliases: initialAliases, artistMBIDs: [], recordingMBIDs: [], features: .init())
         var channels: [Channel] = []
         var arrived = 0
 
@@ -489,7 +506,7 @@ nonisolated struct RecommendationEngine: Sendable {
                     return .listenBrainz(found, seedFeatures)
                 }
                 group.addTask(priority: .utility) {
-                    .deezer(await self.deezer(artist: artist, title: title, aliases: {
+                    .deezer(await self.deezer(artist: artist, title: title, parsed: parsed, aliases: {
                         (try? await identityTask.value.aliases) ?? []
                     }))
                 }
@@ -529,7 +546,7 @@ nonisolated struct RecommendationEngine: Sendable {
         identityTask.cancel()
         if let resolved = try? await identityTask.value {
             identity = Identity(
-                aliases: resolved.aliases, artistMBID: resolved.artistMBID,
+                aliases: resolved.aliases, artistMBIDs: resolved.artistMBIDs,
                 recordingMBIDs: resolved.recordingMBIDs, features: Self.merged(identity.features, resolved.features)
             )
         }
@@ -553,61 +570,154 @@ nonisolated struct RecommendationEngine: Sendable {
     // Finds the seed recording (and so its artist) with one search. MusicBrainz, which is
     // limited to a request a second, joins only when it is needed: a native-script name
     // that needs its Latin alias, or a seed the search could not place.
-    private func resolveIdentity(artist: String, title: String) async throws -> Identity {
-        var recordings = (try? await findRecordings(names: [artist], title: title)) ?? []
-        var profile: MusicBrainzArtistProfile?
-        if recordings.isEmpty || !Self.isLatin(artist) {
-            profile = (try? await services.artistProfile(artist)) ?? nil
-        }
-        try Task.checkCancellation()
+    // For explicit collaborations ("Lil Peep w/ Yung Bruh"), resolves the individual artists directly;
+    // for ambiguous joiners ("Simon & Garfunkel" vs "Lil Peep & Yung Bruh"), tries the full name first
+    // so legitimate band names resolve intact with zero extra requests, falling back to individual artists only on miss.
+    private func resolveIdentity(artist: String, title: String, parsed: ParsedArtistCredit) async throws -> Identity {
+        let initialSearchNames = parsed.isExplicitCollaboration ? parsed.explicitArtists : [artist]
+        let acceptNames = parsed.isExplicitCollaboration
+            ? ([artist] + parsed.explicitArtists)
+            : (parsed.hasFallbackSplit ? ([artist] + parsed.fallbackArtists) : [artist])
 
-        var aliases = [artist]
-        if let profile { aliases += profile.aliases }
-        var seen = Set<String>()
-        aliases = aliases.filter { seen.insert(SongNormalization.text($0)).inserted }
+        var recordings = (try? await findRecordings(queryNames: initialSearchNames, acceptNames: acceptNames, title: title)) ?? []
+        var profiles: [MusicBrainzArtistProfile] = []
+        var resolvedCollaborators = parsed.isExplicitCollaboration ? parsed.explicitArtists : [artist]
+
+        if parsed.isExplicitCollaboration {
+            // Check how many distinct collaborator MBIDs the matched recording already gave us for free.
+            let recordingArtistMBIDs = Self.uniqueMBIDs(from: recordings)
+            if recordings.isEmpty || recordingArtistMBIDs.isEmpty {
+                for name in parsed.explicitArtists.prefix(2) {
+                    if let profile = try? await services.artistProfile(name) {
+                        profiles.append(profile)
+                    }
+                    try Task.checkCancellation()
+                }
+            } else if recordingArtistMBIDs.count < 2, let second = parsed.explicitArtists.dropFirst().first {
+                if let profile = try? await services.artistProfile(second) {
+                    profiles.append(profile)
+                }
+                try Task.checkCancellation()
+            }
+        } else {
+            if recordings.isEmpty || !Self.isLatin(artist) {
+                if let profile = try? await services.artistProfile(artist) {
+                    profiles.append(profile)
+                }
+            }
+            try Task.checkCancellation()
+
+            // Ambiguous joiner ("Lil Peep & Yung Bruh") missed as a single artist: fall back to individual collaborators.
+            if recordings.isEmpty, profiles.isEmpty, parsed.hasFallbackSplit {
+                resolvedCollaborators = parsed.fallbackArtists
+                recordings = (try? await findRecordings(
+                    queryNames: parsed.fallbackArtists,
+                    acceptNames: acceptNames,
+                    title: title
+                )) ?? []
+                let recMBIDs = Self.uniqueMBIDs(from: recordings)
+                if recordings.isEmpty || recMBIDs.isEmpty {
+                    for name in parsed.fallbackArtists.prefix(2) {
+                        if let profile = try? await services.artistProfile(name) {
+                            profiles.append(profile)
+                        }
+                        try Task.checkCancellation()
+                    }
+                } else if recMBIDs.count < 2, let second = parsed.fallbackArtists.dropFirst().first {
+                    if let profile = try? await services.artistProfile(second) {
+                        profiles.append(profile)
+                    }
+                    try Task.checkCancellation()
+                }
+            }
+        }
+
+        var aliases = [artist] + resolvedCollaborators
+        for profile in profiles { aliases += profile.aliases }
+        var seenAliases = Set<String>()
+        aliases = aliases.filter { seenAliases.insert(SongNormalization.text($0)).inserted }
 
         // A native-script title or artist often only resolves under its Latin alias.
         if recordings.isEmpty {
-            let latin = aliases.filter { Self.isLatin($0) && SongNormalization.text($0) != SongNormalization.text(artist) }
+            let existingKeys = Set(resolvedCollaborators.map(SongNormalization.text))
+            let latin = aliases.filter { Self.isLatin($0) && !existingKeys.contains(SongNormalization.text($0)) }
             if !latin.isEmpty {
-                recordings = (try? await findRecordings(names: Array(latin.prefix(2)), title: title)) ?? []
+                recordings = (try? await findRecordings(queryNames: Array(latin.prefix(2)), acceptNames: aliases, title: title)) ?? []
             }
         }
-        // The recording lookup costs a second or two at MusicBrainz's rate. When the artist is
+        // The recording lookup costs a second or two at MusicBrainz's rate. When an artist is
         // already known, ListenBrainz artist radio works without it, so it is kept only for
         // seeds nothing else could place.
-        if recordings.isEmpty, profile?.mbid == nil, let found = try? await services.recordingLookup(artist, title) {
-            recordings = [ListenBrainzSimilarRecording(recordingMBID: found.recordingMBID, title: title, artist: artist, artistMBIDs: [found.artistMBID], score: nil)]
+        let lookupArtist = resolvedCollaborators.first ?? artist
+        if recordings.isEmpty, profiles.isEmpty, let found = try? await services.recordingLookup(lookupArtist, title) {
+            recordings = [ListenBrainzSimilarRecording(recordingMBID: found.recordingMBID, title: title, artist: lookupArtist, artistMBIDs: [found.artistMBID], score: nil)]
         }
         try Task.checkCancellation()
 
+        var artistMBIDs: [UUID] = []
+        var seenMBIDs = Set<UUID>()
+        for mbid in Self.uniqueMBIDs(from: recordings) + profiles.map(\.mbid) {
+            if seenMBIDs.insert(mbid).inserted { artistMBIDs.append(mbid) }
+        }
+
         var features = RecommendationCandidateFeatures()
-        features.tags = (profile?.tags ?? []).prefix(8).map(SongNormalization.text)
-        features.country = profile?.country
+        var tagSet = Set<String>()
+        for profile in profiles {
+            for tag in profile.tags {
+                let norm = SongNormalization.text(tag)
+                if !norm.isEmpty, tagSet.insert(norm).inserted, features.tags.count < 8 {
+                    features.tags.append(norm)
+                }
+            }
+            features.country = features.country ?? profile.country
+        }
         return Identity(
             aliases: aliases,
-            artistMBID: profile?.mbid ?? recordings.compactMap { $0.artistMBIDs?.first }.first,
-            recordingMBIDs: recordings.compactMap(\.recordingMBID), features: features
+            artistMBIDs: Array(artistMBIDs.prefix(2)),
+            recordingMBIDs: recordings.compactMap(\.recordingMBID),
+            features: features
         )
     }
 
-    private func findRecordings(names: [String], title: String) async throws -> [ListenBrainzSimilarRecording] {
+    private static func uniqueMBIDs(from recordings: [ListenBrainzSimilarRecording]) -> [UUID] {
+        var seen = Set<UUID>()
+        var result: [UUID] = []
+        for rec in recordings {
+            for mbid in rec.artistMBIDs ?? [] where seen.insert(mbid).inserted {
+                result.append(mbid)
+            }
+        }
+        return result
+    }
+
+    private func findRecordings(
+        queryNames: [String],
+        acceptNames: [String],
+        title: String
+    ) async throws -> [ListenBrainzSimilarRecording] {
         var matches: [ListenBrainzSimilarRecording] = []
-        for name in names.prefix(2) {
-            matches = Self.matching(try await services.recordingSearch("\(name) \(title)"), artists: names, title: title)
+        for name in queryNames.prefix(2) {
+            matches = Self.matching(try await services.recordingSearch("\(name) \(title)"), artists: acceptNames, title: title)
             if !matches.isEmpty { break }
         }
         return matches
     }
 
-    /// Search rows that really are this song by this artist, deduplicated by recording.
+    /// Search rows that really are this song by this artist (or any individual collaborator), deduplicated by recording.
     static func matching(_ rows: [ListenBrainzSimilarRecording], artists names: [String], title: String) -> [ListenBrainzSimilarRecording] {
         let titleKey = SongNormalization.text(SongNormalization.displayTitle(title))
-        let artistKeys = Set(names.map { SongNormalization.text($0) })
+        let artistKeys = Set(names.flatMap { name -> [String] in
+            let parsed = parseArtistCredit(name)
+            return ([name] + parsed.explicitArtists).map(SongNormalization.text)
+        }.filter { !$0.isEmpty })
         var seen = Set<UUID>()
         return rows.filter { row in
-            SongNormalization.text(SongNormalization.displayTitle(row.title ?? "")) == titleKey
-                && artistKeys.contains(SongNormalization.text(leadArtist(row.artist ?? "")))
+            guard SongNormalization.text(SongNormalization.displayTitle(row.title ?? "")) == titleKey else { return false }
+            let rowArtist = row.artist ?? ""
+            let rowParsed = parseArtistCredit(rowArtist)
+            let rowKeys = ([rowArtist, leadArtist(rowArtist)] + rowParsed.explicitArtists + rowParsed.fallbackArtists)
+                .map(SongNormalization.text)
+            return rowKeys.contains { !($0.isEmpty) && artistKeys.contains($0) }
         }
         .filter { $0.recordingMBID.map { seen.insert($0).inserted } ?? false }
         .prefix(3).map { $0 }
@@ -640,9 +750,19 @@ nonisolated struct RecommendationEngine: Sendable {
             }
         }
 
-        async let radioRows: [ListenBrainzRadioRecording] = {
-            guard let artistMBID = identity.artistMBID else { return [] }
-            return (try? await self.services.artistRadio(artistMBID)) ?? []
+        async let radioBatches: [(Int, [ListenBrainzRadioRecording])] = {
+            let mbids = Array(identity.artistMBIDs.prefix(2))
+            guard !mbids.isEmpty else { return [] }
+            return await withTaskGroup(of: (Int, [ListenBrainzRadioRecording]).self) { group in
+                for (index, mbid) in mbids.enumerated() {
+                    group.addTask(priority: .utility) {
+                        (index, (try? await self.services.artistRadio(mbid)) ?? [])
+                    }
+                }
+                var collected: [(Int, [ListenBrainzRadioRecording])] = []
+                for await batch in group { collected.append(batch) }
+                return collected.sorted { $0.0 < $1.0 }
+            }
         }()
         // The recent window knows new releases; the long one has depth. Wider datasets are
         // only worth their requests when those two leave the pool thin.
@@ -650,11 +770,17 @@ nonisolated struct RecommendationEngine: Sendable {
         if Set(channels.flatMap(\.items).map { $0.artist + $0.title }).count < 25 {
             channels += await similar([1, 3])
         }
-        let radio = await radioRows
+        let radios = await radioBatches
+        let isCollaborativeRadio = radios.count > 1
+        let radioSlices: [(channelName: String, rows: [ListenBrainzRadioRecording])] = radios.map { index, rows in
+            let cap = isCollaborativeRadio ? (index == 0 ? 22 : 16) : 36
+            let name = index == 0 ? "lb_radio_artist" : "lb_radio_collab"
+            return (name, Array(rows.prefix(cap)))
+        }
 
         var wanted: [UUID] = []
         if let seedMBID { wanted.append(seedMBID) }
-        wanted += radio.prefix(36).map(\.recordingMBID)
+        for slice in radioSlices { wanted += slice.rows.map(\.recordingMBID) }
         if services.resourcePolicy().allowsOptionalChannels {
             wanted += channels.flatMap(\.items).prefix(30).compactMap(\.recordingMBID)
         }
@@ -673,11 +799,13 @@ nonisolated struct RecommendationEngine: Sendable {
             return item
         }
         channels = channels.map { Channel(name: $0.name, items: $0.items.map(labelled)) }
-        let radioItems = radio.prefix(36).compactMap { row -> RecommendationChannelItem? in
-            guard let found = metadata[row.recordingMBID] else { return nil }
-            return labelled(RecommendationChannelItem(artist: found.artist, title: found.title, recordingMBID: row.recordingMBID))
+        for slice in radioSlices {
+            let radioItems = slice.rows.compactMap { row -> RecommendationChannelItem? in
+                guard let found = metadata[row.recordingMBID] else { return nil }
+                return labelled(RecommendationChannelItem(artist: found.artist, title: found.title, recordingMBID: row.recordingMBID))
+            }
+            if !radioItems.isEmpty { channels.append(Channel(name: slice.channelName, items: radioItems)) }
         }
-        if !radioItems.isEmpty { channels.append(Channel(name: "lb_radio_artist", items: radioItems)) }
 
         var seedFeatures: RecommendationCandidateFeatures?
         if let seedMBID, let found = metadata[seedMBID] {
@@ -690,27 +818,72 @@ nonisolated struct RecommendationEngine: Sendable {
 
     // The artist name is tried first; a native-script seed that Deezer does not know by that
     // name waits for the aliases identity resolution finds and tries those.
-    private func deezer(artist: String, title: String, aliases: @Sendable () async -> [String]) async -> [Channel] {
+    // Explicit collaborations resolve up to two individual artists in parallel; ambiguous joiners
+    // try the full name first (protecting bands like "Simon & Garfunkel") and split only on miss.
+    private func deezer(
+        artist: String,
+        title: String,
+        parsed: ParsedArtistCredit,
+        aliases: @Sendable () async -> [String]
+    ) async -> [Channel] {
+        func resolveCollaborators(_ collaborators: [String]) async -> [DeezerRecommendationClient.Artist] {
+            let targets = Array(collaborators.prefix(2))
+            let resolved: [(Int, DeezerRecommendationClient.Artist?)] = await withTaskGroup(
+                of: (Int, DeezerRecommendationClient.Artist?).self
+            ) { group in
+                for (index, name) in targets.enumerated() {
+                    group.addTask(priority: .utility) {
+                        (index, try? await self.services.deezerArtist([name], title))
+                    }
+                }
+                var out: [(Int, DeezerRecommendationClient.Artist?)] = []
+                for await pair in group { out.append(pair) }
+                return out.sorted { $0.0 < $1.0 }
+            }
+            var seenIDs = Set<Int>()
+            return resolved.compactMap(\.1).filter { seenIDs.insert($0.id).inserted }
+        }
+
         var names = [artist]
-        var found = try? await services.deezerArtist(names, title)
-        if found == nil {
-            let extra = await aliases().filter { SongNormalization.text($0) != SongNormalization.text(artist) }
-            if !extra.isEmpty {
-                names += extra
-                found = try? await services.deezerArtist(names, title)
+        var resolvedArtists: [DeezerRecommendationClient.Artist] = []
+
+        if parsed.isExplicitCollaboration {
+            names += parsed.explicitArtists
+            resolvedArtists = await resolveCollaborators(parsed.explicitArtists)
+        } else {
+            if let found = try? await services.deezerArtist([artist], title) {
+                resolvedArtists = [found]
+            } else {
+                let extra = await aliases().filter { SongNormalization.text($0) != SongNormalization.text(artist) }
+                if !extra.isEmpty {
+                    names += extra
+                    if let found = try? await services.deezerArtist(names, title) {
+                        resolvedArtists = [found]
+                    }
+                }
+                if resolvedArtists.isEmpty, parsed.hasFallbackSplit {
+                    names += parsed.fallbackArtists
+                    resolvedArtists = await resolveCollaborators(parsed.fallbackArtists)
+                }
             }
         }
-        guard let deezerArtist = found else { return [] }
-        let seedKeys = Set(names.map(SongNormalization.text))
+
+        guard let primaryArtist = resolvedArtists.first else { return [] }
+        let secondaryArtist = resolvedArtists.dropFirst().first
+        let seedKeys = Set((names + resolvedArtists.map(\.name)).map(SongNormalization.text))
         let allowsRelated = services.resourcePolicy().allowsOptionalChannels
-        async let radio = try? services.deezerRadio(deezerArtist, seedKeys)
+        async let primaryRadio = try? services.deezerRadio(primaryArtist, seedKeys)
+        async let secondaryRadio: [RecommendationChannelItem]? = secondaryArtist == nil
+            ? nil
+            : (try? await services.deezerRadio(secondaryArtist!, seedKeys))
         // Related-artist fan-out is the slowest and least essential source: it returns
         // what it has at its own deadline, and is skipped on a device that is hot or in
         // Low Power Mode.
         async let related: [RecommendationChannelItem]? = allowsRelated
-            ? await Self.timeboxed(0.9) { try? await self.services.deezerRelated(deezerArtist) } : nil
+            ? await Self.timeboxed(0.9) { try? await self.services.deezerRelated(primaryArtist) } : nil
         var channels: [Channel] = []
-        if let items = await radio, !items.isEmpty { channels.append(Channel(name: "deezer_radio", items: items)) }
+        if let items = await primaryRadio, !items.isEmpty { channels.append(Channel(name: "deezer_radio", items: items)) }
+        if let items = await secondaryRadio, !items.isEmpty { channels.append(Channel(name: "deezer_radio_collab", items: items)) }
         if let items = await related, !items.isEmpty { channels.append(Channel(name: "deezer_related", items: items)) }
         return channels
     }
@@ -783,8 +956,12 @@ nonisolated struct RecommendationEngine: Sendable {
                     if let data = await cache.value(for: key, allowStale: false), let stored = try? JSONDecoder().decode(Stored.self, from: data) {
                         return (index, stored.songs)
                     }
+                    let parsed = RecommendationEngine.parseArtistCredit(seed.artist)
+                    let lookupNames = parsed.isExplicitCollaboration
+                        ? parsed.explicitArtists
+                        : ([seed.artist] + (parsed.hasFallbackSplit ? parsed.fallbackArtists : []))
                     guard services.resourcePolicy().allowsMicroRefresh,
-                          let artist = try? await services.deezerArtist([seed.artist], seed.title),
+                          let artist = try? await services.deezerArtist(lookupNames, seed.title),
                           let top = try? await services.deezerTop(artist) else { return (index, []) }
                     let songs = top.prefix(perArtist).map { [$0.artist, $0.title] }
                     if songs.count >= 3, let data = try? JSONEncoder().encode(Stored(songs: songs)) { await cache.store(data, for: key) }
@@ -811,15 +988,152 @@ nonisolated struct RecommendationEngine: Sendable {
         }
     }
 
-    /// "X feat. Y" and "X & Y" are X's songs for the purpose of not repeating an artist.
+    /// "X feat. Y", "X w/ Y", and "X & Y" map to the lead artist for cooldown and deduplication,
+    /// while preserving legitimate band names such as "Tyler, The Creator" or "Florence + The Machine".
     static func leadArtistKey(_ artist: String) -> String {
         SongNormalization.text(leadArtist(artist))
     }
 
     static func leadArtist(_ artist: String) -> String {
-        artist.replacingOccurrences(
-            of: #"(?i)(?:\s+(?:feat\.?|ft\.?|featuring|x)\s+|\s*[,&]\s*).*$"#,
-            with: "", options: .regularExpression
+        let parsed = parseArtistCredit(artist)
+        if parsed.isExplicitCollaboration, let first = parsed.explicitArtists.first {
+            return first
+        }
+        return parsed.fallbackArtists.first ?? artist
+    }
+
+    /// Parses collaborative artist credits without mutating display metadata.
+    /// - Explicit separators (`w/`, `w.`, `feat.`, `ft.`, `featuring`, ` x `, ` × `) always split into individual artists.
+    /// - Ambiguous joiners (`&`, `+`, `,`, `and`, `with`, `vs.`, `/`, `،`) are returned in `fallbackArtists` only when they
+    ///   do not match collective band patterns (e.g. "X & The Y", "Tyler, The Creator", "Mumford & Sons"), and callers
+    ///   still try the full artist name first so bands like "Simon & Garfunkel" resolve intact with zero extra requests.
+    static func parseArtistCredit(_ rawArtist: String) -> ParsedArtistCredit {
+        let trimmed = rawArtist.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return ParsedArtistCredit(original: rawArtist, explicitArtists: [], fallbackArtists: [])
+        }
+
+        // Remove trailing production credits ("(prod. Smokeasac)", "prod. by Bighead") before splitting performers.
+        let withoutProd = trimmed
+            .replacingOccurrences(
+                of: #"(?i)\s*[\(\[]\s*(?:prod\.?(?:\s+by)?|produced\s+by)\b[^\)\]]*[\)\]]"#,
+                with: "",
+                options: .regularExpression
+            )
+            .replacingOccurrences(
+                of: #"(?i)\s+(?:prod\.?(?:\s+by)?|produced\s+by)\s+.+$"#,
+                with: "",
+                options: .regularExpression
+            )
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let working = withoutProd.isEmpty ? trimmed : withoutProd
+
+        // Extract parenthesized/bracketed feature credits inside the artist field: "Lil Peep (w/ Yung Bruh)", "A (feat. B)"
+        var bracketedGuests: [String] = []
+        let bracketPattern = #"(?i)\s*[\(\[]\s*(?:feat\.?|ft\.?|featuring|w/|w\.\s+)\s*([^\)\]]+)[\)\]]"#
+        var base = working
+        if let regex = try? NSRegularExpression(pattern: bracketPattern) {
+            let range = NSRange(base.startIndex..., in: base)
+            let matches = regex.matches(in: base, range: range)
+            for match in matches.reversed() {
+                if let guestRange = Range(match.range(at: 1), in: base) {
+                    bracketedGuests.insert(String(base[guestRange]), at: 0)
+                }
+                if let fullRange = Range(match.range, in: base) {
+                    base.removeSubrange(fullRange)
+                }
+            }
+        }
+        base = base.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // 1. Explicit collaboration separators (never a single band name).
+        let explicitSeparator = #"(?i)(?:\s+(?:feat\.?|ft\.?|featuring)\s+|\s+w/\s*|\s+w\.\s+|\s+[x×]\s+)"#
+        let explicitParts = splitAndClean(base, pattern: explicitSeparator)
+        var explicitArtists: [String] = []
+        if explicitParts.count > 1 || !bracketedGuests.isEmpty {
+            if let lead = explicitParts.first {
+                explicitArtists.append(lead)
+            }
+            for guestChunk in explicitParts.dropFirst() + bracketedGuests {
+                let splitGuests = splitAmbiguous(guestChunk)
+                explicitArtists.append(contentsOf: splitGuests.isEmpty ? [guestChunk] : splitGuests)
+            }
+            explicitArtists = deduplicateArtists(explicitArtists, limit: 3)
+        } else {
+            explicitArtists = [working]
+        }
+
+        // 2. Conservative fallback split for ambiguous joiners (used only when full-name lookup misses).
+        let fallbackArtists: [String]
+        if explicitArtists.count > 1 {
+            fallbackArtists = explicitArtists
+        } else {
+            let split = splitAmbiguous(working)
+            fallbackArtists = split.count > 1 ? deduplicateArtists(split, limit: 3) : [working]
+        }
+
+        return ParsedArtistCredit(
+            original: rawArtist,
+            explicitArtists: explicitArtists,
+            fallbackArtists: fallbackArtists
         )
+    }
+
+    private static let bandSuffixWords: Set<String> = [
+        "sons", "friends", "co", "company", "machine", "orchestra", "choir",
+        "ensemble", "band", "family", "crew", "gang", "men", "roses", "pistol"
+    ]
+
+    private static func splitAmbiguous(_ text: String) -> [String] {
+        let pattern = #"(?i)(?:\s+(?:and|with|vs\.?)\s+|\s*[&+/،]\s*|,\s+)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [text] }
+        let nsRange = NSRange(text.startIndex..., in: text)
+        let matches = regex.matches(in: text, range: nsRange)
+        guard !matches.isEmpty else { return [text] }
+
+        // Check whether any split boundary clearly belongs to a single band/artist name:
+        // e.g. "Tyler, The Creator", "Florence + The Machine", "Nick Cave & The Bad Seeds",
+        // "Mumford & Sons", "Of Monsters and Men".
+        var parts: [String] = []
+        var cursor = text.startIndex
+        for match in matches {
+            guard let sepRange = Range(match.range, in: text) else { continue }
+            let left = String(text[cursor..<sepRange.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let right = String(text[sepRange.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let rightLower = right.lowercased()
+            let rightFirstWord = rightLower.split(separator: " ").first.map {
+                String($0).trimmingCharacters(in: .punctuationCharacters)
+            } ?? ""
+            if rightLower.hasPrefix("the ") || bandSuffixWords.contains(rightFirstWord) {
+                continue
+            }
+            if !left.isEmpty {
+                parts.append(left)
+                cursor = sepRange.upperBound
+            }
+        }
+        let tail = String(text[cursor...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !tail.isEmpty { parts.append(tail) }
+        return parts.count > 1 ? parts : [text]
+    }
+
+    private static func splitAndClean(_ text: String, pattern: String) -> [String] {
+        text.replacingOccurrences(of: pattern, with: "\u{1F}", options: .regularExpression)
+            .split(separator: "\u{1F}")
+            .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
+    private static func deduplicateArtists(_ artists: [String], limit: Int) -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for artist in artists {
+            let trimmed = artist.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = SongNormalization.text(trimmed)
+            guard !key.isEmpty, seen.insert(key).inserted else { continue }
+            result.append(trimmed)
+            if result.count >= limit { break }
+        }
+        return result
     }
 }

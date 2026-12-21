@@ -412,11 +412,7 @@ struct RadioListenBrainzFallback {
     }
 
     private static func leadArtist(_ artist: String) -> String {
-        artist.replacingOccurrences(
-            of: #"(?i)(?:\s+(?:feat\.?|ft\.?|featuring|x)\s+|\s*[,&]\s*).*$"#,
-            with: "",
-            options: .regularExpression
-        )
+        RecommendationEngine.leadArtist(artist)
     }
 }
 
