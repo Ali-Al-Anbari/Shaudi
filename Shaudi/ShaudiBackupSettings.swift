@@ -113,7 +113,7 @@ final class ShaudiBackupCoordinator {
     }
 }
 
-private struct ShaudiBackupShareSheet: UIViewControllerRepresentable {
+struct ShaudiBackupShareSheet: UIViewControllerRepresentable {
     let url: URL
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
