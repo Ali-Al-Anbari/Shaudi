@@ -97,6 +97,7 @@ final class ShaudiBackupService {
         static let autoEnabled = "shaudi.backup.auto.enabled"
         static let folderBookmark = "shaudi.backup.auto.folderBookmark"
         static let folderDisplayName = "shaudi.backup.auto.folderDisplayName"
+        static let folderIsICloudDrive = "shaudi.backup.auto.folderIsICloudDrive"
         static let destinationWarning = "shaudi.backup.auto.destinationWarning"
         static let lastManualAt = "shaudi.backup.lastManualAt"
         static let lastAutoAt = "shaudi.backup.auto.lastSuccessAt"
@@ -284,8 +285,10 @@ final class ShaudiBackupService {
             includingResourceValuesForKeys: nil,
             relativeTo: nil
         )
+        let isICloudDrive = Self.isICloudDriveURL(folderURL)
         env.userDefaults.set(bookmark, forKey: Keys.folderBookmark)
         env.userDefaults.set(folderURL.lastPathComponent, forKey: Keys.folderDisplayName)
+        env.userDefaults.set(isICloudDrive, forKey: Keys.folderIsICloudDrive)
         env.userDefaults.removeObject(forKey: Keys.destinationWarning)
         refreshStatusMetadata()
     }
@@ -293,8 +296,19 @@ final class ShaudiBackupService {
     func clearAutomaticBackupFolder() {
         env.userDefaults.removeObject(forKey: Keys.folderBookmark)
         env.userDefaults.removeObject(forKey: Keys.folderDisplayName)
+        env.userDefaults.removeObject(forKey: Keys.folderIsICloudDrive)
         env.userDefaults.removeObject(forKey: Keys.destinationWarning)
         refreshStatusMetadata()
+    }
+
+    nonisolated static func isICloudDriveURL(_ url: URL) -> Bool {
+        if let values = try? url.resourceValues(forKeys: [.isUbiquitousItemKey]),
+           values.isUbiquitousItem == true
+        {
+            return true
+        }
+        let path = url.path
+        return path.contains("com~apple~CloudDocs") || path.contains("Mobile Documents")
     }
 
     /// Lightweight weekly check called on launch/foreground. Zero background timers, zero network requests.
@@ -327,49 +341,45 @@ final class ShaudiBackupService {
 
         do {
             let now = env.now()
-            let captured = try await captureLiveSnapshot(modelContext: modelContext)
-
-            // Skip automatic backup if nothing meaningful changed since last successful automatic backup.
-            if !force,
-               let lastFingerprint = env.userDefaults.string(forKey: Keys.lastAutoFingerprint),
-               lastFingerprint == captured.fingerprint
-            {
-                env.userDefaults.set(ShaudiAutoBackupRunOutcome.skippedNoChanges.rawValue, forKey: Keys.lastAutoOutcome)
-                refreshStatusMetadata()
-                return .skippedNoChanges
-            }
-
-            // Build & verify the archive in temp first so we NEVER corrupt the destination or prune old backups on failure.
-            status.activeOperationLabel = "Creating automatic backup…"
+            let inputs = try await extractLiveSnapshotInputs(modelContext: modelContext)
+            let lastFingerprint = env.userDefaults.string(forKey: Keys.lastAutoFingerprint)
             let filename = Self.automaticFilename(date: now)
             let tempFolder = env.temporaryDirectory
                 .appendingPathComponent("ShaudiAutoStage-\(UUID().uuidString)", isDirectory: true)
             defer { try? FileManager.default.removeItem(at: tempFolder) }
             let stagedArchiveURL = tempFolder.appendingPathComponent(filename)
-
-            let snapshot = captured.snapshot
-            let artworkFiles = captured.artworkFiles
-            let summary = captured.summary
-            let fingerprint = captured.fingerprint
             let appVersion = env.appVersion
             let deviceName = env.deviceName
 
-            _ = try await Task.detached(priority: .utility) {
-                let preview = try ShaudiBackupArchive.writeArchive(
-                    snapshot: snapshot,
-                    artworkFiles: artworkFiles,
+            // Hash artwork, compute content fingerprint, and write + verify archive completely off @MainActor
+            // so starting playback during a backup stays responsive.
+            status.activeOperationLabel = "Creating automatic backup…"
+            let builtFingerprint: String? = try await Task.detached(priority: .utility) {
+                let captured = try Self.finalizeCapturedLiveData(inputs)
+                if !force, let lastFingerprint, lastFingerprint == captured.fingerprint {
+                    return nil
+                }
+                _ = try ShaudiBackupArchive.writeArchive(
+                    snapshot: captured.snapshot,
+                    artworkFiles: captured.artworkFiles,
                     kind: .automatic,
                     appVersion: appVersion,
                     deviceName: deviceName,
-                    contentFingerprint: fingerprint,
-                    summary: summary,
+                    contentFingerprint: captured.fingerprint,
+                    summary: captured.summary,
                     createdAt: now,
                     to: stagedArchiveURL
                 )
                 // Self-verify written archive before moving to destination & pruning old automatic backups!
                 _ = try ShaudiBackupArchive.verifyArchive(at: stagedArchiveURL)
-                return preview
+                return captured.fingerprint
             }.value
+
+            guard let fingerprint = builtFingerprint else {
+                env.userDefaults.set(ShaudiAutoBackupRunOutcome.skippedNoChanges.rawValue, forKey: Keys.lastAutoOutcome)
+                refreshStatusMetadata()
+                return .skippedNoChanges
+            }
 
             // Deliver to custom bookmarked folder (e.g. iCloud Drive) if configured; fall back cleanly to local Documents folder if unreachable.
             var outcome: ShaudiAutoBackupRunOutcome = .created
@@ -454,6 +464,37 @@ final class ShaudiBackupService {
 
     // MARK: - Snapshot Capture & Fingerprinting
 
+    private struct ArtworkCandidate: Sendable {
+        let url: URL
+        let ext: String
+        let isGIF: Bool
+        let cropURL: URL?
+    }
+
+    private struct RawTrackSnapshotInput: Sendable {
+        let record: ShaudiBackupTrackRecord
+        let customCover: ArtworkCandidate?
+    }
+
+    private struct RawPlaylistSnapshotInput: Sendable {
+        let record: ShaudiBackupPlaylistRecord
+        let artwork: ArtworkCandidate?
+    }
+
+    private struct RawLiveSnapshotInputs: Sendable {
+        let tracks: [RawTrackSnapshotInput]
+        let playlists: [RawPlaylistSnapshotInput]
+        let listeningHistory: [ShaudiBackupHistoryRecord]
+        let radioStations: [RadioStation]
+        let radioArtworkByStationID: [String: ArtworkCandidate]
+        let radioDefaults: RadioTuning
+        let recommendationFeedback: RecommendationFeedbackSnapshot
+        let learnedTaste: TasteState
+        let lyricsManualOffsets: [String: TimeInterval]
+        let preferences: ShaudiBackupPreferencesRecord
+        let bannerArtwork: ArtworkCandidate?
+    }
+
     private struct CapturedLiveData: Sendable {
         let snapshot: ShaudiBackupSnapshot
         let artworkFiles: [ShaudiBackupArchive.ArtworkSourceFile]
@@ -461,7 +502,9 @@ final class ShaudiBackupService {
         let fingerprint: String
     }
 
-    private func captureLiveSnapshot(modelContext: ModelContext) async throws -> CapturedLiveData {
+    /// Stage 1 (@MainActor): Lightweight memory-only snapshot of SwiftData models and file paths.
+    /// Zero file hashing, zero crop disk reads, and zero JSON encoding on the main thread.
+    private func extractLiveSnapshotInputs(modelContext: ModelContext) async throws -> RawLiveSnapshotInputs {
         // Ensure pending debounced writes are flushed before reading.
         env.radioStationStore.flushIfDirty()
 
@@ -480,47 +523,20 @@ final class ShaudiBackupService {
         }
 
         let artworkDir = env.artworkDirectory
-        var artworkSourcesByPath: [String: ShaudiBackupArchive.ArtworkSourceFile] = [:]
-        var hashCacheByFilePath: [String: (sha256: String, byteSize: Int64)] = [:]
-        var gifCount = 0
-
-        func registerArtwork(fileInfo: (url: URL, ext: String, isGIF: Bool)?, crop: ArtworkCrop?) throws -> ShaudiBackupArtworkRef? {
-            guard let fileInfo else { return nil }
-            let hashed: (sha256: String, byteSize: Int64)
-            if let cached = hashCacheByFilePath[fileInfo.url.path] {
-                hashed = cached
-            } else {
-                hashed = try ShaudiBackupArchive.sha256OfFile(at: fileInfo.url)
-                hashCacheByFilePath[fileInfo.url.path] = hashed
-            }
-            let ref = ShaudiBackupArtworkRef(sha256: hashed.sha256, ext: fileInfo.ext, isGIF: fileInfo.isGIF, crop: crop)
-            if artworkSourcesByPath[ref.archivePath] == nil {
-                artworkSourcesByPath[ref.archivePath] = ShaudiBackupArchive.ArtworkSourceFile(
-                    archivePath: ref.archivePath,
-                    sourceURL: fileInfo.url,
-                    sha256: hashed.sha256,
-                    byteSize: hashed.byteSize
-                )
-                if fileInfo.isGIF { gifCount += 1 }
-            }
-            return ref
-        }
 
         // 1. Tracks (deterministic order)
         let sortedTracks = tracks.sorted {
             if $0.youtubeVideoID != $1.youtubeVideoID { return $0.youtubeVideoID < $1.youtubeVideoID }
             return $0.dateAdded < $1.dateAdded
         }
-        var trackRecords: [ShaudiBackupTrackRecord] = []
-        trackRecords.reserveCapacity(sortedTracks.count)
+        var rawTracks: [RawTrackSnapshotInput] = []
+        rawTracks.reserveCapacity(sortedTracks.count)
         for track in sortedTracks {
-            let artRef = try track.customCoverID.flatMap { coverID in
-                try registerArtwork(
-                    fileInfo: ArtworkStorage.existingTrackCoverFileURL(for: coverID, in: artworkDir),
-                    crop: nil
-                )
+            let candidate = track.customCoverID.flatMap { coverID -> ArtworkCandidate? in
+                guard let info = ArtworkStorage.existingTrackCoverFileURL(for: coverID, in: artworkDir) else { return nil }
+                return ArtworkCandidate(url: info.url, ext: info.ext, isGIF: info.isGIF, cropURL: nil)
             }
-            trackRecords.append(ShaudiBackupTrackRecord(
+            let record = ShaudiBackupTrackRecord(
                 youtubeVideoID: track.youtubeVideoID,
                 youtubeURL: track.youtubeURL,
                 title: track.title,
@@ -538,14 +554,15 @@ final class ShaudiBackupService {
                 playbackStartTime: track.playbackStartTime,
                 playbackEndTime: track.playbackEndTime,
                 customCoverID: track.customCoverID,
-                customCoverAsset: artRef,
+                customCoverAsset: nil,
                 officialArtworkURL: track.officialArtworkURL,
                 officialArtworkSource: track.officialArtworkSource,
                 officialArtworkISRC: track.officialArtworkISRC,
                 officialArtworkResolvedAt: track.officialArtworkResolvedAt,
                 authoritativeRecommendationTitle: track.authoritativeRecommendationTitle,
                 authoritativeRecommendationArtist: track.authoritativeRecommendationArtist
-            ))
+            )
+            rawTracks.append(RawTrackSnapshotInput(record: record, customCover: candidate))
         }
 
         // 2. Playlists (with exact tracksInPlaybackOrder and per-playlist rejections)
@@ -553,33 +570,29 @@ final class ShaudiBackupService {
             if $0.dateCreated != $1.dateCreated { return $0.dateCreated < $1.dateCreated }
             return $0.name < $1.name
         }
-        var playlistRecords: [ShaudiBackupPlaylistRecord] = []
-        playlistRecords.reserveCapacity(sortedPlaylists.count)
+        var rawPlaylists: [RawPlaylistSnapshotInput] = []
+        rawPlaylists.reserveCapacity(sortedPlaylists.count)
         for playlist in sortedPlaylists {
-            let artRef: ShaudiBackupArtworkRef?
-            if let artworkID = playlist.artworkID {
-                let fileInfo = ArtworkStorage.existingPlaylistArtworkFileURL(for: artworkID, in: artworkDir)
-                let crop: ArtworkCrop? = (fileInfo?.isGIF == true)
-                    ? Self.loadCrop(at: ArtworkStorage.targetPlaylistCropURL(for: artworkID, in: artworkDir))
-                    : nil
-                artRef = try registerArtwork(fileInfo: fileInfo, crop: crop)
-            } else {
-                artRef = nil
+            let candidate: ArtworkCandidate? = playlist.artworkID.flatMap { artworkID in
+                guard let info = ArtworkStorage.existingPlaylistArtworkFileURL(for: artworkID, in: artworkDir) else { return nil }
+                let cropURL = info.isGIF ? ArtworkStorage.targetPlaylistCropURL(for: artworkID, in: artworkDir) : nil
+                return ArtworkCandidate(url: info.url, ext: info.ext, isGIF: info.isGIF, cropURL: cropURL)
             }
             let orderedVideoIDs = playlist.tracksInPlaybackOrder.map(\.youtubeVideoID)
             let rejections = env.playlistRejectionStore.allRejections(
                 for: PlaylistRejectionStore.playlistKey(playlist)
             )
-            playlistRecords.append(ShaudiBackupPlaylistRecord(
+            let record = ShaudiBackupPlaylistRecord(
                 backupID: playlist.ensureBackupID(),
                 name: playlist.name,
                 dateCreated: playlist.dateCreated,
                 lastPlayedAt: playlist.lastPlayedAt,
                 artworkID: playlist.artworkID,
-                artworkAsset: artRef,
+                artworkAsset: nil,
                 trackVideoIDs: orderedVideoIDs,
                 rejectedKeys: rejections
-            ))
+            )
+            rawPlaylists.append(RawPlaylistSnapshotInput(record: record, artwork: candidate))
         }
 
         // 3. Listening History (deterministic order)
@@ -611,16 +624,18 @@ final class ShaudiBackupService {
 
         // 4. Radio Stations & Defaults
         let radioStations = env.radioStationStore.stations.sorted { $0.id.uuidString < $1.id.uuidString }
-        var radioArtwork: [String: ShaudiBackupArtworkRef] = [:]
+        var radioArtwork: [String: ArtworkCandidate] = [:]
         for station in radioStations {
-            guard let artworkID = station.artworkID else { continue }
-            let fileInfo = ArtworkStorage.existingPlaylistArtworkFileURL(for: artworkID, in: artworkDir)
-            let crop: ArtworkCrop? = (fileInfo?.isGIF == true)
-                ? Self.loadCrop(at: ArtworkStorage.targetPlaylistCropURL(for: artworkID, in: artworkDir))
-                : nil
-            if let ref = try registerArtwork(fileInfo: fileInfo, crop: crop) {
-                radioArtwork[station.id.uuidString.lowercased()] = ref
-            }
+            guard let artworkID = station.artworkID,
+                  let info = ArtworkStorage.existingPlaylistArtworkFileURL(for: artworkID, in: artworkDir)
+            else { continue }
+            let cropURL = info.isGIF ? ArtworkStorage.targetPlaylistCropURL(for: artworkID, in: artworkDir) : nil
+            radioArtwork[station.id.uuidString.lowercased()] = ArtworkCandidate(
+                url: info.url,
+                ext: info.ext,
+                isGIF: info.isGIF,
+                cropURL: cropURL
+            )
         }
         let radioDefaults = env.radioStationStore.defaults
 
@@ -631,11 +646,10 @@ final class ShaudiBackupService {
 
         // 6. Preferences & Library Banner
         let defaults = env.userDefaults
-        let bannerInfo = ArtworkStorage.existingBannerFileURL(in: artworkDir)
-        let bannerCrop: ArtworkCrop? = (bannerInfo?.isGIF == true)
-            ? Self.loadCrop(at: ArtworkStorage.targetBannerCropURL(in: artworkDir))
-            : nil
-        let bannerRef = try registerArtwork(fileInfo: bannerInfo, crop: bannerCrop)
+        let bannerCandidate: ArtworkCandidate? = ArtworkStorage.existingBannerFileURL(in: artworkDir).map { info in
+            let cropURL = info.isGIF ? ArtworkStorage.targetBannerCropURL(in: artworkDir) : nil
+            return ArtworkCandidate(url: info.url, ext: info.ext, isGIF: info.isGIF, cropURL: cropURL)
+        }
 
         let preferences = ShaudiBackupPreferencesRecord(
             primaryFontRaw: defaults.string(forKey: Keys.primaryFont),
@@ -650,6 +664,121 @@ final class ShaudiBackupService {
             recommendationAcousticMode: defaults.string(forKey: RecommendationAcousticMode.defaultsKey),
             recommendationGraphMode: defaults.string(forKey: RecommendationGraphMode.defaultsKey),
             alternateAppIconName: env.supportsAppIconRestore ? UIApplication.shared.alternateIconName : nil,
+            bannerAsset: nil
+        )
+
+        return RawLiveSnapshotInputs(
+            tracks: rawTracks,
+            playlists: rawPlaylists,
+            listeningHistory: historyRecords,
+            radioStations: radioStations,
+            radioArtworkByStationID: radioArtwork,
+            radioDefaults: radioDefaults,
+            recommendationFeedback: feedbackSnapshot,
+            learnedTaste: tasteState,
+            lyricsManualOffsets: lyricsOffsets,
+            preferences: preferences,
+            bannerArtwork: bannerCandidate
+        )
+    }
+
+    /// Stage 2 (background thread): Hashes artwork files, loads crops, builds final snapshot, summary, and content fingerprint.
+    private nonisolated static func finalizeCapturedLiveData(_ inputs: RawLiveSnapshotInputs) throws -> CapturedLiveData {
+        var artworkSourcesByPath: [String: ShaudiBackupArchive.ArtworkSourceFile] = [:]
+        var hashCacheByFilePath: [String: (sha256: String, byteSize: Int64)] = [:]
+        var gifCount = 0
+
+        func registerArtwork(_ candidate: ArtworkCandidate?) throws -> ShaudiBackupArtworkRef? {
+            guard let candidate else { return nil }
+            let hashed: (sha256: String, byteSize: Int64)
+            if let cached = hashCacheByFilePath[candidate.url.path] {
+                hashed = cached
+            } else {
+                hashed = try ShaudiBackupArchive.sha256OfFile(at: candidate.url)
+                hashCacheByFilePath[candidate.url.path] = hashed
+            }
+            let crop = candidate.cropURL.flatMap(Self.loadCrop(at:))
+            let ref = ShaudiBackupArtworkRef(sha256: hashed.sha256, ext: candidate.ext, isGIF: candidate.isGIF, crop: crop)
+            if artworkSourcesByPath[ref.archivePath] == nil {
+                artworkSourcesByPath[ref.archivePath] = ShaudiBackupArchive.ArtworkSourceFile(
+                    archivePath: ref.archivePath,
+                    sourceURL: candidate.url,
+                    sha256: hashed.sha256,
+                    byteSize: hashed.byteSize
+                )
+                if candidate.isGIF { gifCount += 1 }
+            }
+            return ref
+        }
+
+        let trackRecords: [ShaudiBackupTrackRecord] = try inputs.tracks.map { item in
+            let r = item.record
+            let artRef = try registerArtwork(item.customCover)
+            return ShaudiBackupTrackRecord(
+                youtubeVideoID: r.youtubeVideoID,
+                youtubeURL: r.youtubeURL,
+                title: r.title,
+                dateAdded: r.dateAdded,
+                channelTitle: r.channelTitle,
+                userArtistOverride: r.userArtistOverride,
+                thumbnailURL: r.thumbnailURL,
+                duration: r.duration,
+                metadataLastRefreshed: r.metadataLastRefreshed,
+                playCount: r.playCount,
+                totalListenedDuration: r.totalListenedDuration,
+                lastPlayedAt: r.lastPlayedAt,
+                genreTagsStorage: r.genreTagsStorage,
+                genreTagsFetchedAt: r.genreTagsFetchedAt,
+                playbackStartTime: r.playbackStartTime,
+                playbackEndTime: r.playbackEndTime,
+                customCoverID: r.customCoverID,
+                customCoverAsset: artRef,
+                officialArtworkURL: r.officialArtworkURL,
+                officialArtworkSource: r.officialArtworkSource,
+                officialArtworkISRC: r.officialArtworkISRC,
+                officialArtworkResolvedAt: r.officialArtworkResolvedAt,
+                authoritativeRecommendationTitle: r.authoritativeRecommendationTitle,
+                authoritativeRecommendationArtist: r.authoritativeRecommendationArtist
+            )
+        }
+
+        let playlistRecords: [ShaudiBackupPlaylistRecord] = try inputs.playlists.map { item in
+            let r = item.record
+            let artRef = try registerArtwork(item.artwork)
+            return ShaudiBackupPlaylistRecord(
+                backupID: r.backupID,
+                name: r.name,
+                dateCreated: r.dateCreated,
+                lastPlayedAt: r.lastPlayedAt,
+                artworkID: r.artworkID,
+                artworkAsset: artRef,
+                trackVideoIDs: r.trackVideoIDs,
+                rejectedKeys: r.rejectedKeys
+            )
+        }
+
+        var radioArtwork: [String: ShaudiBackupArtworkRef] = [:]
+        for (stationID, candidate) in inputs.radioArtworkByStationID {
+            if let ref = try registerArtwork(candidate) {
+                radioArtwork[stationID] = ref
+            }
+        }
+
+        let bannerRef = try registerArtwork(inputs.bannerArtwork)
+        let p = inputs.preferences
+        let preferences = ShaudiBackupPreferencesRecord(
+            primaryFontRaw: p.primaryFontRaw,
+            secondaryFontRaw: p.secondaryFontRaw,
+            primaryColorData: p.primaryColorData,
+            secondaryColorData: p.secondaryColorData,
+            loveLettersEnabled: p.loveLettersEnabled,
+            shuffleEnabled: p.shuffleEnabled,
+            repeatMode: p.repeatMode,
+            collectionSortOption: p.collectionSortOption,
+            recommendationHybridMode: p.recommendationHybridMode,
+            recommendationAcousticMode: p.recommendationAcousticMode,
+            recommendationGraphMode: p.recommendationGraphMode,
+            alternateAppIconName: p.alternateAppIconName,
             bannerAsset: bannerRef
         )
 
@@ -657,13 +786,13 @@ final class ShaudiBackupService {
             schemaVersion: ShaudiBackupManifest.currentSchemaVersion,
             tracks: trackRecords,
             playlists: playlistRecords,
-            listeningHistory: historyRecords,
-            radioStations: radioStations,
+            listeningHistory: inputs.listeningHistory,
+            radioStations: inputs.radioStations,
             radioStationArtwork: radioArtwork,
-            radioDefaults: radioDefaults,
-            recommendationFeedback: feedbackSnapshot,
-            learnedTaste: tasteState,
-            lyricsManualOffsets: lyricsOffsets,
+            radioDefaults: inputs.radioDefaults,
+            recommendationFeedback: inputs.recommendationFeedback,
+            learnedTaste: inputs.learnedTaste,
+            lyricsManualOffsets: inputs.lyricsManualOffsets,
             preferences: preferences
         )
 
@@ -672,14 +801,14 @@ final class ShaudiBackupService {
         let summary = ShaudiBackupSummary(
             trackCount: trackRecords.count,
             playlistCount: playlistRecords.count,
-            listeningHistoryCount: historyRecords.count,
-            radioStationCount: radioStations.count,
+            listeningHistoryCount: inputs.listeningHistory.count,
+            radioStationCount: inputs.radioStations.count,
             artworkFileCount: artworkList.count,
             animatedGIFCount: gifCount,
-            lyricsOffsetCount: lyricsOffsets.count,
+            lyricsOffsetCount: inputs.lyricsManualOffsets.count,
             hasLibraryBanner: bannerRef != nil,
-            hasLearnedTaste: !tasteState.artists.isEmpty,
-            hasRecommendationFeedback: !feedbackSnapshot.isEmpty,
+            hasLearnedTaste: !inputs.learnedTaste.artists.isEmpty,
+            hasRecommendationFeedback: !inputs.recommendationFeedback.isEmpty,
             hasPreferences: true,
             totalPayloadBytes: artworkList.reduce(Int64(0)) { $0 + $1.byteSize }
         )
@@ -738,11 +867,12 @@ final class ShaudiBackupService {
         date: Date,
         to destinationURL: URL
     ) async throws -> ShaudiBackupArchivePreview {
-        let captured = try await captureLiveSnapshot(modelContext: modelContext)
+        let inputs = try await extractLiveSnapshotInputs(modelContext: modelContext)
         let appVersion = env.appVersion
         let deviceName = env.deviceName
         return try await Task.detached(priority: .userInitiated) {
-            try ShaudiBackupArchive.writeArchive(
+            let captured = try Self.finalizeCapturedLiveData(inputs)
+            return try ShaudiBackupArchive.writeArchive(
                 snapshot: captured.snapshot,
                 artworkFiles: captured.artworkFiles,
                 kind: kind,
@@ -1386,9 +1516,32 @@ final class ShaudiBackupService {
         at url: URL,
         operation: @escaping @Sendable (URL) throws -> T
     ) async throws -> T {
-        try await Task.detached(priority: .userInitiated) {
-            let accessed = url.startAccessingSecurityScopedResource()
-            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        let folderBookmark = env.userDefaults.data(forKey: Keys.folderBookmark)
+        return try await Task.detached(priority: .userInitiated) {
+            let accessedFile = url.startAccessingSecurityScopedResource()
+            defer { if accessedFile { url.stopAccessingSecurityScopedResource() } }
+
+            // If reading a child file from Backup History inside the user's bookmarked folder,
+            // iOS requires security-scoped access on the parent folder bookmark.
+            var accessedParentFolder: URL?
+            if !accessedFile, let folderBookmark {
+                var isStale = false
+                if let folderURL = try? URL(
+                    resolvingBookmarkData: folderBookmark,
+                    options: [],
+                    relativeTo: nil,
+                    bookmarkDataIsStale: &isStale
+                ) {
+                    let filePath = url.standardizedFileURL.path
+                    let folderPath = folderURL.standardizedFileURL.path
+                    if filePath == folderPath || filePath.hasPrefix(folderPath + "/") {
+                        if folderURL.startAccessingSecurityScopedResource() {
+                            accessedParentFolder = folderURL
+                        }
+                    }
+                }
+            }
+            defer { accessedParentFolder?.stopAccessingSecurityScopedResource() }
 
             var coordinationError: NSError?
             var result: Result<T, Error>?
@@ -1456,6 +1609,7 @@ final class ShaudiBackupService {
         let enabled = defaults.object(forKey: Keys.autoEnabled) as? Bool ?? true
         let hasBookmark = defaults.data(forKey: Keys.folderBookmark) != nil
         let folderName = defaults.string(forKey: Keys.folderDisplayName)
+        let isICloudDrive = hasBookmark ? defaults.bool(forKey: Keys.folderIsICloudDrive) : false
         let warning = defaults.string(forKey: Keys.destinationWarning)
         let lastManual = defaults.double(forKey: Keys.lastManualAt)
         let lastAuto = defaults.double(forKey: Keys.lastAutoAt)
@@ -1470,6 +1624,7 @@ final class ShaudiBackupService {
             automaticBackupEnabled: enabled,
             destinationKind: hasBookmark ? .bookmarkedFolder : .localDocumentsFolder,
             customFolderDisplayName: hasBookmark ? folderName : nil,
+            customFolderIsICloudDrive: isICloudDrive,
             destinationWarning: warning,
             lastManualBackupAt: lastManual > 0 ? Date(timeIntervalSince1970: lastManual) : nil,
             lastAutomaticBackupAt: lastAutoDate,

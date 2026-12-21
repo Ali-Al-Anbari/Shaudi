@@ -126,6 +126,7 @@ struct ShaudiBackupStatusSnapshot: Equatable, Sendable {
     var automaticBackupEnabled: Bool
     var destinationKind: ShaudiBackupDestinationKind
     var customFolderDisplayName: String?
+    var customFolderIsICloudDrive: Bool
     var destinationWarning: String?
     var lastManualBackupAt: Date?
     var lastAutomaticBackupAt: Date?

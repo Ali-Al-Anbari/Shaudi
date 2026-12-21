@@ -683,4 +683,211 @@ final class Phase3BackupTests: XCTestCase {
         persistentBookmarkRoundTrip=true stale=\(stale)
         """)
     }
+
+    // MARK: 7. Destination Identification, Persistence Across Relaunch, and History Restore
+
+    func testDestinationIdentificationPersistenceAndHistoryRestore() async throws {
+        let fix = try FixtureBox()
+        let dest = try FixtureBox()
+        defer { fix.cleanup(); dest.cleanup() }
+
+        // Destination classification
+        let iCloudLike = URL(fileURLWithPath: "/private/var/mobile/Library/Mobile Documents/com~apple~CloudDocs/Shaudi Backups")
+        let localProviderLike = URL(fileURLWithPath: "/private/var/mobile/Containers/Shared/AppGroup/1234/File Provider Storage/Shaudi Backups")
+        XCTAssertTrue(ShaudiBackupService.isICloudDriveURL(iCloudLike))
+        XCTAssertFalse(ShaudiBackupService.isICloudDriveURL(localProviderLike))
+
+        // Add a track and configure a persistent folder bookmark
+        let track = Track(
+            title: "Persistence Track",
+            youtubeURL: URL(string: "https://www.youtube.com/watch?v=persist0001")!,
+            youtubeVideoID: "persist0001"
+        )
+        fix.context.insert(track)
+        try fix.context.save()
+
+        let folder = fix.rootURL.appendingPathComponent("Shaudi Backups", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        let service1 = fix.makeService()
+        try service1.setAutomaticBackupFolder(folder)
+        XCTAssertEqual(service1.status.destinationKind, .bookmarkedFolder)
+        XCTAssertEqual(service1.status.customFolderDisplayName, "Shaudi Backups")
+        XCTAssertFalse(service1.status.customFolderIsICloudDrive)
+
+        let outcome = await service1.runAutomaticBackupIfDue(modelContext: fix.context, force: true)
+        XCTAssertEqual(outcome, .created)
+
+        // Simulate app relaunch with a brand-new service reading persisted UserDefaults
+        let service2 = fix.makeService()
+        XCTAssertEqual(service2.status.destinationKind, .bookmarkedFolder)
+        XCTAssertEqual(service2.status.customFolderDisplayName, "Shaudi Backups")
+        await service2.refreshBackupInventory()
+        let stored = try XCTUnwrap(service2.automaticBackups.first)
+        XCTAssertTrue(stored.isInCustomFolder)
+
+        // Preview and restore the history entry via the service
+        let preview = try await service2.inspectImportFile(at: stored.url)
+        guard case let .archive(archivePreview) = preview else {
+            return XCTFail("Expected archive preview from Backup History")
+        }
+        XCTAssertEqual(archivePreview.summary.trackCount, 1)
+
+        let restored = try await dest.makeService().restoreArchive(
+            at: stored.url,
+            mode: .replace,
+            modelContext: dest.context,
+            createSafetyBackup: false
+        )
+        XCTAssertEqual(restored.tracksImported, 1)
+
+        // Clearing custom folder reverts cleanly to On My iPhone and clears any warning
+        service2.clearAutomaticBackupFolder()
+        XCTAssertEqual(service2.status.destinationKind, .localDocumentsFolder)
+        XCTAssertNil(service2.status.customFolderDisplayName)
+        XCTAssertFalse(service2.status.customFolderIsICloudDrive)
+        XCTAssertNil(service2.status.destinationWarning)
+    }
+
+    // MARK: 8. Realistic Large-Library Performance & MainActor Playback-Start Responsiveness
+
+    func testLargeLibraryBackupPerformanceAndMainActorResponsiveness() async throws {
+        let source = try FixtureBox()
+        let dest = try FixtureBox()
+        defer { source.cleanup(); dest.cleanup() }
+
+        let baseDate = Date(timeIntervalSince1970: 1_750_000_000)
+
+        // Generate 25 distinct ~200 KB custom artwork JPEGs + 5 ~400 KB pseudo-GIF payloads (~7 MB artwork total)
+        var coverIDs: [UUID] = []
+        for i in 0..<25 {
+            let id = UUID()
+            var data = makeJPEG(color: UIColor(hue: CGFloat(i) / 25.0, saturation: 0.7, brightness: 0.8, alpha: 1), size: CGSize(width: 512, height: 512))
+            // Pad to realistic ~200 KB JPEG size with distinct bytes so SHA-256 deduplication keeps them distinct
+            let padLen = max(0, 200_000 - data.count)
+            if padLen > 0 {
+                data.append(contentsOf: repeatElement(UInt8(i & 0xFF), count: padLen))
+            }
+            try data.write(to: ArtworkStorage.targetTrackCoverFileURL(for: id, isGIF: false, in: source.artworkDir))
+            coverIDs.append(id)
+        }
+
+        var playlistArtIDs: [UUID] = []
+        for i in 0..<5 {
+            let id = UUID()
+            var gif = makeMinimalGIFBytes(tag: UInt8(0x10 + i))
+            gif.append(contentsOf: repeatElement(UInt8(0x20 + i), count: 400_000))
+            try gif.write(to: ArtworkStorage.targetPlaylistArtworkFileURL(for: id, isGIF: true, in: source.artworkDir))
+            playlistArtIDs.append(id)
+        }
+
+        // 1,000 tracks
+        var allTracks: [Track] = []
+        allTracks.reserveCapacity(1_000)
+        for i in 0..<1_000 {
+            let vid = String(format: "lgVid%06d", i)
+            let t = Track(
+                title: "Artist \(i % 80) - Track Number \(i)",
+                youtubeURL: URL(string: "https://www.youtube.com/watch?v=\(vid)")!,
+                youtubeVideoID: vid,
+                dateAdded: baseDate.addingTimeInterval(Double(i * 60)),
+                channelTitle: "Artist \(i % 80) - Topic",
+                duration: Double(180 + (i % 180)),
+                playCount: i % 40,
+                totalListenedDuration: Double((i % 40) * 195),
+                customCoverID: i < coverIDs.count ? coverIDs[i] : nil
+            )
+            source.context.insert(t)
+            allTracks.append(t)
+        }
+
+        // 25 playlists (40 tracks each, overlapping memberships)
+        for p in 0..<25 {
+            let start = (p * 35) % 900
+            let slice = Array(allTracks[start..<(start + 40)])
+            let playlist = Playlist(
+                name: "Playlist \(p + 1)",
+                dateCreated: baseDate.addingTimeInterval(Double(p * 3600)),
+                artworkID: p < playlistArtIDs.count ? playlistArtIDs[p] : nil,
+                tracks: slice
+            )
+            source.context.insert(playlist)
+        }
+
+        // 2,000 listening history entries
+        for h in 0..<2_000 {
+            let vid = String(format: "lgVid%06d", h % 1_000)
+            let entry = ListeningHistoryEntry(
+                youtubeVideoID: vid,
+                canonicalArtist: "Artist \(h % 80)",
+                canonicalTitle: "Track Number \(h % 1_000)",
+                canonicalIdentityKey: "artist \(h % 80)::track number \(h % 1_000)",
+                playbackSourceRawValue: "playlist",
+                startedAt: baseDate.addingTimeInterval(Double(h * 240)),
+                endedAt: baseDate.addingTimeInterval(Double(h * 240 + 210)),
+                listenedDuration: 210,
+                confirmedPlay: true
+            )
+            source.context.insert(entry)
+        }
+        try source.context.save()
+
+        let service = source.makeService()
+        let archiveURL = source.rootURL.appendingPathComponent("large-library.shaudibackup")
+
+        // Measure MainActor stall while backup runs (simulates user tapping a song to start playback mid-backup)
+        let probeTask = Task { @MainActor () -> (maxGapMs: Double, probes: Int) in
+            var maxGapMs: Double = 0
+            var probes = 0
+            var lastTick = CFAbsoluteTimeGetCurrent()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(10))
+                if Task.isCancelled { break }
+                let now = CFAbsoluteTimeGetCurrent()
+                let gapMs = (now - lastTick) * 1000.0
+                if gapMs > maxGapMs { maxGapMs = gapMs }
+                probes += 1
+                lastTick = now
+            }
+            return (maxGapMs, probes)
+        }
+
+        let exportStart = CFAbsoluteTimeGetCurrent()
+        let exported = try await service.createManualBackup(modelContext: source.context, destinationURL: archiveURL)
+        let exportMs = (CFAbsoluteTimeGetCurrent() - exportStart) * 1000.0
+        probeTask.cancel()
+        let (maxMainThreadGapMs, probeCount) = await probeTask.value
+
+        let previewStart = CFAbsoluteTimeGetCurrent()
+        let preview = try ShaudiBackupArchive.readPreview(at: archiveURL)
+        let previewMs = (CFAbsoluteTimeGetCurrent() - previewStart) * 1000.0
+
+        let verifyStart = CFAbsoluteTimeGetCurrent()
+        _ = try ShaudiBackupArchive.verifyArchive(at: archiveURL)
+        let verifyMs = (CFAbsoluteTimeGetCurrent() - verifyStart) * 1000.0
+
+        let restoreStart = CFAbsoluteTimeGetCurrent()
+        let restored = try await dest.makeService().restoreArchive(
+            at: archiveURL,
+            mode: .replace,
+            modelContext: dest.context,
+            createSafetyBackup: false
+        )
+        let restoreMs = (CFAbsoluteTimeGetCurrent() - restoreStart) * 1000.0
+
+        XCTAssertEqual(preview.summary.trackCount, 1_000)
+        XCTAssertEqual(preview.summary.playlistCount, 25)
+        XCTAssertEqual(preview.summary.listeningHistoryCount, 2_000)
+        XCTAssertEqual(preview.summary.artworkFileCount, 30)
+        XCTAssertEqual(restored.tracksImported, 1_000)
+        XCTAssertEqual(restored.playlistsImported, 25)
+        XCTAssertEqual(restored.historyEntriesImported, 2_000)
+        XCTAssertEqual(restored.artworkFilesRestored, 30)
+        XCTAssertLessThan(previewMs, 25.0, "Fast manifest preview should remain near-instant even on large archives")
+
+        print(String(
+            format: "[Phase3LargeBench] tracks=1000 playlists=25 history=2000 artwork=30 archiveBytes=%lld exportMs=%.1f previewMs=%.2f verifyMs=%.1f restoreMs=%.1f maxMainThreadGapMs=%.1f probes=%d",
+            exported.fileSizeBytes, exportMs, previewMs, verifyMs, restoreMs, maxMainThreadGapMs, probeCount
+        ))
+    }
 }
