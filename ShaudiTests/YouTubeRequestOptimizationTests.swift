@@ -600,6 +600,49 @@ final class YouTubeRequestOptimizationTests: XCTestCase {
         XCTAssertEqual(fromSearch.sourceChannel, "Tame Impala")
     }
 
+    // MARK: 6c. Search outlives a refused Data API key
+
+    func testSearchFallsBackToKeylessSearchAndPlaysWithoutAnotherRequestWhenTheKeyIsRefused() async throws {
+        ShaudiMockHTTPProtocol.reset { request in
+            let url = request.url!
+            if url.host == "music.youtube.com" {
+                func column(_ text: String) -> [String: Any] {
+                    ["musicResponsiveListItemFlexColumnRenderer": ["text": ["runs": [["text": text]]]]]
+                }
+                let row: [String: Any] = ["musicResponsiveListItemRenderer": [
+                    "playlistItemData": ["videoId": "YN3OdAJpmvQ"],
+                    "flexColumns": [column("white tee (feat. Lil Tracy)"), column("Lil Peep • crybaby • 2:13")]
+                ]]
+                let body: [String: Any] = ["contents": ["sectionListRenderer": ["contents": [["musicShelfRenderer": ["contents": [row]]]]]]]
+                return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, try JSONSerialization.data(withJSONObject: body))
+            }
+            let body: [String: Any] = ["error": ["code": 403, "message": "Permission denied on the service.", "errors": [["reason": "forbidden"]]]]
+            return (HTTPURLResponse(url: url, statusCode: 403, httpVersion: nil, headerFields: nil)!, try JSONSerialization.data(withJSONObject: body))
+        }
+        let client = YouTubeMetadataClient(session: makeMockSession())
+        let vm = SearchViewModel(
+            metadataClient: client,
+            knowledgeProvider: { SearchLocalKnowledge(isKnownArtist: { _ in false }, isKnownRecording: { _, _ in false }) },
+            correctionProvider: { _ in nil }
+        )
+        vm.query = "White Tee Lil Peep"
+        await vm.searchNow()
+        let result = try XCTUnwrap(vm.activeResults.first)
+        XCTAssertNil(vm.errorMessage)
+        XCTAssertEqual(result.youtubeVideoID, "YN3OdAJpmvQ")
+        XCTAssertEqual(result.channelTitle, "Lil Peep - Topic", "Must read as the artist's own channel, as the Data API reports it")
+        XCTAssertEqual(result.cleanedArtist, "Lil Peep")
+
+        let sent = ShaudiMockHTTPProtocol.snapshot().count
+        let metadata = try await vm.detailedMetadata(for: result)
+        XCTAssertEqual(metadata.duration, 133)
+        XCTAssertEqual(ShaudiMockHTTPProtocol.snapshot().count, sent, "A tap must not wait for what the search already returned")
+
+        let bare = YouTubeSearchResult(youtubeVideoID: "abcdefghijk", title: "Song", channelTitle: "Artist", thumbnailURL: nil)
+        let fallback = try await vm.detailedMetadata(for: bare)
+        XCTAssertEqual(fallback.title, "Song", "A refused key must not stop playback")
+    }
+
     // MARK: 7. Bounded opt-in live device HTTP-metrics & playback verification (<= 5 real videos total)
 
     private final class LiveMetricsDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {

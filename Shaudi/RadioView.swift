@@ -114,7 +114,7 @@ final class RadioSearchModel: ObservableObject {
                 if !uncorrected.contains(text.lowercased()) { applied = await correctionProvider(text) }
                 guard !Task.isCancelled, trimmed == text else { return }
                 let sent = applied?.corrected ?? text
-                let page = try await client.search(query: sent)
+                let page = try await client.searchWithFallback(query: sent)
                 guard !Task.isCancelled, trimmed == text else { return }
                 let knowledge = await SearchLocalKnowledge.live()
                 guard !Task.isCancelled, trimmed == text else { return }

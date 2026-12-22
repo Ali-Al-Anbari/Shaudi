@@ -103,6 +103,14 @@ struct YouTubeMetadataClient {
         case malformedResponse
         case videoUnavailable
 
+        /// The Data API answered but did not serve the request. It can be temporary, so no refusal is ever remembered.
+        var isRefusal: Bool {
+            switch self {
+            case .missingAPIKey, .api, .quotaExceeded: return true
+            default: return false
+            }
+        }
+
         var errorDescription: String? {
             switch self {
             case .missingAPIKey:
@@ -201,6 +209,30 @@ struct YouTubeMetadataClient {
             results: await withDurations(results),
             nextPageToken: decodedResponse.nextPageToken
         )
+    }
+
+    /// What Search shows: the Data API, or, when it refuses (key access denied, a spent quota, no key at all), the
+    /// keyless search recommendations already use, so one bad credential cannot take Search away. The fallback goes through
+    /// the resolver, so it stays inside the same persisted 403/429 circuit breaker. It has no further pages.
+    func searchWithFallback(query: String, pageToken: String? = nil) async throws -> YouTubeSearchPage {
+        do {
+            return try await search(query: query, pageToken: pageToken)
+        } catch let error as ClientError where error.isRefusal && pageToken == nil {
+            let resolver = await YouTubeRecommendationResolver(
+                structuredSearchClient: YouTubeStructuredSearchClient(session: session), dataAPIClient: self
+            )
+            let results = try await resolver.primaryResults(query: query)
+            guard !results.isEmpty else { throw error }
+            // These rows are catalogue songs credited to their artist, whose channel the Data API names "Artist - Topic".
+            // Everything downstream trusts that name as the artist and a bare one only as an uploader.
+            let songs = results.map {
+                YouTubeSearchResult(
+                    youtubeVideoID: $0.youtubeVideoID, title: $0.title, channelTitle: "\($0.channelTitle) - Topic",
+                    thumbnailURL: $0.thumbnailURL, duration: $0.duration
+                )
+            }
+            return YouTubeSearchPage(results: songs, nextPageToken: nil)
+        }
     }
 
     /// `search.list` carries no length. One batched `videos.list` (a single quota unit) for the whole page supplies it,

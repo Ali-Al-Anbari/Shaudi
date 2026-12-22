@@ -58,7 +58,7 @@ final class SearchViewModel: ObservableObject {
     ) {
         self.metadataClient = metadataClient
         self.searchOperation = searchOperation ?? { query, pageToken in
-            try await metadataClient.search(query: query, pageToken: pageToken)
+            try await metadataClient.searchWithFallback(query: query, pageToken: pageToken)
         }
         self.knowledgeProvider = knowledgeProvider
         self.correctionProvider = correctionProvider
@@ -302,10 +302,21 @@ final class SearchViewModel: ObservableObject {
             return metadata
         }
 
+        // The search page already carries everything but, sometimes, the length. Only a missing length is worth making
+        // a tap wait for a request, and a failed one is no reason not to play.
+        let known = YouTubeMetadata(
+            title: result.title, channelTitle: result.channelTitle, thumbnailURL: result.thumbnailURL, duration: result.duration
+        )
+        guard result.duration == nil else { return known }
+
         searchLog("Metadata fetch started for \(result.youtubeVideoID)")
-        let metadata = try await metadataClient.metadata(for: result.youtubeVideoID)
-        metadataCache[result.youtubeVideoID] = metadata
-        return metadata
+        do {
+            let metadata = try await metadataClient.metadata(for: result.youtubeVideoID)
+            metadataCache[result.youtubeVideoID] = metadata
+            return metadata
+        } catch let error as YouTubeMetadataClient.ClientError where error.isRefusal {
+            return known
+        }
     }
 
     private func performSearch(
