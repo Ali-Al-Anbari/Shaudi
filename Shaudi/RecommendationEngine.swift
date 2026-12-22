@@ -999,7 +999,12 @@ nonisolated struct RecommendationEngine: Sendable {
         if parsed.isExplicitCollaboration, let first = parsed.explicitArtists.first {
             return first
         }
-        return parsed.fallbackArtists.first ?? artist
+        // This name is a key (exclusions, variety, taste), not a lookup with a full-name retry, so only the joiners that
+        // nearly always separate credits count: "Sleeping with Sirens" and "Iron and Wine" are whole names.
+        guard parsed.hasFallbackSplit, let lead = parsed.fallbackArtists.first, let range = artist.range(of: lead),
+              let joiner = artist[range.upperBound...].first(where: { !$0.isWhitespace }), "&,،".contains(joiner)
+        else { return artist }
+        return lead
     }
 
     /// Parses collaborative artist credits without mutating display metadata.
@@ -1085,7 +1090,7 @@ nonisolated struct RecommendationEngine: Sendable {
     ]
 
     private static func splitAmbiguous(_ text: String) -> [String] {
-        let pattern = #"(?i)(?:\s+(?:and|with|vs\.?)\s+|\s*[&+/،]\s*|,\s+)"#
+        let pattern = #"(?i)(?:\s+(?:and|with|vs\.?|/)\s+|\s*[&+،]\s*|,\s+)"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [text] }
         let nsRange = NSRange(text.startIndex..., in: text)
         let matches = regex.matches(in: text, range: nsRange)

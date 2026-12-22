@@ -513,6 +513,17 @@ final class RecommendationIdentityTests: XCTestCase {
         }
     }
 
+    func testLeadArtistKeepsWholeNamesAndStillSeparatesCredits() {
+        for name in ["AC/DC", "Sleeping with Sirens", "Iron and Wine", "Tyler, The Creator", "+44"] {
+            XCTAssertEqual(RecommendationEngine.leadArtist(name), name)
+        }
+        XCTAssertFalse(RecommendationEngine.parseArtistCredit("AC/DC").hasFallbackSplit)
+        XCTAssertEqual(RecommendationEngine.leadArtist("Lil Peep & Lil Tracy"), "Lil Peep")
+        XCTAssertEqual(RecommendationEngine.leadArtist("Drake, Rihanna"), "Drake")
+        XCTAssertEqual(RecommendationEngine.leadArtist("Lil Peep w/ Yung Bruh"), "Lil Peep")
+        XCTAssertEqual(RecommendationEngine.parseArtistCredit("Lil Peep / Lil Tracy").fallbackArtists, ["Lil Peep", "Lil Tracy"])
+    }
+
     func testCollaborativeSeedDrawsRecommendationsFromBothIndividualArtists() async throws {
         let peepMBID = UUID()
         let bruhMBID = UUID()
