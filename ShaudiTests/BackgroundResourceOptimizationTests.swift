@@ -16,6 +16,13 @@ final class BackgroundResourceOptimizationTests: XCTestCase {
         for _ in 0..<20 { await Task.yield() }
     }
 
+    /// Low-priority work can be slow to get a turn, so wait for the state itself.
+    private func settle(until condition: () async -> Bool) async {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while await !condition(), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(2)) }
+        await settle()
+    }
+
     // MARK: - 1. Pre-Resolution Scheduler Idle Wakeups, Background Pause & Cellular Sizing
 
     private final class StubPreResBackend {
@@ -80,7 +87,7 @@ final class BackgroundResourceOptimizationTests: XCTestCase {
 
         backend.conditions.audioCritical = false
         scheduler.conditionsChanged()
-        await settle()
+        await settle { backend.started.count == 2 }
         XCTAssertEqual(backend.started, ["a", "b"])
     }
 
@@ -91,7 +98,7 @@ final class BackgroundResourceOptimizationTests: XCTestCase {
 
         scheduler.submit(owner: "search", context: .search, ids: ["ui1"], priority: .visibleTarget)
         scheduler.submit(owner: "queue", context: .queue, ids: ["q1"], priority: .upcoming)
-        await settle()
+        await settle { backend.started.count == 2 }
         XCTAssertEqual(Set(backend.started), ["ui1", "q1"])
 
         // Entering background cancels speculative UI-surface work but preserves playing queue lookahead.
@@ -111,7 +118,7 @@ final class BackgroundResourceOptimizationTests: XCTestCase {
         backend.complete("q1")
         backend.conditions.isAppBackgrounded = false
         scheduler.conditionsChanged()
-        await settle()
+        await settle { backend.started.contains("ui2") }
         XCTAssertTrue(backend.started.contains("ui1"))
         XCTAssertTrue(backend.started.contains("ui2"))
     }
@@ -476,9 +483,12 @@ final class BackgroundResourceOptimizationTests: XCTestCase {
         XCTAssertEqual(kept, id3)
 
         // Debounced flush writes valid JSON to disk without blocking the main actor.
-        try? await Task.sleep(for: .milliseconds(150))
-        let reloaded = PersistentYouTubeResolutionCache(fileURL: fileURL, policy: .init(maximumEntryCount: 2))
-        let reloadedMatch = await reloaded.learnedIdentity(forVideoID: "vid00000003")
+        var reloadedMatch: SongIdentity?
+        await settle {
+            let reloaded = PersistentYouTubeResolutionCache(fileURL: fileURL, policy: .init(maximumEntryCount: 2))
+            reloadedMatch = await reloaded.learnedIdentity(forVideoID: "vid00000003")
+            return reloadedMatch != nil
+        }
         XCTAssertEqual(reloadedMatch, id3)
     }
 
@@ -686,7 +696,7 @@ final class BackgroundResourceOptimizationTests: XCTestCase {
         let scheduler = PreResolutionScheduler(backend: backend.makeBackend(), now: { clock })
 
         scheduler.submit(owner: "library", context: .library, ids: ["v1", "v2", "v3"], priority: .background)
-        await settle()
+        await settle { backend.started.count == 2 }
         XCTAssertEqual(Set(backend.started), ["v1", "v2"])
 
         // Foreground extraction hits YouTubeKitError.regexMatchError -> speculative work stops immediately.
@@ -701,7 +711,7 @@ final class BackgroundResourceOptimizationTests: XCTestCase {
         // Once foreground playback succeeds, the breaker closes and resumes cleanly.
         clock = clock.addingTimeInterval(1)
         scheduler.noteExternalSuccess()
-        await settle()
+        await settle { backend.started.contains("v4") }
         XCTAssertFalse(scheduler.breaker.isOpen(now: clock))
         XCTAssertTrue(backend.started.contains("v4"))
     }

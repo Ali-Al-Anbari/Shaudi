@@ -35,6 +35,13 @@ private final class FakeBackend {
 final class PreResolutionSchedulerTests: XCTestCase {
     private func settle() async { for _ in 0..<20 { await Task.yield() } }
 
+    /// The scheduler works at low priority and can be slow to get a turn, so wait for the state itself.
+    private func settle(until condition: () -> Bool) async {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition(), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(2)) }
+        await settle()
+    }
+
     private func make(_ configure: (FakeBackend) -> Void = { _ in }, now: @escaping () -> Date = Date.init)
         -> (PreResolutionScheduler, FakeBackend)
     {
@@ -46,13 +53,13 @@ final class PreResolutionSchedulerTests: XCTestCase {
     func testHigherPriorityRunsFirstWhenOnlyOneSlotIsFree() async {
         let (scheduler, fake) = make { $0.conditions.route = .cellular }   // limit 1
         scheduler.submit(owner: "a", context: .recents, ids: ["low"], priority: .background)
-        await settle()
-        fake.complete("low"); await settle()
+        await settle { fake.inFlight == ["low"] }
+        fake.complete("low"); await settle { scheduler.runningIDs.isEmpty }
         scheduler.submit(owner: "a", context: .recents, ids: ["low2", "q"], priority: .background)
         scheduler.submit(owner: "b", context: .search, ids: ["hot"], priority: .visibleTarget)
-        await settle()
+        await settle { !fake.inFlight.isEmpty }
         XCTAssertEqual(fake.started.last, "low2", "the first slot was already taken before the better request arrived")
-        fake.complete("low2"); await settle()
+        fake.complete("low2"); await settle { !fake.inFlight.isEmpty }
         XCTAssertEqual(fake.started.last, "hot", "visible search outranks the older background request")
     }
 
@@ -60,7 +67,7 @@ final class PreResolutionSchedulerTests: XCTestCase {
         let (scheduler, fake) = make()
         scheduler.submit(owner: "search", context: .search, ids: ["x"], priority: .visibleTarget)
         scheduler.submit(owner: "detail", context: .trackDetail, ids: ["x"], priority: .immediate)
-        await settle()
+        await settle { !fake.inFlight.isEmpty }
         XCTAssertEqual(fake.started, ["x"])
         scheduler.release(owner: "search")
         XCTAssertTrue(fake.cancelled.isEmpty, "the other owner still wants it")
@@ -83,7 +90,7 @@ final class PreResolutionSchedulerTests: XCTestCase {
         XCTAssertTrue(fake.started.isEmpty)
         fake.conditions.audioCritical = false
         scheduler.conditionsChanged()
-        await settle()
+        await settle { !fake.started.isEmpty }
         XCTAssertEqual(fake.started, ["x"])
     }
 
@@ -104,9 +111,9 @@ final class PreResolutionSchedulerTests: XCTestCase {
     func testReplacingAnOwnersListCancelsWhatIsNoLongerWanted() async {
         let (scheduler, fake) = make()
         scheduler.submit(owner: "search", context: .search, ids: ["a", "b"], priority: .visibleTarget)
-        await settle()
+        await settle { fake.inFlight.count == 2 }
         scheduler.submit(owner: "search", context: .search, ids: ["b", "c"], priority: .visibleTarget)
-        await settle()
+        await settle { fake.inFlight == ["b", "c"] }
         XCTAssertEqual(fake.cancelled, ["a"])
         XCTAssertEqual(fake.started, ["a", "b", "c"])
         XCTAssertFalse(scheduler.runningIDs.contains("a"))
@@ -115,11 +122,11 @@ final class PreResolutionSchedulerTests: XCTestCase {
     func testPromotedSongKeepsResolvingAndIsCountedAsUseful() async {
         let (scheduler, fake) = make()
         scheduler.submit(owner: "search", context: .search, ids: ["x"], priority: .visibleTarget)
-        await settle()
+        await settle { !fake.inFlight.isEmpty }
         scheduler.promote("x")
         scheduler.release(owner: "search")
         XCTAssertTrue(fake.cancelled.isEmpty, "a tapped song must keep resolving for the foreground path to join")
-        fake.complete("x"); await settle()
+        fake.complete("x"); await settle { scheduler.counters[.search]?.completed == 1 }
         XCTAssertEqual(scheduler.counters[.search]?.useful, 1)
         XCTAssertEqual(scheduler.counters[.search]?.completed, 1)
     }
@@ -127,7 +134,7 @@ final class PreResolutionSchedulerTests: XCTestCase {
     func testYieldingToPlaybackRequeuesAndResumes() async {
         let (scheduler, fake) = make()
         scheduler.submit(owner: "o", context: .radio, ids: ["a", "b"], priority: .upcoming)
-        await settle()
+        await settle { fake.inFlight.count == 2 }
         scheduler.yieldToPlayback(keeping: ["a"])
         await settle()
         XCTAssertEqual(fake.cancelled, ["b"])
@@ -138,8 +145,8 @@ final class PreResolutionSchedulerTests: XCTestCase {
     func testUsefulAndWastedAreCountedByContext() async {
         let (scheduler, fake) = make()
         scheduler.submit(owner: "o", context: .history, ids: ["a", "b"], priority: .background)
-        await settle()
-        fake.complete("a"); fake.complete("b"); await settle()
+        await settle { fake.inFlight.count == 2 }
+        fake.complete("a"); fake.complete("b"); await settle { scheduler.counters[.history]?.completed == 2 }
         scheduler.promote("a")
         XCTAssertEqual(scheduler.counters[.history]?.completed, 2)
         XCTAssertEqual(scheduler.counters[.history]?.useful, 1)
@@ -159,8 +166,11 @@ final class PreResolutionSchedulerTests: XCTestCase {
         let (scheduler, fake) = make({ _ in }, now: { clock })
         for id in ["a", "b", "c"] { fake.failures[id] = URLError(.badServerResponse) }
         scheduler.submit(owner: "o", context: .search, ids: ["a", "b", "c", "d"], priority: .visibleTarget)
-        await settle()
-        for id in ["a", "b", "c"] { fake.complete(id); await settle() }
+        for id in ["a", "b", "c"] {
+            await settle { fake.inFlight.contains(id) }
+            fake.complete(id)
+            await settle { !scheduler.runningIDs.contains(id) }
+        }
         XCTAssertTrue(scheduler.breaker.isOpen(now: clock))
         scheduler.submit(owner: "p", context: .search, ids: ["e"], priority: .explicit)
         await settle()
@@ -193,7 +203,7 @@ final class PreResolutionSchedulerTests: XCTestCase {
         var clock = Date(timeIntervalSince1970: 5_000)
         let (scheduler, fake) = make({ $0.conditions.route = .cellular }, now: { clock })
         scheduler.submit(owner: "o", context: .library, ids: ["a", "b"], priority: .background)
-        await settle()
+        await settle { !fake.inFlight.isEmpty }
         scheduler.noteMemoryPressure()
         XCTAssertEqual(fake.cancelled, ["a"])
         XCTAssertTrue(scheduler.queuedIDs.isEmpty)
@@ -202,7 +212,7 @@ final class PreResolutionSchedulerTests: XCTestCase {
         XCTAssertFalse(fake.started.contains("c"))
         clock = clock.addingTimeInterval(PreResolutionScheduler.memoryPressureCooldown + 1)
         scheduler.conditionsChanged()
-        await settle()
+        await settle { fake.started.contains("c") }
         XCTAssertTrue(fake.started.contains("c"))
     }
 }
