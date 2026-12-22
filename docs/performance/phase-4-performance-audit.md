@@ -17,7 +17,7 @@ artist model, song graph and acoustic matching all on. Baseline: `0eb0c31`. Work
 |---|---|---|
 | **Songs played from Search got no artist and no recommendations.** `play()` built the recommendation seed from the cleaned title and channel, and cleaning removes what identifies the artist ("Artist - Title", "- Topic", "VEVO"). Since `f77bad9`; only songs the app had already learned escaped it. | White Tee: blank artist, queue still empty after 100 s | Identify from the original metadata. White Tee shows Lil Peep and has three recommendations 4.2–4.7 s after the tap |
 | **Repeat One was a cold start every time**: the player was rebuilt and nothing was prepared | 0.6–1.4 s of silence in all 19 repeats from December 18 to 21 in the real history; 0.70–0.89 s on the phone | A repeating song is prepared as its own next song: **0.08–0.13 s** |
-| **Leaving Repeat One in Radio left the next song unprepared** | 0.77 s gap, against 0.15–0.22 s normally | The toggle refreshes what comes next in every kind of queue |
+| **Leaving Repeat One in Radio left the next song unprepared** | 0.77 s gap, against 0.15–0.22 s normally | The toggle refreshes what comes next in every kind of queue: **0.18 s** |
 | **Search failed whenever Google refused the API key** | HTTP 403, "Permission denied on the service"; see "Needs you" | Falls back to the keyless search recommendations already use, inside the same rate-limit breaker |
 | **Tapping a Search result waited for a metadata request** the results page had already answered | Code path; one round trip | Request only when the length is unknown |
 | **The whole listening history was read on the main thread before a Search song could start** | 59 of the 62 ms spent in `play()`, growing with the history | Read when recommendations first need it, once the song is playing |
@@ -27,13 +27,15 @@ artist model, song graph and acoustic matching all on. Baseline: `0eb0c31`. Work
 | **Tests could erase real recommendation feedback** | `RecommendationFeedbackStore.shared` used the real store | Hosted tests get their own store |
 | **Busy machines crashed the test process** | Two fake backends captured themselves `unowned` | Strong captures; the fakes hold no reference back |
 | Two flaky pre-resolution tests | Fixed number of scheduler yields | Wait for the expected state; 10 of 10 repeated runs pass |
+| **The Swift compiler crashed when the tests were built with optimization** | `EarlyPerfInliner` on the destructor of `Box` in `RecommendationGraphLiveTests` | The one-line workaround `WeakReference` already had; the whole test target now builds with `-O` |
 
 ## Where it stands now (Wi-Fi)
 
 | Measurement | Result |
 |---|---|
 | Cold launch | 0.48 s |
-| White Tee from Search, end of tap to sound | 0.46–1.06 s in five runs; the spread is YouTube's answer time |
+| First play of a song never looked up, tapped 1.5 s after the results appear | sound 0.57, 0.62, 0.68, 0.69 s after the tap (four songs) |
+| White Tee from Search, stream address already saved | 0.38–1.06 s in eight runs; the cause of the spread was not isolated |
 | Next, with the song prepared / tapped rapidly | 0.21–0.32 s / 0.29–0.60 s |
 | Silence between songs in the background | 0.15–0.22 s |
 | Search results after the last key, including the 0.7 s typing pause | 1.1–2.2 s |
@@ -47,6 +49,16 @@ artist model, song graph and acoustic matching all on. Baseline: `0eb0c31`. Work
 Twenty minutes in the background from White Tee played six recommendations back to back, each to its last second: Juice WRLD,
 $uicideboy$, Yung Lean, XXXTENTACION, Juice WRLD, 6 Dogs. "lil pep whte tee", "tame impala less i know" and "kendrik lamar not like
 us" each returned the intended song first.
+
+## Tests
+
+Full suite on the Simulator: 902 tests, 866 passed, 35 opt-in live tests skipped, 1 failed (see Limitations). The repeat code then got one
+more check, for a trim edited while the song repeats; the seven playback and queue classes it touches passed again, 98 of 98.
+
+## Installed
+
+The production Release build (`Ali.Shaudi`) of this branch was installed over the existing app on 22 December 2026 and opened. All 150
+songs, 5 playlists, their memberships, 903 history entries and every setting were identical before and after.
 
 ## Reviewed and left alone
 
@@ -68,8 +80,8 @@ us" each returned the intended song first.
 - Drain figures are short whole-phone samples, for comparing screens, not a battery-life estimate.
 - Repeat One still downloads the song again for each repeat: AVPlayer drops an HLS song once it has ended. Rewinding the finished player
   was tried and fetched it all again too.
-- `AmbientLoveLetterTests.testAppearanceCompletionReschedulesWithoutOverlappingPendingWork` failed 1 of 10 repeated runs. It counts
-  scheduler turns, in code this phase does not touch.
+- `AmbientLoveLetterTests.testAppearanceCompletionReschedulesWithoutOverlappingPendingWork` failed in both full runs and in 1 of 10
+  repeated runs on its own. It counts scheduler turns, in code this phase does not touch.
 
 ## Needs you
 
