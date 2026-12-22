@@ -23,6 +23,7 @@ artist model, song graph and acoustic matching all on. Baseline: `0eb0c31`. Work
 | **A block found by Search did not stop recommendations** | Each had its own copy of the 403/429 breaker, read from disk only at launch | A closed breaker checks the shared record before every request |
 | **Tapping a Search result waited for a metadata request** the results page had already answered | Code path; one round trip | Request only when the length is unknown |
 | **The whole listening history was read on the main thread before a Search song could start** | 59 of the 62 ms spent in `play()`, growing with the history | Read when recommendations first need it, once the song is playing |
+| **On a weak signal, cover images competed with the song being started.** Lookups waited for the song, the image downloads did not | A never-played Search song on simulated 3G: 5.8–8.7 s after the tap, median 6.6 s | Images that need the network wait until the song plays, at most 20 s; covers in memory or on disk do not wait: **2.7–6.0 s, median 4.1 s** |
 | **Now Playing redrew the whole screen four times a second**: artwork identity, a scan of every playlist, the lyrics panel | 7.4% CPU | The clock lives in the progress bar: **3.0%** |
 | **Word-synced lyrics laid out the entire list 30 times a second**, with a mask and glow for every word of the line | 23.7% CPU | The fill is an overlay and only the sung word is masked: **15.9%** |
 | **"AC/DC" became "AC", "Sleeping with Sirens" became "Sleeping"** as keys for exclusions, variety and taste (from `0eb0c31`) | Read in code, covered by a test | Only joiners that nearly always separate credits count |
@@ -83,17 +84,33 @@ USB cable. Same Release copy, same songs as on Wi-Fi. Delays to sound come from 
     2.1 s when tapped before its preparation had finished. A jump to a part not loaded yet took up to 3.7 s. Then 45 s without a stall.
   - "Very Bad Network" (one packet in ten lost): a song whose address was already saved started 14 s after the tap and then played
     75 s without a stall.
+- **What a weak signal waits for.** Between the tap and the sound lie about 32 kB of YouTube answers and 164 kB for the first two pieces
+  of music. The covers started at the same moment weigh 60–190 kB for the large one and 15–28 kB for each row. They now wait for the song.
+  Measured on the phone in the order old, new, new, old, on Wi-Fi limited to "3G", four never-played songs per run:
+
+  | Code | Seconds from tap to sound | Median |
+  |---|---|---|
+  | Before | 8.7, 6.1, 6.9, 6.7, 8.6, 6.1, 6.4, 5.8 | 6.6 |
+  | After | 5.2, 6.0, 2.7, 3.4, 5.8, 4.3, 4.0, 2.7 | 4.1 |
+
+  Without the limit, six songs started twice with each version, with saved addresses and covers reset before every run: median 0.62 s for
+  both, mean 0.69 s before and 0.73 s after. The same song varied by up to 0.5 s between two runs of the same version.
 
 ## Tests
 
 Full suite on the Simulator with the final app code: 905 tests, 867 passed, 35 opt-in live tests skipped, 3 failed. Two of the three were
 the pre-resolution tests in the table above, fixed afterwards in the tests alone. The third is under Limitations.
 
+After the later change to cover downloads, the artwork, HLS and stall classes ran again, not the full suite: 35 of 36 passed on a heavily
+loaded Mac. `testSeparateStallsEachRecoverAfterHealthyPlayback` timed out there; on a calm Mac it passed 3 of 3 times with the change and
+3 of 3 without it. The new cover test fails without the change.
+
 ## Installed
 
 The production Release build (`Ali.Shaudi`) of this branch was installed over the existing app on 22 December 2026 at 12:14 and opened. All
 150 songs, 5 playlists, their memberships, 903 history entries and every setting were identical before and after. The final build of `main`,
-with the stricter Search fallback, followed at 13:48 the same way, with the same result before and after its first start.
+with the stricter Search fallback, followed at 13:48 the same way, with the same result before and after its first start. The version in which covers wait for the song
+followed at about 14:54, again without a changed row or setting.
 
 ## Reviewed and left alone
 
@@ -103,6 +120,7 @@ with the stricter Search fallback, followed at 13:48 the same way, with the same
 
 ## Regression risks
 
+- Covers that are not saved yet appear once the song plays instead of while it starts. If a start hangs, they load after 20 s.
 - `play()` now identifies a Search song from its original title. An upload titled "Something - Else" by an unknown channel is read as
   artist and title, as Library songs already were.
 - During Repeat One a second, partly loaded player exists, exactly as it does for any other next song.
@@ -114,12 +132,12 @@ with the stricter Search fallback, followed at 13:48 the same way, with the same
 ## Limitations
 
 - Cellular was measured in one place with a strong signal, and a weak one was simulated. A moving car or a dead spot was not tried.
-- On a weak signal a song tapped in Search can take 6–14 s to start. Lyrics, artwork lookups, recommendations and preloading already wait while
-  a song starts; where the rest of that time goes was not broken down.
+- On a weak signal a never-played song still needs 2.7–6 s. Cover downloads already
+  running at the moment of the tap are not interrupted. "Very Bad Network" was not measured again with the change.
 - 30 of the 150 library songs are saved with a bare channel name ("Kendrick Lamar" rather than "Kendrick Lamar - Topic"). The app
   deliberately does not trust such a name as the artist, so Radio cannot start from them until the artist is known. Older rule, unchanged.
 - Drain figures are estimates from samples of about 35 s of the whole phone with the screen on. They compare screens; they do not predict
-  battery life. Listening with the screen off has not been measured: it needs the phone unplugged for the better part of an hour.
+  battery life. The planned measurement with the screen off was cancelled; battery use will be judged in daily use.
 - Repeat One still downloads the song again for each repeat: AVPlayer drops an HLS song once it has ended. Rewinding the finished player
   was tried and fetched it all again too.
 - `AmbientLoveLetterTests.testAppearanceCompletionReschedulesWithoutOverlappingPendingWork` failed in all three full runs and in 1 of
