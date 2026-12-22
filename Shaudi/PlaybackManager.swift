@@ -6086,7 +6086,9 @@ final class PlaybackManager: ObservableObject {
 
     private func startRecommendationSession(anchor: RecommendationSeed) {
         endRecommendationSession(reason: "new Search playback")
-        refreshRecommendationPersonalizationIfNeeded(force: true)
+        // Read once the song is playing, when recommendations first need it: it scans the whole listening history,
+        // which held up the sound after every Search tap.
+        personalizationProfileNeedsRefresh = true
 
         let seedVideoID = normalizedVideoID(anchor.youtubeVideoID)
         let session = RecommendationRadioSession(anchor: anchor)
