@@ -258,6 +258,55 @@ final class PlaybackHLSTests: XCTestCase {
         XCTAssertEqual(extractions, 1)
     }
 
+    func testRepeatOneContinuesOnTheCopyPreparedWhileTheSongPlayed() async throws {
+        let (_, url) = try await server()
+        provide([url])
+        manager.setRepeatModeForTesting(.one)
+        manager.play(track(start: 10, end: 13))
+
+        for round in 1...2 {
+            try await waitUntil("round \(round) to near its end") { isPlaying && position > 12 }
+            let prepared = try XCTUnwrap(manager.preparedNextPlayerForTesting, "The song is ready again before it ends")
+            try await waitUntil("repeat \(round) to start at the trim") { isPlaying && position >= 10 && position < 12 }
+            XCTAssertTrue(manager.currentPlayerForTesting === prepared)
+        }
+        XCTAssertEqual(extractions, 1)
+    }
+
+    func testATrimEditedWhileTheSongRepeatsAppliesFromTheNextRepeat() async throws {
+        let (_, url) = try await server()
+        provide([url])
+        manager.setRepeatModeForTesting(.one)
+        let song = track(start: 10, end: 13)
+        manager.play(song)
+        try await waitUntil("the end to come near") { isPlaying && position > 12 }
+        XCTAssertNotNil(manager.preparedNextPlayerForTesting)
+
+        song.playbackStartTime = 20
+        song.playbackEndTime = 40
+
+        try await waitUntil("the repeat to start at the new trim") { isPlaying && position >= 20 }
+        XCTAssertEqual(item?.forwardPlaybackEndTime.seconds ?? 0, 40, accuracy: 0.01)
+    }
+
+    func testLeavingRepeatOnePreparesTheNextSongOfARadioToo() async throws {
+        let (_, url) = try await server()
+        var resolved: [String] = []
+        manager.testStreamURLProvider = { resolved.append($0); return url }
+        let next = Track(
+            title: "next", youtubeURL: URL(string: "https://www.youtube.com/watch?v=video000002")!,
+            youtubeVideoID: "video000002", duration: 60
+        )
+        manager.seedRecommendationQueueForTesting(tracks: [track(), next], currentIndex: 0, identitiesByVideoID: [:])
+        manager.seedInterruptionStateForTesting(state: .playing)
+        manager.setRepeatModeForTesting(.one)
+
+        manager.toggleRepeatMode()
+
+        XCTAssertEqual(manager.repeatMode, .off)
+        try await waitUntil("the next song to be prepared", seconds: 5) { resolved == ["video000002"] }
+    }
+
     // MARK: - Falling back to the M4A
 
     func testRefusedHLSFallsBackToTheOtherStreamAtTheTrimStart() async throws {

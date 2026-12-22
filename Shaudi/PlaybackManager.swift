@@ -399,7 +399,7 @@ final class PlaybackManager: ObservableObject {
         let task: Task<URL, Error>
     }
 
-    private struct EffectivePlaybackRange {
+    private struct EffectivePlaybackRange: Equatable {
         let startTime: TimeInterval
         let endTime: TimeInterval?
     }
@@ -1475,6 +1475,7 @@ final class PlaybackManager: ObservableObject {
     }
 
     func toggleRepeatMode() {
+        let wasRepeatingOne = repeatMode == .one
         switch repeatMode {
         case .off:
             repeatMode = .playlist
@@ -1486,10 +1487,8 @@ final class PlaybackManager: ObservableObject {
         appearanceSettings.repeatMode = repeatMode.rawValue
         queueLog("repeatMode=\(repeatMode.rawValue)")
 
-        guard case .playlist = playbackOrigin else {
-            return
-        }
-
+        // Entering or leaving Repeat One changes what comes next everywhere; Repeat Playlist only within a playlist.
+        if case .playlist = playbackOrigin {} else if !wasRepeatingOne, repeatMode != .one { return }
         refreshQueuePredictionsAfterMutation()
     }
 
@@ -1869,6 +1868,11 @@ final class PlaybackManager: ObservableObject {
         return queue.startIndex
     }
 
+    /// What plays when the song at `index` ends by itself: that song again while it repeats.
+    private func followingQueueIndex(after index: Int) -> Int? {
+        repeatMode == .one && queue.indices.contains(index) ? index : nextQueueIndex(after: index)
+    }
+
     private func previousQueueIndex(before index: Int) -> Int? {
         guard queue.indices.contains(index) else {
             return nil
@@ -1969,10 +1973,6 @@ final class PlaybackManager: ObservableObject {
 #if os(iOS)
         updateRemoteQueueCommands()
 #endif
-
-        guard repeatMode != .one else {
-            return
-        }
 
         switch state {
         case .playing, .paused, .loading:
@@ -2085,7 +2085,8 @@ final class PlaybackManager: ObservableObject {
         if
             let preparedPlayback,
             preparedPlayback.queueIndex == currentIndex,
-            preparedPlayback.track === persistentTrack,
+            // A song played from Search has no track of its own; its queue entry stands in for it.
+            persistentTrack == nil || preparedPlayback.track === persistentTrack,
             preparedPlayback.videoID == videoID
         {
 #if DEBUG
@@ -3231,10 +3232,7 @@ final class PlaybackManager: ObservableObject {
     }
 
     private func reprepareNextTrackAfterRouteChange(for route: PlaybackNetworkRoute) {
-        guard route != .unavailable,
-              currentIndex != nil,
-              repeatMode != .one
-        else { return }
+        guard route != .unavailable, currentIndex != nil else { return }
         switch state {
         case .playing, .paused, .loading:
             beginPreResolvingNextTrack()
@@ -3491,13 +3489,9 @@ final class PlaybackManager: ObservableObject {
     }
 
     private func beginPreResolvingNextTrack() {
-        guard repeatMode != .one else {
-            return
-        }
-
         guard
             let currentIndex,
-            let nextIndex = nextQueueIndex(after: currentIndex)
+            let nextIndex = followingQueueIndex(after: currentIndex)
         else {
             return
         }
@@ -3878,7 +3872,7 @@ final class PlaybackManager: ObservableObject {
     ) -> Bool {
         guard
             let currentIndex,
-            nextQueueIndex(after: currentIndex) == queueIndex,
+            followingQueueIndex(after: currentIndex) == queueIndex,
             queue.indices.contains(queueIndex)
         else {
             return false
@@ -4536,6 +4530,8 @@ final class PlaybackManager: ObservableObject {
         recoveryLog("\(isStartup ? "startup recovery" : "midtrack recovery") requestID=\(requestID) videoID=\(videoID) kind=\(kind.rawValue) resumeAt=\(String(format: "%.2f", retryPosition))s shouldPlay=\(shouldPlay)")
         removeCachedStream(for: videoID)
         recoveryLog("evicted cached URL requestID=\(requestID) videoID=\(videoID) reason=\(kind.rawValue)")
+        // The copy waiting to repeat this song came from the same link.
+        if preparedNextVideoID == videoID { cancelUpcomingPreResolutionObservation() }
         midTrackStallTask?.cancel()
         midTrackStallTask = nil
         clearPlayer(forRecovery: true)
@@ -4908,12 +4904,30 @@ final class PlaybackManager: ObservableObject {
 
 #endif
 
-    private func restartCurrentPlayback() {
+    private func restartCurrentPlayback(with preparedPlayback: PreparedNextPlayback? = nil) {
         if currentTrack != nil {
-            startCurrentQueueTrack(resumeAt: resumePosition)
+            startCurrentQueueTrack(preparedPlayback: preparedPlayback, resumeAt: resumePosition)
         } else if let currentPlayableTrack {
-            startPlaybackContext(currentPlayableTrack, persistentTrack: nil, resumeAt: resumePosition)
+            startPlaybackContext(
+                currentPlayableTrack, persistentTrack: nil, preparedPlayback: preparedPlayback, resumeAt: resumePosition
+            )
         }
+    }
+
+    /// A repeat starts from the copy prepared while the song played; without one it is a full restart.
+    private func repeatCurrentTrack() {
+        var preparedPlayback: PreparedNextPlayback?
+        if let currentIndex, queue.indices.contains(currentIndex) {
+            let track = queue[currentIndex]
+            // The trim may have been edited meanwhile; the copy still has the old one.
+            if preparedNextPlayback?.playbackRange == effectivePlaybackRange(for: PlayableTrack(track: track)) {
+                preparedPlayback = takePreparedNextPlayback(
+                    queueIndex: currentIndex, track: track, videoID: normalizedVideoID(track.youtubeVideoID)
+                )
+            }
+        }
+        cancelUpcomingPreResolutionObservation()
+        restartCurrentPlayback(with: preparedPlayback)
     }
 
     private func rememberPlaybackPosition() {
@@ -5391,7 +5405,7 @@ final class PlaybackManager: ObservableObject {
         if repeatMode == .one {
             advanceLog("repeatMode == .one, restarting current playback")
             queueLog("repeating current track")
-            restartCurrentPlayback()
+            repeatCurrentTrack()
             return
         }
 
@@ -7469,6 +7483,8 @@ final class PlaybackManager: ObservableObject {
     var preparedNextBufferDurationForTesting: TimeInterval? {
         preparedNextPlayback?.item.preferredForwardBufferDuration
     }
+
+    var preparedNextPlayerForTesting: AVPlayer? { preparedNextPlayback?.player }
 
     var preparedNextRouteForTesting: PlaybackNetworkRoute? {
         preparedNextPlayback?.route
