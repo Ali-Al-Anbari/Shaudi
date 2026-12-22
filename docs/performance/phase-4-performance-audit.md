@@ -150,8 +150,8 @@ followed at about 14:54, again without a changed row or setting.
    affected. To renew: in Xcode, choose the iPhone the app is on as the destination and build (Product > Build); a profile made while
    another device is selected may not cover it. Then install the Release build. "Run" would replace it with the slower debug version. On
    22 December command-line builds could not renew it themselves: they found no Apple account, although Xcode's window had one.
-2. **YouTube API key.** Google refused it at 10:00, accepted it at 10:32 and refused it again at 11:03, for every bundle ID. It is also
-   published in this repository (`Secrets.xcconfig.example`), so make a new one in Google Cloud Console, restrict it to the app, and
-   replace both copies. At 12:34 it was accepted again. While it is denied, Search uses the fallback and Add by URL can fail.
+2. **YouTube API key.** Google refused it at 10:00, accepted it at 10:32 and refused it again at 11:03, for every bundle ID. At 12:34
+   it was accepted again. That key was published in `Secrets.xcconfig.example`; the file now holds a placeholder, but the key stays in the
+   Git history, so delete it in Google Cloud Console. The replacement goes only into the ignored `Secrets.xcconfig`. While it is denied, Search uses the fallback and Add by URL can fail.
 3. **iCloud Drive.** Settings > Backup & Restore > choose a folder in iCloud Drive, tap Back Up Now, and check that the file appears in the
    Files app on another device. Backups are currently kept on the iPhone only.

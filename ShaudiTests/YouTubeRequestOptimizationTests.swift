@@ -440,6 +440,9 @@ final class YouTubeRequestOptimizationTests: XCTestCase {
         XCTAssertEqual(result.count, 65)
         XCTAssertEqual(result["vid00000000"]?.duration, 200)
         XCTAssertEqual(ShaudiMockHTTPProtocol.snapshot().count, 2, "65 unique IDs must batch into exactly 2 videos.list requests")
+        XCTAssertTrue(ShaudiMockHTTPProtocol.snapshot().allSatisfy {
+            $0.value(forHTTPHeaderField: "X-Ios-Bundle-Identifier") == Bundle.main.bundleIdentifier
+        }, "A key restricted to the app is refused without this header")
     }
 
     // MARK: 6b. Integrated metadata display consistency, isolated bulk cleanup safety & Search long-video filter toggle
@@ -573,6 +576,9 @@ final class YouTubeRequestOptimizationTests: XCTestCase {
         await vm.searchNow()
         let reqsAfterSearch = ShaudiMockHTTPProtocol.snapshot().count
         XCTAssertEqual(reqsAfterSearch, 2, "Search must make 1 search.list + 1 batched videos.list for durations")
+        XCTAssertTrue(ShaudiMockHTTPProtocol.snapshot().allSatisfy {
+            $0.value(forHTTPHeaderField: "X-Ios-Bundle-Identifier") == Bundle.main.bundleIdentifier
+        }, "A key restricted to the app is refused without this header")
         XCTAssertTrue(vm.isFilteringEnabled)
         XCTAssertEqual(vm.activeResults.map(\.youtubeVideoID), ["shortSong01"])
         XCTAssertEqual(vm.activeResults.first?.cleanedTitle, "Dracula")

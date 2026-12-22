@@ -10,4 +10,5 @@ build/
 .DS_Store
 
 # Local API secrets
-Secrets.xcconfig
+Secrets*.xcconfig*
+!Secrets.xcconfig.example
