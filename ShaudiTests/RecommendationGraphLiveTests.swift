@@ -39,6 +39,8 @@ private func percentile(_ values: [Double], _ p: Double) -> Double {
 private final class Box<T>: @unchecked Sendable {
     private let lock = NSLock()
     private var items: [T] = []
+    // Works around the Swift 6.3 optimiser crash also seen in PlaybackManager's WeakReference.
+    @inline(never) deinit {}
     func add(_ item: T) { lock.lock(); items.append(item); lock.unlock() }
     var all: [T] { lock.lock(); defer { lock.unlock() }; return items }
     func clear() { lock.lock(); items = []; lock.unlock() }
