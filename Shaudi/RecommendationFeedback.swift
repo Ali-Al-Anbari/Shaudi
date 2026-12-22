@@ -143,7 +143,14 @@ struct RecommendationFeedbackSnapshot: Codable, Equatable {
 
 @MainActor
 final class RecommendationFeedbackStore: ObservableObject {
-    static let shared = RecommendationFeedbackStore()
+    /// Hosted test runs get a separate, clean domain, so no test can read or erase the listener's real feedback. Not limited
+    /// to DEBUG: device validation also runs optimized builds.
+    static let shared: RecommendationFeedbackStore = {
+        guard NSClassFromString("XCTestCase") != nil else { return RecommendationFeedbackStore() }
+        let suite = "ShaudiTests.feedback"
+        UserDefaults.standard.removePersistentDomain(forName: suite)
+        return RecommendationFeedbackStore(defaults: UserDefaults(suiteName: suite)!)
+    }()
 
     @Published private(set) var snapshot: RecommendationFeedbackSnapshot
 

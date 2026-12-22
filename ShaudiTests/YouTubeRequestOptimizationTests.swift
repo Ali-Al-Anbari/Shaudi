@@ -119,6 +119,13 @@ final class YouTubeRequestOptimizationTests: XCTestCase {
         for _ in 0..<25 { await Task.yield() }
     }
 
+    /// Waits for work that must happen, however busy the machine is; the assertion after it reports a timeout.
+    private func settle(until condition: () -> Bool) async {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition(), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(2)) }
+        await settle()
+    }
+
     private func makeMockSession() -> URLSession {
         let cfg = URLSessionConfiguration.ephemeral
         cfg.protocolClasses = [ShaudiMockHTTPProtocol.self]
@@ -156,14 +163,14 @@ final class YouTubeRequestOptimizationTests: XCTestCase {
         // Advance past backoff -> half-open allows exactly 1 probe
         clock = clock.addingTimeInterval(PreResolutionCircuitBreaker.baseBackoff + 1)
         scheduler2.conditionsChanged()
-        await settle()
+        await settle { !fake2.started.isEmpty }
         XCTAssertEqual(fake2.started, ["vid1"], "Half-open state must permit only a single probe")
 
         // Probe succeeds -> closes breaker and clears persisted cooldown
         fake2.complete("vid1")
-        await settle()
+        await settle { fake2.started.contains("vid2") }
         fake2.complete("vid2")
-        await settle()
+        await settle { scheduler2.breaker.trips == 0 }
         XCTAssertFalse(scheduler2.breaker.isOpen(now: clock))
         XCTAssertEqual(scheduler2.breaker.trips, 0)
 
@@ -239,12 +246,12 @@ final class YouTubeRequestOptimizationTests: XCTestCase {
 
         // Two background items submitted at t=0: only 1 starts immediately despite maxConcurrent == 2
         scheduler.submit(owner: "stats", context: .topTracks, ids: ["bg1", "bg2"], priority: .background)
-        await settle()
+        await settle { !fake.started.isEmpty }
         XCTAssertEqual(fake.started, ["bg1"], "Second background item must be paced")
 
         // High-intent visible target (Search / Playlist head) still starts immediately in slot #2!
         scheduler.submit(owner: "search", context: .search, ids: ["hot1"], priority: .visibleTarget)
-        await settle()
+        await settle { fake.started.contains("hot1") }
         XCTAssertEqual(fake.started, ["bg1", "hot1"], "High-intent targets must never be delayed by background pacing")
 
         fake.complete("bg1")
@@ -254,7 +261,7 @@ final class YouTubeRequestOptimizationTests: XCTestCase {
 
         clock = clock.addingTimeInterval(0.8)
         scheduler.conditionsChanged()
-        await settle()
+        await settle { fake.started.contains("bg2") }
         XCTAssertEqual(fake.started, ["bg1", "hot1", "bg2"])
         fake.cancelAll()
     }

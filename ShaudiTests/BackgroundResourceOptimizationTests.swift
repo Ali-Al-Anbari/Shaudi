@@ -27,17 +27,17 @@ final class BackgroundResourceOptimizationTests: XCTestCase {
 
         func makeBackend() -> PreResolutionScheduler.Backend {
             PreResolutionScheduler.Backend(
-                isReady: { [unowned self] in ready.contains($0) },
-                resolve: { [unowned self] id in
+                isReady: { [self] in ready.contains($0) },
+                resolve: { [self] id in
                     started.append(id)
                     try await withCheckedThrowingContinuation { waiting[id] = $0 }
                     ready.insert(id)
                 },
-                cancel: { [unowned self] id in
+                cancel: { [self] id in
                     cancelled.append(id)
                     waiting.removeValue(forKey: id)?.resume(throwing: CancellationError())
                 },
-                conditions: { [unowned self] in conditions }
+                conditions: { [self] in conditions }
             )
         }
 
