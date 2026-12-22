@@ -99,6 +99,7 @@ struct YouTubeMetadataClient {
         case invalidResponse
         case network(String)
         case api(String)
+        case keyDenied(String)
         case quotaExceeded
         case malformedResponse
         case videoUnavailable
@@ -106,7 +107,16 @@ struct YouTubeMetadataClient {
         /// The Data API answered but did not serve the request. It can be temporary, so no refusal is ever remembered.
         var isRefusal: Bool {
             switch self {
-            case .missingAPIKey, .api, .quotaExceeded: return true
+            case .missingAPIKey, .keyDenied, .api, .quotaExceeded: return true
+            default: return false
+            }
+        }
+
+        /// The key cannot be used at all. A spent quota, "slow down" or a suspension is different: that limit is YouTube's
+        /// to lift, and no other source may be used to get around it.
+        var isUnusableKey: Bool {
+            switch self {
+            case .missingAPIKey, .keyDenied: return true
             default: return false
             }
         }
@@ -121,7 +131,7 @@ struct YouTubeMetadataClient {
                 return "YouTube returned an invalid response. Please try again."
             case .network(let message):
                 return "Could not reach YouTube: \(message)"
-            case .api(let message):
+            case .api(let message), .keyDenied(let message):
                 return "YouTube could not provide metadata: \(message)"
             case .quotaExceeded:
                 return "YouTube Data API search quota is unavailable."
@@ -211,13 +221,13 @@ struct YouTubeMetadataClient {
         )
     }
 
-    /// What Search shows: the Data API, or, when it refuses (key access denied, a spent quota, no key at all), the
-    /// keyless search recommendations already use, so one bad credential cannot take Search away. The fallback goes through
-    /// the resolver, so it stays inside the same persisted 403/429 circuit breaker. It has no further pages.
+    /// What Search shows: the Data API, or, when the key is denied or missing, the keyless search recommendations already
+    /// use, so one bad credential cannot take Search away. A quota or rate limit ends the search instead. The fallback is one
+    /// request with no further pages, and goes through the resolver, so it stays inside the same 403/429 circuit breaker.
     func searchWithFallback(query: String, pageToken: String? = nil) async throws -> YouTubeSearchPage {
         do {
             return try await search(query: query, pageToken: pageToken)
-        } catch let error as ClientError where error.isRefusal && pageToken == nil {
+        } catch let error as ClientError where error.isUnusableKey && pageToken == nil {
             let resolver = await YouTubeRecommendationResolver(
                 structuredSearchClient: YouTubeStructuredSearchClient(session: session), dataAPIClient: self
             )
@@ -394,6 +404,9 @@ struct YouTubeMetadataClient {
             if apiError?.isQuotaExceeded == true {
                 throw ClientError.quotaExceeded
             }
+            if let apiError, apiError.deniesKey {
+                throw ClientError.keyDenied(apiError.message)
+            }
             throw ClientError.api(apiError?.message ?? "HTTP \(httpResponse.statusCode)")
         }
 
@@ -534,6 +547,7 @@ private struct APIErrorEnvelope: Decodable {
 private struct APIError: Decodable {
     let message: String
     let errors: [APIErrorDetail]?
+    let details: [APIErrorInfo]?
 
     var isQuotaExceeded: Bool {
         message.localizedCaseInsensitiveContains("quota")
@@ -541,8 +555,19 @@ private struct APIError: Decodable {
                 $0.reason == "quotaExceeded" || $0.reason == "dailyLimitExceeded"
             }) == true
     }
+
+    /// Named reasons only, so anything unfamiliar counts as a limit rather than as a bad key.
+    var deniesKey: Bool {
+        details?.contains(where: {
+            $0.reason == "ACCESS_DENIED" || $0.reason == "SERVICE_DISABLED" || $0.reason?.hasPrefix("API_KEY_") == true
+        }) == true
+    }
 }
 
 private struct APIErrorDetail: Decodable {
     let reason: String
+}
+
+private struct APIErrorInfo: Decodable {
+    let reason: String?
 }

@@ -616,7 +616,8 @@ final class YouTubeRequestOptimizationTests: XCTestCase {
                 let body: [String: Any] = ["contents": ["sectionListRenderer": ["contents": [["musicShelfRenderer": ["contents": [row]]]]]]]
                 return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, try JSONSerialization.data(withJSONObject: body))
             }
-            let body: [String: Any] = ["error": ["code": 403, "message": "Permission denied on the service.", "errors": [["reason": "forbidden"]]]]
+            let body: [String: Any] = ["error": ["code": 403, "message": "Permission denied on the service.",
+                                                  "errors": [["reason": "forbidden"]], "details": [["reason": "ACCESS_DENIED"], [:]]]]
             return (HTTPURLResponse(url: url, statusCode: 403, httpVersion: nil, headerFields: nil)!, try JSONSerialization.data(withJSONObject: body))
         }
         let client = YouTubeMetadataClient(session: makeMockSession())
@@ -641,6 +642,41 @@ final class YouTubeRequestOptimizationTests: XCTestCase {
         let bare = YouTubeSearchResult(youtubeVideoID: "abcdefghijk", title: "Song", channelTitle: "Artist", thumbnailURL: nil)
         let fallback = try await vm.detailedMetadata(for: bare)
         XCTAssertEqual(fallback.title, "Song", "A refused key must not stop playback")
+    }
+
+    func testSearchNeverGoesAroundAYouTubeLimit() async throws {
+        for (status, reason, detail) in [
+            (403, "quotaExceeded", "RATE_LIMIT_EXCEEDED"), (429, "rateLimitExceeded", "RATE_LIMIT_EXCEEDED"),
+            (403, "userRateLimitExceeded", ""), (403, "forbidden", "CONSUMER_SUSPENDED"), (503, "backendError", "")
+        ] {
+            ShaudiMockHTTPProtocol.reset { request in
+                let body: [String: Any] = ["error": ["code": status, "message": "Refused.", "errors": [["reason": reason]], "details": [["reason": detail]]]]
+                return (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, try JSONSerialization.data(withJSONObject: body))
+            }
+            do {
+                _ = try await YouTubeMetadataClient(session: makeMockSession()).searchWithFallback(query: "White Tee")
+                XCTFail("\(reason) must be reported, not hidden")
+            } catch {}
+            XCTAssertEqual(ShaudiMockHTTPProtocol.snapshot().count, 1, "\(status) \(reason) \(detail) must end the search with the one request that was refused")
+        }
+    }
+
+    func testABlockFoundBySearchStopsRecommendationsToo() async throws {
+        let circuitFile = tempDir.appendingPathComponent("shared-circuit.json")
+        var calls = 0
+        let recommendations = YouTubeRecommendationResolver(
+            primarySearch: { _ in calls += 1; return [] }, dataAPISearch: { _ in [] }, circuitStateFileURL: circuitFile
+        )
+        let search = YouTubeRecommendationResolver(
+            primarySearch: { _ in throw YouTubeStructuredSearchClient.ClientError.httpStatus(429) },
+            dataAPISearch: { _ in [] }, circuitStateFileURL: circuitFile
+        )
+        _ = try await search.primaryResults(query: "white tee")
+
+        guard case .circuitOpen = try await recommendations.primaryOutcome(query: "creep") else {
+            return XCTFail("The resolver that was already running must see the block")
+        }
+        XCTAssertEqual(calls, 0)
     }
 
     // MARK: 7. Bounded opt-in live device HTTP-metrics & playback verification (<= 5 real videos total)

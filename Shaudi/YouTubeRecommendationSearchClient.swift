@@ -223,6 +223,8 @@ final class YouTubeRecommendationResolver {
         guard isActive() else {
             throw CancellationError()
         }
+        // Search has a resolver of its own; a block either one runs into stops both.
+        if webCircuitState == .closed { restorePersistedWebCircuit() }
         let isHalfOpenProbe: Bool
         switch webCircuitState {
         case .closed:
