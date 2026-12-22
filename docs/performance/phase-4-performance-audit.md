@@ -92,8 +92,8 @@ the pre-resolution tests in the table above, fixed afterwards in the tests alone
 ## Installed
 
 The production Release build (`Ali.Shaudi`) of this branch was installed over the existing app on 22 December 2026 at 12:14 and opened. All
-150 songs, 5 playlists, their memberships, 903 history entries and every setting were identical before and after. The final build, with the
-stricter Search fallback, is not installed yet; see "Needs you", 1.
+150 songs, 5 playlists, their memberships, 903 history entries and every setting were identical before and after. The final build of `main`,
+with the stricter Search fallback, followed at 13:48 the same way, with the same result before and after its first start.
 
 ## Reviewed and left alone
 
@@ -127,9 +127,11 @@ stricter Search fallback, is not installed yet; see "Needs you", 1.
 
 ## Needs you
 
-1. **Sign in to Xcode again** (Settings > Accounts). A free Apple account signs an app for seven days. The signature of 15 December ran out
-   on 22 December at 12:59, so the installed app no longer opens, and Xcode no longer has the account it needs to request a new one. The
-   data on the phone is untouched.
+1. **Renew the signature by 29 December, 13:47.** A free Apple account signs an app for seven days, counted from the profile, not from the
+   build. The profile of 15 December ran out on 22 December at 12:59 and the app stopped opening until it was renewed; its data was never
+   affected. To renew: in Xcode, choose the iPhone the app is on as the destination and build (Product > Build); a profile made while
+   another device is selected may not cover it. Then install the Release build. "Run" would replace it with the slower debug version. On
+   22 December command-line builds could not renew it themselves: they found no Apple account, although Xcode's window had one.
 2. **YouTube API key.** Google refused it at 10:00, accepted it at 10:32 and refused it again at 11:03, for every bundle ID. It is also
    published in this repository (`Secrets.xcconfig.example`), so make a new one in Google Cloud Console, restrict it to the app, and
    replace both copies. At 12:34 it was accepted again. While it is denied, Search uses the fallback and Add by URL can fail.
