@@ -46,12 +46,10 @@ struct NowPlayingView: View {
     }
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var appearanceSettings: AppearanceSettings
     @ObservedObject var playbackManager: PlaybackManager
     @Query(sort: \Playlist.dateCreated, order: .reverse)
     private var playlists: [Playlist]
-    @State private var playbackTime: TimeInterval = 0
     @State private var isScrubbing = false
     @State private var isShowingCoverPicker = false
     @State private var isShowingPlaylistPicker = false
@@ -78,10 +76,6 @@ struct NowPlayingView: View {
     private let trackSwipePredictedDistance: CGFloat = 160
     private let dismissDistance: CGFloat = 120
     private let dismissPredictedDistance: CGFloat = 260
-
-    private var isPlaybackClockActive: Bool {
-        playbackManager.state == .playing && scenePhase == .active && !isScrubbing
-    }
 
     var body: some View {
         ZStack {
@@ -179,30 +173,10 @@ struct NowPlayingView: View {
             resetGestureState()
             reloadCustomCover()
             reloadAdjacentPages()
-            updatePlaybackTime()
-        }
-        .task(id: isPlaybackClockActive) {
-            guard isPlaybackClockActive else { return }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(250), tolerance: .milliseconds(50))
-                guard !Task.isCancelled else { break }
-                updatePlaybackTime()
-            }
-        }
-        .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .active, !isScrubbing {
-                updatePlaybackTime()
-            }
-        }
-        .onChange(of: playbackManager.state) { _, _ in
-            guard !isScrubbing else { return }
-            updatePlaybackTime()
         }
         .onChange(of: playbackManager.currentPlayableTrack?.id) { _, _ in
-            playbackTime = 0
             reloadCustomCover()
             reloadAdjacentPages()
-            updatePlaybackTime()
         }
         .onChange(of: playbackManager.isShuffleEnabled) { _, _ in
             reloadAdjacentPages()
@@ -424,33 +398,8 @@ struct NowPlayingView: View {
     }
 
     private var progress: some View {
-        VStack(spacing: 7) {
-            Slider(
-                value: Binding(
-                    get: { playbackTime },
-                    set: { playbackTime = $0 }
-                ),
-                in: 0...sliderDuration,
-                onEditingChanged: { editing in
-                    isScrubbing = editing
-                    if !editing {
-                        playbackManager.seek(toPlaybackProgressTime: playbackTime)
-                        lyricsSeekToken &+= 1
-                    }
-                }
-            )
-            .tint(ShaudiTheme.accent)
-            .disabled(playbackDuration == nil)
-
-            HStack {
-                Text(YouTubeDuration.formatted(playbackTime))
-                Spacer()
-                Text(remainingTimeLabel)
-            }
-            .font(ShaudiTheme.bodyFont(size: 13, relativeTo: .caption).monospacedDigit())
-            .foregroundStyle(.white.opacity(0.62))
-        }
-        .nowPlayingControlRegion()
+        NowPlayingProgress(playbackManager: playbackManager, isScrubbing: $isScrubbing) { lyricsSeekToken &+= 1 }
+            .nowPlayingControlRegion()
     }
 
     private var playbackControls: some View {
@@ -593,31 +542,6 @@ struct NowPlayingView: View {
             .font(.largeTitle)
             .foregroundStyle(ShaudiTheme.accent)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var playbackDuration: TimeInterval? {
-        playbackManager.currentEffectivePlaybackDuration
-    }
-
-    private var sliderDuration: TimeInterval {
-        max(playbackDuration ?? 0, 1)
-    }
-
-    private var remainingTimeLabel: String {
-        guard let playbackDuration else {
-            return "—"
-        }
-
-        return "−\(YouTubeDuration.formatted(max(0, playbackDuration - playbackTime)))"
-    }
-
-    private func updatePlaybackTime() {
-        guard let currentTime = playbackManager.currentPlaybackProgressTime else {
-            playbackTime = 0
-            return
-        }
-
-        playbackTime = min(max(0, currentTime), playbackDuration ?? 0)
     }
 
     private var currentTrack: Track? {
@@ -964,5 +888,70 @@ private struct AnimatedTrackCover: UIViewRepresentable {
 
         imageView.image = image
         imageView.startAnimating()
+    }
+}
+
+/// The slider and its times. The playback clock lives here, not in `NowPlayingView`: a tick there re-evaluated the whole
+/// screen four times a second (artwork identity, a scan of every playlist, the lyrics panel).
+private struct NowPlayingProgress: View {
+    @ObservedObject var playbackManager: PlaybackManager
+    @Binding var isScrubbing: Bool
+    let didSeek: () -> Void
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var playbackTime: TimeInterval = 0
+
+    private var isClockActive: Bool {
+        playbackManager.state == .playing && scenePhase == .active && !isScrubbing
+    }
+
+    private var duration: TimeInterval? {
+        playbackManager.currentEffectivePlaybackDuration
+    }
+
+    var body: some View {
+        let duration = duration
+        VStack(spacing: 7) {
+            Slider(
+                value: $playbackTime,
+                in: 0...max(duration ?? 0, 1),
+                onEditingChanged: { editing in
+                    isScrubbing = editing
+                    if !editing {
+                        playbackManager.seek(toPlaybackProgressTime: playbackTime)
+                        didSeek()
+                    }
+                }
+            )
+            .tint(ShaudiTheme.accent)
+            .disabled(duration == nil)
+
+            HStack {
+                Text(YouTubeDuration.formatted(playbackTime))
+                Spacer()
+                Text(duration.map { "−\(YouTubeDuration.formatted(max(0, $0 - playbackTime)))" } ?? "—")
+            }
+            .font(ShaudiTheme.bodyFont(size: 13, relativeTo: .caption).monospacedDigit())
+            .foregroundStyle(.white.opacity(0.62))
+        }
+        .onAppear(perform: update)
+        .task(id: isClockActive) {
+            guard isClockActive else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250), tolerance: .milliseconds(50))
+                guard !Task.isCancelled else { break }
+                update()
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, !isScrubbing { update() }
+        }
+        .onChange(of: playbackManager.state) { _, _ in
+            if !isScrubbing { update() }
+        }
+        .onChange(of: playbackManager.currentPlayableTrack?.id) { _, _ in update() }
+    }
+
+    private func update() {
+        playbackTime = min(max(0, playbackManager.currentPlaybackProgressTime ?? 0), duration ?? 0)
     }
 }

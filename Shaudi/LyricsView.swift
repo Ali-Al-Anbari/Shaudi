@@ -473,16 +473,25 @@ private struct ActiveWordLine: View {
     let size: CGFloat
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPlaying)) { _ in
-            let lyricTime = (fixedTime ?? playback.currentPlaybackTime).flatMap { controller.timelineSnapshot(atVideoTime: $0)?.lyricTime } ?? 0
-            WordFlow(isRTL: line.isRTL, spacing: size * 0.27, lineSpacing: 2) {
-                ForEach(line.words) { word in
-                    WordFill(text: word.text, progress: word.progress(atLyricTime: lyricTime), isRTL: line.isRTL, size: size, accentColor: accentColor)
-                        .layoutValue(key: WordGapKey.self, value: !word.trailingWhitespace.isEmpty)
+        // The still copy holds the line's size and the fill is laid over it: animated in place, every frame made SwiftUI
+        // lay out the whole lyrics list again.
+        words { Text($0.text).font(ShaudiTheme.bodyFont(size: size, relativeTo: .title).weight(.bold)) }
+            .hidden()
+            .overlay {
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPlaying)) { _ in
+                    let lyricTime = (fixedTime ?? playback.currentPlaybackTime).flatMap { controller.timelineSnapshot(atVideoTime: $0)?.lyricTime } ?? 0
+                    words { WordFill(text: $0.text, progress: $0.progress(atLyricTime: lyricTime), isRTL: line.isRTL, size: size, accentColor: accentColor) }
                 }
+                .id(seekToken)
+            }
+    }
+
+    private func words<Word: View>(@ViewBuilder _ content: @escaping (LyricsWord) -> Word) -> some View {
+        WordFlow(isRTL: line.isRTL, spacing: size * 0.27, lineSpacing: 2) {
+            ForEach(line.words) { word in
+                content(word).layoutValue(key: WordGapKey.self, value: !word.trailingWhitespace.isEmpty)
             }
         }
-        .id(seekToken)
     }
 }
 
@@ -495,21 +504,27 @@ private struct WordFill: View {
 
     private static let feather = 0.35
 
+    /// The word being sung lifts and glows slightly. Finished and upcoming words rest as plain text: a mask and a glow for
+    /// every word of the line would be composited on every frame.
     var body: some View {
-        let font = ShaudiTheme.bodyFont(size: size, relativeTo: .title).weight(.bold)
-        Text(text)
-            .font(font)
-            .foregroundStyle(.white.opacity(0.42))
-            .overlay {
-                Text(text).font(font).foregroundStyle(accentColor)
-                    .mask(
-                        LinearGradient(
-                            stops: stops, startPoint: isRTL ? .trailing : .leading, endPoint: isRTL ? .leading : .trailing
+        let word = Text(text).font(ShaudiTheme.bodyFont(size: size, relativeTo: .title).weight(.bold))
+        if progress <= 0 {
+            word.foregroundStyle(.white.opacity(0.42))
+        } else if progress >= 1 {
+            word.foregroundStyle(accentColor)
+        } else {
+            word.foregroundStyle(.white.opacity(0.42))
+                .overlay {
+                    word.foregroundStyle(accentColor)
+                        .mask(
+                            LinearGradient(
+                                stops: stops, startPoint: isRTL ? .trailing : .leading, endPoint: isRTL ? .leading : .trailing
+                            )
                         )
-                    )
-                    .shadow(color: accentColor.opacity(0.55 * glow), radius: 9)
-            }
-            .offset(y: -1.5 * glow)
+                        .shadow(color: accentColor.opacity(0.55), radius: 9)
+                }
+                .offset(y: -1.5)
+        }
     }
 
     private var stops: [Gradient.Stop] {
@@ -518,9 +533,6 @@ private struct WordFill: View {
         let end = min(1, max(start, edge))
         return [.init(color: .white, location: 0), .init(color: .white, location: start), .init(color: .clear, location: end), .init(color: .clear, location: 1)]
     }
-
-    /// The word being sung lifts and glows slightly; finished and upcoming words rest.
-    private var glow: Double { progress > 0 && progress < 1 ? 1 : 0 }
 }
 
 private struct WordGapKey: LayoutValueKey { static let defaultValue = true }
