@@ -924,9 +924,11 @@ final class PlaybackManager: ObservableObject {
         } else {
             manualSeed = RecommendationSeed(
                 youtubeVideoID: normalizedVideoID(track.youtubeVideoID),
-                rawTitle: track.title,
+                // The originals: cleaning strips the very evidence ("Artist - Title", "- Topic", "VEVO") that names the artist,
+                // and a seed without an artist gets no recommendations.
+                rawTitle: track.sourceTitle,
                 displayedArtist: track.channelTitle,
-                sourceChannel: track.channelTitle,
+                sourceChannel: track.sourceChannel,
                 userArtistOverride: nil,
                 searchQuery: searchQuery
             )
@@ -948,11 +950,13 @@ final class PlaybackManager: ObservableObject {
         let displayTrack = PlayableTrack(
             youtubeVideoID: track.youtubeVideoID,
             title: manualSeed.cleanedTitle,
-            channelTitle: manualSeed.cleanedArtist,
+            channelTitle: manualSeed.cleanedArtist.isEmpty ? track.channelTitle : manualSeed.cleanedArtist,
             thumbnailURL: track.thumbnailURL,
             duration: track.duration,
             playbackStartTime: track.playbackStartTime,
-            playbackEndTime: track.playbackEndTime
+            playbackEndTime: track.playbackEndTime,
+            originalTitle: track.originalTitle,
+            originalChannel: track.originalChannel
         )
         startPlaybackContext(displayTrack, persistentTrack: nil, resumeAt: resumeAt)
     }

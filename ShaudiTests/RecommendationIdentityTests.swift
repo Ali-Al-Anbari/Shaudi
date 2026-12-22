@@ -165,6 +165,33 @@ final class RecommendationIdentityTests: XCTestCase {
         XCTAssertEqual(seed.identityConfidence, .high)
     }
 
+    /// Playing from Search cleans what is shown; the song must still be identified from what YouTube called it.
+    func testPlayingASearchResultIdentifiesTheSongFromItsOriginalMetadata() {
+        for (title, channel, artist) in [
+            ("white tee (feat. Lil Tracy)", "Lil Peep - Topic", "Lil Peep"),
+            ("Lil Peep & Lil Tracy - White Tee (Official Video)", "LiL PEEP", "Lil Peep & Lil Tracy"),
+            ("West Coast", "LanaDelReyVEVO", "Lana Del Rey")
+        ] {
+            let manager = PlaybackManager()
+            manager.testStreamURLProvider = { _ in throw URLError(.notConnectedToInternet) }
+            manager.play(PlayableTrack(youtubeVideoID: "abcdefghijk", youtubeTitle: title, youtubeChannel: channel, thumbnailURL: nil, duration: 133))
+            let playing = manager.currentPlayableTrack
+            XCTAssertEqual(playing.flatMap { manager.radioSong(for: $0) }?.identity.artist, artist)
+            XCTAssertEqual(playing?.channelTitle, artist)
+            XCTAssertEqual(playing?.sourceChannel, channel, "Saving the playing song must keep its original channel")
+            manager.stop()
+        }
+    }
+
+    func testPlayingAnUnidentifiedUploadStillShowsWhoUploadedIt() {
+        let manager = PlaybackManager()
+        manager.testStreamURLProvider = { _ in throw URLError(.notConnectedToInternet) }
+        manager.play(PlayableTrack(youtubeVideoID: "abcdefghijk", youtubeTitle: "West Coast", youtubeChannel: "melancholia", thumbnailURL: nil, duration: 133))
+        XCTAssertEqual(manager.currentPlayableTrack?.channelTitle, "melancholia")
+        XCTAssertNil(manager.currentPlayableTrack.flatMap { manager.radioSong(for: $0) })
+        manager.stop()
+    }
+
     func testFanUploaderDoesNotBecomeCanonicalArtist() {
         let seed = manualSeed(title: "West Coast", channel: "melancholia")
 
