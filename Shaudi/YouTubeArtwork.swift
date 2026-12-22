@@ -59,6 +59,7 @@ final class YouTubeArtwork {
         let candidates = Self.candidates(videoID: videoID, fallback: fallback, tier: tier)
         let maxPixels = tier == .thumbnail ? ArtworkResolutionTier.thumbnail.maxPixelSize : 1_600
         let request = Task<UIImage?, Never> {
+            await RecommendationPlaybackActivity.waitUntilCalm(unlessCached: candidates.map { URLRequest(url: $0) }, in: .shared)
             for url in candidates {
                 if Task.isCancelled { return nil }
                 do {

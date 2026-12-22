@@ -400,4 +400,15 @@ nonisolated enum RecommendationPlaybackActivity {
     static func set(_ reason: Reason, _ active: Bool) { active ? begin(reason) : end(reason) }
 
     static func reset() { lock.lock(); leases = [:]; lock.unlock() }
+
+    /// Holds an image download back while a song needs the connection. On a slow line the covers around a tapped
+    /// song take longer than the song itself. An image already on disk never waits, and no image waits longer than `limit`.
+    @concurrent
+    static func waitUntilCalm(limit: Duration = .seconds(20), unlessCached requests: [URLRequest] = [], in cache: URLCache? = nil) async {
+        guard isAudioCritical, !requests.contains(where: { cache?.cachedResponse(for: $0) != nil }) else { return }
+        let deadline = ContinuousClock.now + limit
+        while isAudioCritical, !Task.isCancelled, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
 }

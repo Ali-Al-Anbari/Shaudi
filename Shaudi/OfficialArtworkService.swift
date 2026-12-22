@@ -1431,9 +1431,10 @@ final class OfficialArtworkService {
         let session = imageSession
         let maxPixels = tier.maxPixelSize
         let task = Task.detached(priority: .utility) { () -> UIImage? in
+            var req = URLRequest(url: url)
+            req.setValue(RecommendationProviderUserAgent.value, forHTTPHeaderField: "User-Agent")
+            await RecommendationPlaybackActivity.waitUntilCalm(unlessCached: [req], in: session.configuration.urlCache)
             do {
-                var req = URLRequest(url: url)
-                req.setValue(RecommendationProviderUserAgent.value, forHTTPHeaderField: "User-Agent")
                 let (data, response) = try await session.data(for: req)
                 try Task.checkCancellation()
                 guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),

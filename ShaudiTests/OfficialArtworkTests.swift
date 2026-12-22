@@ -300,6 +300,67 @@ final class OfficialArtworkTests: XCTestCase {
         XCTAssertNotNil(critHit, "Critical currently-playing artwork should still resolve")
     }
 
+    /// On a slow line the covers around a tapped song would take longer than the song itself.
+    @MainActor
+    func testCoverDownloadsWaitUntilTheSongHasStarted() async {
+        final class Downloads: URLProtocol {
+            nonisolated(unsafe) static var count = 0
+            override class func canInit(with request: URLRequest) -> Bool { true }
+            override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+            override func startLoading() {
+                Self.count += 1
+                client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            }
+            override func stopLoading() {}
+        }
+        Downloads.count = 0
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [Downloads.self]
+        let disk = URLCache(memoryCapacity: 1_000_000, diskCapacity: 0)
+        configuration.urlCache = disk
+        let session = URLSession(configuration: configuration)
+        let official = OfficialArtworkService(
+            resolver: OfficialArtworkResolver(fileURL: nil, providers: []), imageSession: session
+        )
+        let youtube = YouTubeArtwork(fetch: { try await session.data(from: $0) })
+        let saved = ArtworkLookupRequest(
+            artist: "A", title: "B", persistedOfficialURL: URL(string: "https://example.com/cover.jpg")
+        )
+        RecommendationPlaybackActivity.reset()
+        defer { RecommendationPlaybackActivity.reset() }
+
+        RecommendationPlaybackActivity.begin(.starting)
+        let covers = [
+            Task { _ = await official.resolveImage(for: saved, tier: .thumbnail) },
+            Task { _ = await youtube.image(videoID: "abcdefghijk", fallback: nil, tier: .thumbnail) }
+        ]
+        try? await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(Downloads.count, 0, "nothing competes with a song that is starting")
+
+        let savedURL = URL(string: "https://example.com/saved.jpg")!
+        disk.storeCachedResponse(
+            CachedURLResponse(
+                response: HTTPURLResponse(url: savedURL, statusCode: 200, httpVersion: nil, headerFields: nil)!, data: Data(count: 2_000)
+            ),
+            for: URLRequest(url: savedURL)
+        )
+        _ = await official.resolveImage(
+            for: ArtworkLookupRequest(artist: "C", title: "D", persistedOfficialURL: savedURL), tier: .thumbnail
+        )
+        XCTAssertTrue(RecommendationPlaybackActivity.isAudioCritical)
+        XCTAssertGreaterThan(Downloads.count, 0, "a cover already on disk does not wait")
+        Downloads.count = 0
+
+        RecommendationPlaybackActivity.end(.starting)
+        for cover in covers { await cover.value }
+        XCTAssertEqual(Downloads.count, 2, "both covers load as soon as it plays")
+
+        RecommendationPlaybackActivity.begin(.starting)
+        let begun = ContinuousClock.now
+        await RecommendationPlaybackActivity.waitUntilCalm(limit: .milliseconds(200))
+        XCTAssertLessThan(ContinuousClock.now - begun, .seconds(2), "a start that never finishes cannot keep covers away")
+    }
+
     func testCacheTTLsAndPersistenceRoundTrip() {
         var cache = OfficialArtworkCache()
         let now = Date(timeIntervalSince1970: 1_800_000_000)
