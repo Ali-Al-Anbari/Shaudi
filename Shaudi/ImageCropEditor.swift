@@ -6,6 +6,7 @@
 import SwiftUI
 import UIKit
 
+/// Moves and enlarges a picture behind its frame. What will be cut away stays in sight, only darker.
 struct ImageCropEditor: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -28,105 +29,96 @@ struct ImageCropEditor: View {
         NavigationStack {
             GeometryReader { geometry in
                 let viewportSize = cropSize(in: geometry.size)
-                let effectiveScale = clampedScale(scale * gestureScale)
-                let effectiveOffset = clampedOffset(
-                    CGSize(
-                        width: offset.width + dragTranslation.width,
-                        height: offset.height + dragTranslation.height
-                    ),
-                    scale: effectiveScale,
-                    viewportSize: viewportSize
-                )
-                let imageSize = baseImageSize(for: viewportSize)
-
-                VStack(spacing: 20) {
-                    Spacer(minLength: 12)
-
-                    Group {
-                        if image.images != nil {
-                            AnimatedPlaylistCoverImage(
-                                image: image,
-                                showsFirstFrameOnly: false
-                            )
-                        } else {
-                            Image(uiImage: image)
-                                .resizable()
-                                .interpolation(.high)
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    picture(in: viewportSize)
+                    Spacer(minLength: 0)
+                    BottomAction {
+                        VStack(spacing: 16) {
+                            Text("Drag and pinch until it sits right.")
+                                .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                            Button("Save") { save(viewportSize) }.buttonStyle(MainButtonStyle())
                         }
                     }
-                    .frame(width: imageSize.width, height: imageSize.height)
-                    .scaleEffect(effectiveScale)
-                    .offset(effectiveOffset)
-                    .frame(width: viewportSize.width, height: viewportSize.height)
-                    .clipped()
-                    .clipShape(
-                        RoundedRectangle(
-                            cornerRadius: cornerRadius,
-                            style: .continuous
-                        )
-                    )
-                    .contentShape(Rectangle())
-                    .gesture(
-                        dragGesture(viewportSize: viewportSize)
-                            .simultaneously(with: magnificationGesture(viewportSize: viewportSize))
-                    )
-
-                    Text("Drag and pinch to position your photo")
-                        .font(ShaudiTheme.bodyFont(size: 16))
-                        .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-
-                    Spacer()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") {
-                            dismiss()
-                        }
-                    }
-
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Save") {
-                            let finalOffset = clampedOffset(
-                                offset,
-                                scale: scale,
-                                viewportSize: viewportSize
-                            )
-                            if let onSaveCrop {
-                                let crop = ArtworkCrop(
-                                    scale: scale,
-                                    normalizedOffsetX: viewportSize.width > 0
-                                        ? finalOffset.width / viewportSize.width
-                                        : 0,
-                                    normalizedOffsetY: viewportSize.height > 0
-                                        ? finalOffset.height / viewportSize.height
-                                        : 0
-                                )
-                                onSaveCrop(crop)
-                            } else if let onSave {
-                                onSave(
-                                    renderCroppedImage(
-                                        viewportSize: viewportSize,
-                                        scale: scale,
-                                        offset: finalOffset
-                                    )
-                                )
-                            }
-                            dismiss()
-                        }
-                    }
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
                 }
             }
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .background(ShaudiTheme.dashboardBackground)
+            .shaudiTitle(title)
+            .shaudiSheet()
         }
-        .presentationDragIndicator(.visible)
+    }
+
+    private func picture(in viewportSize: CGSize) -> some View {
+        let effectiveScale = clampedScale(scale * gestureScale)
+        let effectiveOffset = clampedOffset(
+            CGSize(width: offset.width + dragTranslation.width, height: offset.height + dragTranslation.height),
+            scale: effectiveScale,
+            viewportSize: viewportSize
+        )
+        let imageSize = baseImageSize(for: viewportSize)
+        let hole = CGRect(origin: .zero, size: viewportSize)
+        return Group {
+            if image.images != nil {
+                AnimatedPlaylistCoverImage(image: image, showsFirstFrameOnly: false)
+            } else {
+                Image(uiImage: image)
+                    .resizable()
+                    .interpolation(.high)
+            }
+        }
+        .frame(width: imageSize.width, height: imageSize.height)
+        .scaleEffect(effectiveScale)
+        .offset(effectiveOffset)
+        .frame(width: viewportSize.width, height: viewportSize.height)
+        .overlay {
+            Path { path in
+                path.addRect(hole.insetBy(dx: -3_000, dy: -3_000))
+                path.addRoundedRect(in: hole, cornerSize: CGSize(width: cornerRadius, height: cornerRadius))
+            }
+            .fill(ShaudiTheme.sheetBackground.opacity(0.8), style: FillStyle(eoFill: true))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(.white.opacity(0.5), lineWidth: 1)
+        }
+        .contentShape(Rectangle())
+        .gesture(
+            dragGesture(viewportSize: viewportSize)
+                .simultaneously(with: magnifyGesture(viewportSize: viewportSize))
+        )
+        .accessibilityElement()
+        .accessibilityLabel("Your picture")
+        .accessibilityValue("\(Double(effectiveScale).formatted(.number.precision(.fractionLength(0...1)))) times its size")
+        .accessibilityAdjustableAction { direction in
+            scale = clampedScale(scale + (direction == .increment ? 0.25 : -0.25))
+            offset = clampedOffset(offset, scale: scale, viewportSize: viewportSize)
+        }
+    }
+
+    private func save(_ viewportSize: CGSize) {
+        let finalOffset = clampedOffset(offset, scale: scale, viewportSize: viewportSize)
+        if let onSaveCrop {
+            onSaveCrop(
+                ArtworkCrop(
+                    scale: scale,
+                    normalizedOffsetX: viewportSize.width > 0 ? finalOffset.width / viewportSize.width : 0,
+                    normalizedOffsetY: viewportSize.height > 0 ? finalOffset.height / viewportSize.height : 0
+                )
+            )
+        } else if let onSave {
+            onSave(renderCroppedImage(viewportSize: viewportSize, scale: scale, offset: finalOffset))
+        }
+        dismiss()
     }
 
     private func cropSize(in availableSize: CGSize) -> CGSize {
-        let maximumWidth = max(1, availableSize.width - 32)
-        let maximumHeight = max(1, availableSize.height - 100)
+        let maximumWidth = max(1, availableSize.width - ShaudiTheme.margin * 2)
+        // The hint and the button below need the rest.
+        let maximumHeight = max(1, availableSize.height - 170)
         let widthForMaximumHeight = maximumHeight * cropAspectRatio
 
         if widthForMaximumHeight < maximumWidth {
@@ -188,13 +180,13 @@ struct ImageCropEditor: View {
             }
     }
 
-    private func magnificationGesture(viewportSize: CGSize) -> some Gesture {
-        MagnificationGesture()
+    private func magnifyGesture(viewportSize: CGSize) -> some Gesture {
+        MagnifyGesture()
             .updating($gestureScale) { value, state, _ in
-                state = value
+                state = value.magnification
             }
             .onEnded { value in
-                scale = clampedScale(scale * value)
+                scale = clampedScale(scale * value.magnification)
                 offset = clampedOffset(
                     offset,
                     scale: scale,

@@ -67,7 +67,7 @@ struct RadioStationView: View {
             if let editingImage {
                 ImageCropEditor(
                     image: editingImage,
-                    title: pendingGIF != nil ? "Adjust Station GIF" : "Adjust Station Artwork",
+                    title: "Station picture",
                     cropAspectRatio: 1,
                     outputSize: ArtworkStorage.playlistOutputSize,
                     cornerRadius: 18,
@@ -78,7 +78,7 @@ struct RadioStationView: View {
                 )
             }
         }
-        .alert("Couldn’t use this picture", isPresented: Binding(get: { artworkError != nil }, set: { if !$0 { artworkError = nil } })) {
+        .alert("Couldn’t Use This Picture", isPresented: Binding(get: { artworkError != nil }, set: { if !$0 { artworkError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(artworkError ?? "Please choose a different image.")
@@ -268,9 +268,9 @@ struct RadioStationView: View {
             store.setPinned(!station.isPinned, for: stationID)
         }
         Button("Duplicate", systemImage: "plus.square.on.square", action: duplicate)
-        Button("Change Artwork", systemImage: "photo") { showsPhotoPicker = true }
+        Button("Change Picture", systemImage: "photo") { showsPhotoPicker = true }
         if station.artworkID != nil {
-            Button("Restore Automatic Artwork", systemImage: "wand.and.stars", action: restoreArtwork)
+            Button("Use the Automatic Picture", systemImage: "wand.and.stars", action: restoreArtwork)
         }
 
         if station.override != nil {

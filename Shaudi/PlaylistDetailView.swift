@@ -194,9 +194,9 @@ struct PlaylistDetailView: View {
                 Divider()
 
                 Button("Rename", systemImage: "pencil") { isShowingRename = true }
-                Button("Change Playlist Photo", systemImage: "photo") { isShowingPhotoPicker = true }
+                Button("Change Cover", systemImage: "photo") { isShowingPhotoPicker = true }
                 if playlist.artworkID != nil {
-                    Button("Remove Playlist Photo", systemImage: "photo.badge.minus", role: .destructive) {
+                    Button("Remove Cover", systemImage: "photo.badge.minus", role: .destructive) {
                         removePlaylistArtwork()
                     }
                 }
@@ -232,7 +232,7 @@ struct PlaylistDetailView: View {
             prepareSelectedArtwork(photo)
         }
         .alert(
-            "Couldn’t Change Playlist Cover",
+            "Couldn’t Change the Cover",
             isPresented: Binding(
                 get: { artworkErrorMessage != nil },
                 set: { if !$0 { artworkErrorMessage = nil } }
@@ -273,7 +273,7 @@ struct PlaylistDetailView: View {
             if let editingArtworkImage {
                 ImageCropEditor(
                     image: editingArtworkImage,
-                    title: pendingGIFData != nil ? "Adjust Playlist GIF" : "Adjust Playlist Photo",
+                    title: "Playlist cover",
                     cropAspectRatio: 1,
                     outputSize: ArtworkStorage.playlistOutputSize,
                     cornerRadius: 18,
