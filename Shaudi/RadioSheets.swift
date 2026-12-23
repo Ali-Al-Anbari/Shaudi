@@ -76,7 +76,7 @@ struct RadioDefaultsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    Text("Every station follows this dial until you turn its own. Stations you have set yourself stay as they are.")
+                    Text("Every station follows this dial until you turn its own.")
                         .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
                     RadioTuningControls(
                         tuning: Binding(get: { store.defaults }, set: { store.setDefaults($0) }),

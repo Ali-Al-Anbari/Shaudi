@@ -115,7 +115,6 @@ struct RadioSongResults: View {
     var isOnline = true
     /// The song being looked up right now; the others wait for it.
     let busyID: String?
-    let hint: String
     let choose: (YouTubeSearchResult) -> Void
 
     var body: some View {
@@ -151,18 +150,22 @@ struct RadioSongResults: View {
             if let correction = search.correction {
                 SearchCorrectionNotice(correction: correction, searchOriginal: search.searchOriginal)
             }
-            HStack {
-                Text(search.results.isEmpty ? "Nothing close was found." : hint)
-                    .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .subheadline))
-                    .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-                Spacer(minLength: 12)
-                if !search.filtered.isEmpty {
-                    SearchFilterToggle(isOn: !search.showsFiltered, hidden: search.filtered.count) {
-                        withAnimation(.snappy(duration: 0.22)) { search.showsFiltered.toggle() }
+            if search.results.isEmpty || !search.filtered.isEmpty {
+                HStack {
+                    if search.results.isEmpty {
+                        Text("Nothing close was found.")
+                            .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .subheadline))
+                            .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                    }
+                    Spacer(minLength: 12)
+                    if !search.filtered.isEmpty {
+                        SearchFilterToggle(isOn: !search.showsFiltered, hidden: search.filtered.count) {
+                            withAnimation(.snappy(duration: 0.22)) { search.showsFiltered.toggle() }
+                        }
                     }
                 }
+                .frame(minHeight: 44)
             }
-            .frame(minHeight: 44)
             ForEach(search.results) { row($0) }
             if search.showsFiltered {
                 ForEach(search.filtered) { row($0.result, note: $0.reason.label) }
@@ -210,7 +213,7 @@ struct RadioSeedPicker: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     SearchField(text: $search.query, prompt: "Search for a song", startsFocused: true, onSubmit: search.retryIfFailed)
-                    RadioSongResults(search: search, busyID: busyID, hint: "Pick the song", choose: pick)
+                    RadioSongResults(search: search, busyID: busyID, choose: pick)
                 }
                 .padding(ShaudiTheme.margin)
             }

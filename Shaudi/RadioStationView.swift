@@ -118,7 +118,7 @@ struct RadioStationView: View {
                 }
                 .clipped()
         } details: {
-            StationLines(station: station, isOnAir: isOnAir)
+            StationOrigin(station: station)
                 .foregroundStyle(ShaudiTheme.dashboardPrimaryText.opacity(0.8))
         } controls: {
             StationControls(station: station, isOnAir: isOnAir, start: { play(station, resume: $0) }, refresh: refreshUpcoming)
@@ -141,16 +141,9 @@ struct RadioStationView: View {
                 availability: availability, seedArtistNote: exhaustedNote(for: station, tuning: tuning),
                 isLit: isOnAir && playbackManager.state == .playing, starts: launched, startsExpanded: startsExpanded
             )
-            VStack(alignment: .leading, spacing: 0) {
-                Text(station.override == nil
-                     ? "This station follows your Radio defaults. Turn the dial and it keeps its own settings."
-                     : "This station has its own settings. The others stay as they are.")
-                    .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
-                    .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-                if station.override != nil {
-                    Button("Follow My Defaults") { store.setOverride(nil, for: station.id) }
-                        .buttonStyle(HeadingButtonStyle())
-                }
+            if station.override != nil {
+                Button("Follow My Defaults") { store.setOverride(nil, for: station.id) }
+                    .buttonStyle(HeadingButtonStyle())
             }
         }
     }
@@ -187,9 +180,6 @@ struct RadioStationView: View {
             }
             .pageRow()
         }
-        if station.seeds.count > 1 {
-            note("Radio follows each song’s own direction instead of blending them. Changes here never interrupt the music.")
-        }
     }
 
     @ViewBuilder
@@ -222,7 +212,6 @@ struct RadioStationView: View {
             ForEach(never.songs) { song in
                 exclusionRow(title: song.title, detail: song.artist) { store.removeExclusion(song: song.id, from: station.id) }
             }
-            note("Only this station skips these. Your taste and your other stations stay as they are.")
         }
     }
 
@@ -242,13 +231,6 @@ struct RadioStationView: View {
                 .accessibilityLabel("Allow \(title) again")
         }
         .pageRow(top: 4, bottom: 4)
-    }
-
-    private func note(_ text: String) -> some View {
-        Text(text)
-            .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
-            .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-            .pageRow(top: 8, bottom: 4)
     }
 
     // MARK: Actions

@@ -49,7 +49,7 @@ struct ListeningHistoryView: View {
                     )
                     .pageRow(top: 24)
                 } else {
-                    Text("Those were the last five days. Older plays still count in your stats.")
+                    Text("Older plays still count in your stats.")
                         .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
                         .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
                         .pageRow(top: 18, bottom: 24)

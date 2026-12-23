@@ -110,8 +110,7 @@ struct RadioView: View {
 
                     if !search.trimmed.isEmpty {
                         RadioSongResults(
-                            search: search, isOnline: connectivity.isOnline, busyID: startingID,
-                            hint: "Pick the song to start from", choose: start
+                            search: search, isOnline: connectivity.isOnline, busyID: startingID, choose: start
                         )
                         .padding(.top, 14)
                     } else if store.stations.isEmpty {
@@ -185,7 +184,7 @@ struct RadioView: View {
             RadioStationArtwork(station: station, cornerRadius: 20)
                 .overlay(alignment: .topTrailing) { if station.isPinned { PinMark() } }
         } details: {
-            StationLines(station: station, isOnAir: isOnAir(station))
+            StationOrigin(station: station)
         } playButton: {
             RoundPlayButton(name: station.displayName, isActive: isOnAir(station), size: 52) { play(station) }
         }
@@ -275,7 +274,7 @@ struct RadioView: View {
         VStack(spacing: 0) {
             QuietNote(
                 systemImage: "dot.radiowaves.left.and.right", title: "Nothing on the dial yet",
-                message: "Choose a song you love and Radio builds a station around it. It remembers where you left off.",
+                message: "Choose a song you love and Radio builds a station around it.",
                 actionTitle: "Choose a Song"
             ) { searchFocused = true }
             Button("Start from a Playlist") { showsPlaylistPicker = true }
@@ -307,22 +306,14 @@ extension RadioStation {
     static let deletionNote = "Its dial and the songs it played go with it. Your Library and your listening history stay."
 }
 
-/// Who a station grew from, and where it stopped.
-struct StationLines: View {
+/// Who a station grew from.
+struct StationOrigin: View {
     let station: RadioStation
-    let isOnAir: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(station.origin)
-                .font(ShaudiTheme.bodyFont(size: 17, relativeTo: .subheadline))
-                .lineLimit(1)
-            if let song = station.resumePoint?.title {
-                Text(isOnAir ? "Playing “\(song)”" : "You left off in “\(song)”\(station.resumeSeconds.map { " at \(YouTubeDuration.formatted($0))" } ?? "")")
-                    .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .footnote))
-                    .lineLimit(2)
-            }
-        }
+        Text(station.origin)
+            .font(ShaudiTheme.bodyFont(size: 17, relativeTo: .subheadline))
+            .lineLimit(1)
     }
 }
 

@@ -134,7 +134,7 @@ struct RadioTuningControls: View {
 
     private var advanced: some View {
         VStack(alignment: .leading, spacing: 22) {
-            Text("How much each source counts. Standard is what Shaudi was tuned with; Off leaves a source out.")
+            Text("How much each source counts. Off leaves it out.")
                 .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
                 .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
             slider("Songs people play together", hint: "Recordings listeners hear around this song.",
@@ -178,10 +178,7 @@ struct RadioTuningControls: View {
                 .sensoryFeedback(.selection, trigger: Int((value.wrappedValue * 10).rounded()))
                 .accessibilityLabel(title)
                 .accessibilityValue(word)
-            Text(hint)
-                .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
-                .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHint(hint)
             if let note {
                 Label(note, systemImage: "info.circle")
                     .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))

@@ -111,7 +111,6 @@ struct PlaylistDetailView: View {
                 QuietNote(
                     systemImage: "music.note",
                     title: "Nothing in here yet",
-                    message: "Put in the first song. Suggestions that would fit follow from there.",
                     actionTitle: "Add Songs"
                 ) { isShowingAddTracks = true }
                     .pageRow()
