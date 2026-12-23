@@ -74,6 +74,7 @@ private struct TrayClearance: ViewModifier {
                     Color.clear.frame(height: trayHeight > 0 ? trayHeight + 12 : 0).allowsHitTesting(false)
                 }
                 .safeAreaPadding(.horizontal, navigator?.sideInset ?? 0)
+                .transformEnvironment(\.dynamicTypeSize) { [textSize = navigator?.textSize] in $0 = textSize ?? $0 }
                 .environment(\.isTabVisible, navigator.map { !$0.isPlayerOpen && (tab == nil || tab == $0.tab) } ?? true)
                 .onChange(of: navigator?.returns) {
                     guard tab == navigator?.tab else { return }

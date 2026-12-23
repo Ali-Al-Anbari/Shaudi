@@ -91,6 +91,8 @@ final class AppNavigator {
     var trayHeight: CGFloat = 0
     /// The space the notch takes at either side in landscape. Pages run on behind it; their content stays clear.
     var sideInset: CGFloat = 0
+    /// The system's text size, which pages already open would not hear of either.
+    var textSize: DynamicTypeSize?
     /// Words the Library could not find, to be looked for on YouTube. Search takes them over and clears them.
     var youTubeQuery: String?
     /// Counts taps on the tab that is already open: its pages close, and the first one goes back to its top.
@@ -109,6 +111,7 @@ final class AppNavigator {
 struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var textSize
     @EnvironmentObject private var playbackManager: PlaybackManager
     @EnvironmentObject private var appearanceSettings: AppearanceSettings
     @State private var navigator = AppNavigator()
@@ -148,6 +151,7 @@ struct ContentView: View {
             bottomSafeArea = $0.bottom
             navigator.sideInset = max($0.leading, $0.trailing)
         }
+        .onChange(of: textSize, initial: true) { navigator.textSize = textSize }
         .accessibilityHidden(navigator.isPlayerOpen)
         .fullScreenCover(isPresented: $navigator.isPlayerOpen) {
             ZStack {
