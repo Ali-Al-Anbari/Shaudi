@@ -32,12 +32,13 @@ The old shelf was a plain list inside a card. The old page squeezed the cover an
 
 ### Library, Collection and search
 
-The Library opens with the picture, which runs on behind the clock, continues with the playlist played last, and lists what is played most. A tap on the title "My Collection" opens all songs. The page ends signed: "Made with love" and a heart. The Collection says in one sentence what is shown and in which order; that sentence opens the choices. One search, in its own tab, answers with your songs, artists, playlists and stations above YouTube's results.
+The Library opens with the picture, which runs on behind the clock, continues with the playlist played last, and lists what is played most. A tap on the title "My Collection" opens all songs. The page ends signed: "Made with love" and a heart. The Collection says in one sentence what is shown and in which order; that sentence opens the choices. The round button on the picture searches the Library, also offline, and answers with artists, songs, playlists and stations. The Search tab is only for new music on YouTube.
 
 ![Library](screens/library.jpg)
 ![The end of the Library](screens/library-end.jpg)
 ![Collection](screens/collection.jpg)
-![Search](screens/search.jpg)
+![Searching the Library](screens/library-search.jpg)
+![Search on YouTube](screens/search.jpg)
 
 ### Player, tray, lyrics and queue
 
@@ -126,7 +127,8 @@ A song has a page of its own. Trimming happens on a strip of tape that shows bot
 - **Library:** a tap on a song queues the rest in the order chosen in My Collection, there also as filtered. Before, it was always newest first. A to Z goes by the title on screen.
 - **Playlist suggestions:** "Find More" adds up to five songs below the ones shown. Before, the button never appeared.
 - **Listening stats:** the totals include what Radio and Search played.
-- **Library:** the search button, the line of the day and the love lines at the end are gone. The Search tab finds everything the Library's own search found.
+- **Library:** the line of the day and the love lines at the end are gone.
+- **Never Show This Artist:** in the menu of every song: Library, playlists, their suggestions, search results, history, queue, player and stations. It covers what Shaudi picks by itself, now also songs on which the artist is a guest. Your own songs stay, and so do search results. Take it back in the same menu or under Settings, Suggestions. Before, it was called "Don't Recommend This Artist" and only songs Radio had queued offered it.
 - **History and Wrapped:** a tap on a song plays it.
 - **Settings:** the two resets for suggestions are one, and an export starts at once.
 
@@ -143,10 +145,12 @@ Less to read, clear pictures, and the listener's colours everywhere.
 ![Three pairs of colours](screens/polish-colors.jpg)
 ![Radio, a station and the player in orange and teal](screens/polish-orange.jpg)
 ![Search in green](screens/polish-green.jpg)
+![Never Show This Artist, and the list in Settings](screens/never-show.jpg)
 
 ## Checked
 
 - After the refinement pass, the 193 tests of the parts it touched ran: 178 pass, 15 are skipped, none fails. The Release build succeeds.
+- After the Library search came back and every song menu got "Never Show This Artist", 533 tests ran: search, suggestions, Radio, queue, history and backup. 530 pass, 3 are skipped, none fails.
 - At the redesign itself, 878 automatic tests passed (one of them after its expected wording was updated), 13 were skipped because they need the internet, a phone or picture rendering.
 - Every page was opened and used in the Simulator: iPhone 16 Plus upright and partly in landscape, iPhone SE (3rd generation), very large text, light mode, Reduce Motion, an empty Library, Arabic names and lyrics.
 - Two independent reviews of the finished app (design, code) and one check of every old function against the new app. What they found and what held up was corrected.
