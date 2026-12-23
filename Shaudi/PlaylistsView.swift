@@ -3,11 +3,8 @@
 //  Shaudi
 //
 
-import PhotosUI
 import SwiftData
 import SwiftUI
-import UIKit
-import UniformTypeIdentifiers
 
 struct PlaylistsView: View {
     @Environment(\.modelContext) private var modelContext
@@ -16,14 +13,31 @@ struct PlaylistsView: View {
     @Query(sort: \Playlist.dateCreated, order: .reverse)
     private var playlists: [Playlist]
 
+    @State private var openPlaylist: Playlist?
+    @State private var playlistToDelete: Playlist?
+    @State private var isAskingToDelete = false
     @State private var isShowingNewPlaylist = false
     @State private var isShowingYouTubePlaylistImport = false
     @State private var didPruneOrphanedRejections = false
+    @Namespace private var covers
+
+    /// The playlist played last lies on top; the others follow, newest first.
+    private var shelf: [Playlist] {
+        guard let last = playlists.max(by: { ($0.lastPlayedAt ?? .distantPast) < ($1.lastPlayedAt ?? .distantPast) }),
+              last.lastPlayedAt != nil
+        else { return playlists }
+        return [last] + playlists.filter { $0 !== last }
+    }
 
     var body: some View {
         NavigationStack {
-            playlistList
-            .navigationBarTitleDisplayMode(.inline)
+            shelfList
+                .pageRoom()
+                .toolbarVisibility(.hidden, for: .navigationBar)
+                .navigationDestination(item: $openPlaylist) { playlist in
+                    PlaylistDetailView(playlist: playlist)
+                        .navigationTransition(.zoom(sourceID: playlist.persistentModelID, in: covers))
+                }
         }
         .onAppear {
             guard !didPruneOrphanedRejections else { return }
@@ -31,787 +45,72 @@ struct PlaylistsView: View {
             let validKeys = Set(playlists.map(PlaylistRejectionStore.playlistKey))
             PlaylistRejectionStore.shared.pruneOrphanedRejections(keeping: validKeys)
         }
-        .overlay {
-            if isShowingNewPlaylist {
-                ShaudiPlaylistNameModal(
-                    title: "Create Playlist",
-                    isPresented: $isShowingNewPlaylist
-                ) { name in
-                    modelContext.insert(Playlist(name: name))
-                }
+        .sheet(isPresented: $isShowingNewPlaylist) {
+            NameSheet(title: "New playlist", actionTitle: "Create") { name in
+                modelContext.insert(Playlist(name: name))
             }
         }
         .sheet(isPresented: $isShowingYouTubePlaylistImport) {
             YouTubePlaylistImportView()
         }
+        .alert(
+            "Delete “\(playlistToDelete?.name ?? "")”?",
+            isPresented: $isAskingToDelete, presenting: playlistToDelete
+        ) { playlist in
+            Button("Delete", role: .destructive) { withAnimation { deletePlaylist(playlist, in: modelContext) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Its songs stay in your Library.")
+        }
         .tint(appearanceSettings.primaryTextColor)
-        .toolbarBackground(ShaudiTheme.dashboardBackground, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
     }
 
-    private var playlistList: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center) {
-                Text("Playlists")
-                    .font(ShaudiTheme.scriptFont(size: 34, relativeTo: .title))
-                    .foregroundStyle(ShaudiTheme.accentText)
-                    .accessibilityAddTraits(.isHeader)
-
-                Spacer(minLength: 12)
-
+    private var shelfList: some View {
+        List {
+            PageTitle(title: "Playlists") {
                 Menu {
-                    Button {
-                        isShowingNewPlaylist = true
-                    } label: {
-                        Label("New Playlist", systemImage: "plus")
-                    }
-
-                    Button {
-                        isShowingYouTubePlaylistImport = true
-                    } label: {
-                        Label("Import YouTube Playlist", systemImage: "square.and.arrow.down")
-                    }
+                    Button("New Playlist", systemImage: "plus") { isShowingNewPlaylist = true }
+                    Button("Import YouTube Playlist", systemImage: "square.and.arrow.down") { isShowingYouTubePlaylistImport = true }
                 } label: {
-                    Image(systemName: "plus")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(ShaudiTheme.accentText)
-                        .frame(width: 36, height: 36)
-                        .contentShape(Rectangle())
+                    PageAction(title: "New Playlist or Import", systemImage: "plus")
                 }
-                .accessibilityLabel("New Playlist or Import")
             }
-                .padding(.horizontal)
-                .padding(.top, 12)
-                .padding(.bottom, 4)
+            .pageRow(top: 5, bottom: 5)
 
-            List {
-                ForEach(playlists) { playlist in
-                    NavigationLink {
-                        PlaylistDetailView(playlist: playlist)
-                    } label: {
-                        playlistRow(playlist)
+            if playlists.isEmpty {
+                VStack(spacing: 0) {
+                    QuietNote(
+                        systemImage: "heart",
+                        title: "No playlists yet",
+                        message: "Give one a name, put songs in it, add a picture you both know.",
+                        actionTitle: "New Playlist"
+                    ) { isShowingNewPlaylist = true }
+                    Button("Import YouTube Playlist") { isShowingYouTubePlaylistImport = true }
+                        .buttonStyle(QuietButtonStyle())
+                }
+                .padding(.top, 60)
+                .pageRow(top: 5, bottom: 5)
+            }
+
+            ForEach(Array(shelf.enumerated()), id: \.element.persistentModelID) { index, playlist in
+                PlaylistShelfRow(playlist: playlist, isOpen: index == 0, covers: covers) { openPlaylist = playlist }
+                    .pageRow(top: 5, bottom: 5)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        // Not marked destructive: that role would take the row away before the question is answered.
+                        Button("Delete", systemImage: "trash") { askToDelete(playlist) }
+                            .tint(.red)
                     }
-                    .listRowBackground(ShaudiTheme.dashboardCard)
-                    .listRowSeparator(.hidden)
-                }
-                .onDelete(perform: deletePlaylists)
-            }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            .background(ShaudiTheme.dashboardBackground)
-        }
-        .background(ShaudiTheme.dashboardBackground)
-    }
-
-    private func playlistRow(_ playlist: Playlist) -> some View {
-        HStack(spacing: 13) {
-            PlaylistArtworkView(playlist: playlist)
-                .frame(width: 42, height: 42)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-            Text(playlist.name)
-                .font(ShaudiTheme.bodyFont(size: 17, relativeTo: .headline))
-                .foregroundStyle(.primary)
-
-            Spacer(minLength: 4)
-        }
-        .padding(.vertical, 5)
-    }
-
-    private func deletePlaylists(at offsets: IndexSet) {
-        for index in offsets {
-            let playlist = playlists[index]
-            if let artworkID = playlist.artworkID {
-                ArtworkStorage.deletePlaylistImage(for: artworkID)
-            }
-            PlaylistRejectionStore.shared.clearRejections(
-                for: PlaylistRejectionStore.playlistKey(playlist)
-            )
-            modelContext.delete(playlist)
-        }
-    }
-}
-
-struct PlaylistRecommendationRequestState {
-    private(set) var activeID: UUID?
-    private(set) var signature: [String] = []
-
-    mutating func begin(signature: [String]) -> UUID {
-        let id = UUID()
-        activeID = id
-        self.signature = signature
-        return id
-    }
-
-    mutating func invalidate() {
-        activeID = nil
-    }
-
-    func matches(_ id: UUID, signature currentSignature: [String]) -> Bool {
-        activeID == id && signature == currentSignature
-    }
-}
-
-enum PlaylistRecommendationMembershipSignature {
-    static func value(for tracks: [Track]) -> [String] {
-        tracks.map { track in
-            "\(track.youtubeVideoID)\u{1F}\(track.persistentModelID)"
-        }
-    }
-}
-
-struct PlaylistDetailView: View {
-    @Environment(\.modelContext) private var modelContext
-    @Environment(\.scenePhase) private var scenePhase
-    @EnvironmentObject private var playbackManager: PlaybackManager
-    @ObservedObject private var feedbackStore = RecommendationFeedbackStore.shared
-
-    let playlist: Playlist
-
-    @Query(sort: \Track.dateAdded, order: .reverse)
-    private var libraryTracks: [Track]
-
-    @State private var isShowingRename = false
-    @State private var isShowingAddTracks = false
-    @State private var isShowingPhotoPicker = false
-    @State private var selectedPhoto: PhotosPickerItem?
-    @State private var editingArtworkImage: UIImage?
-    @State private var pendingGIFData: Data?
-    @State private var isShowingArtworkCropper = false
-    @State private var artworkErrorMessage: String?
-    @State private var isPlaylistVisible = false
-    @State private var infoTrack: Track?
-    @State private var editingTrack: Track?
-    @State private var trimmingTrack: Track?
-    @State private var playlistTrack: Track?
-
-    @State private var recommendationResult = PlaylistRecommendationResult(
-        visibleRecommendations: [],
-        spareResolved: [],
-        deferredCandidates: []
-    )
-    @State private var isRecommendationsLoading = false
-    @State private var isFindingMore = false
-    @State private var recommendationsErrorMessage: String?
-    @State private var recommendationTask: Task<Void, Never>?
-    @State private var findMoreTask: Task<Void, Never>?
-    @State private var recommendationRequest = PlaylistRecommendationRequestState()
-    @State private var recommendationRotation = 0
-    @State private var quickAddErrorMessage: String?
-    @StateObject private var recommendationViewport = PreResolutionViewport(
-        owner: "playlist.recommendations", context: .playlistRecommendations, priority: .background, limit: { $0.isConstrained ? 0 : 1 }
-    )
-
-    private var tracks: [Track] {
-        playlist.tracksInPlaybackOrder
-    }
-
-    private var firstPlayableTrack: Track? {
-        tracks.first {
-            !$0.youtubeVideoID.trimmingCharacters(in: .whitespacesAndNewlines)
-                .isEmpty
-        }
-    }
-
-    private var hasPlayableTrack: Bool {
-        if let firstPlayableTrack {
-            return true
-        }
-        return false
-    }
-
-    private var trackOrderSignature: [String] {
-        PlaylistRecommendationMembershipSignature.value(for: tracks)
-    }
-
-    var body: some View {
-        ZStack {
-            playlistSurface
-
-            VStack(spacing: 0) {
-                PlaylistDetailControlStripView(
-                    playlist: playlist,
-                    hasPlayableTrack: hasPlayableTrack,
-                    isShuffleEnabled: playbackManager.isShuffleEnabled,
-                    repeatMode: playbackManager.repeatMode,
-                    onPlay: { handlePlaylistPlayButton() },
-                    onToggleShuffle: { playbackManager.toggleShuffle() },
-                    onToggleRepeat: { playbackManager.toggleRepeatMode() }
-                )
-
-                Group {
-                    if tracks.isEmpty {
-                        ContentUnavailableView(
-                            "No Tracks",
-                            systemImage: "music.note",
-                            description: Text("Add some songs to get recommendations.")
-                        )
-                    } else {
-                        List {
-                            ForEach(tracks) { track in
-                                let isCurrentlyPlaying = playbackManager.isCurrentTrack(track)
-                                    || playbackManager.isCurrentPlayable(track.youtubeVideoID)
-
-                                PlaylistTrackRowView(
-                                    track: track,
-                                    isCurrentlyPlaying: isCurrentlyPlaying,
-                                    onPlay: {
-                                        playbackManager.play(
-                                            track,
-                                            in: tracks,
-                                            origin: .playlist(playlist.persistentModelID)
-                                        )
-                                    },
-                                    onShowInfo: { infoTrack = track },
-                                    onTrim: { trimmingTrack = track },
-                                    onEdit: { editingTrack = track },
-                                    onAddToPlaylist: { playlistTrack = track },
-                                    onPlayNext: { playbackManager.playNext(track) },
-                                    onAddToQueue: { playbackManager.addToQueue(track) },
-                                    onRemoveFromPlaylist: {
-                                        playlist.tracks.removeAll { $0 === track }
-                                    }
-                                )
-                                .listRowBackground(Color.clear)
-                                .listRowInsets(
-                                    EdgeInsets(top: 3, leading: 12, bottom: 3, trailing: 12)
-                                )
-                                .listRowSeparator(.hidden)
-                            }
-
-                            PlaylistRecommendationsSectionView(
-                                result: recommendationResult,
-                                isLoading: isRecommendationsLoading,
-                                isFindingMore: isFindingMore,
-                                errorMessage: recommendationsErrorMessage,
-                                onRefresh: { handleRefreshRecommendations() },
-                                onRetry: { loadRecommendations() },
-                                onFindMore: { handleFindMore() },
-                                onPlay: { item in handlePlayRecommendation(item) },
-                                onAdd: { item in handleAddRecommendation(item) },
-                                onPlayNext: { item in
-                                    let track = trackForRecommendation(item)
-                                    playbackManager.playNext(track)
-                                },
-                                onAddToQueue: { item in
-                                    let track = trackForRecommendation(item)
-                                    playbackManager.addToQueue(track)
-                                },
-                                onAddToPlaylist: { item in
-                                    let track = trackForRecommendation(item)
-                                    playlistTrack = track
-                                },
-                                onReject: { item in handleRejectRecommendation(item) },
-                                viewport: recommendationViewport
-                            )
-                        }
-                        .listStyle(.plain)
-                        .scrollContentBackground(.hidden)
+                    .contextMenu {
+                        Button("Delete Playlist", systemImage: "trash", role: .destructive) { askToDelete(playlist) }
                     }
-                }
             }
         }
-        .tint(ShaudiTheme.accentText)
-        .navigationBarTitleDisplayMode(.inline)
-        // The navigation controller owns the status-bar/Dynamic Island area. Give
-        // it the same surface that starts the sticky playlist header so no parent
-        // navigation background shows through above the detail content.
-        .toolbarBackground(ShaudiTheme.dashboardCard, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .navigationDestination(isPresented: Binding(
-            get: { infoTrack != nil },
-            set: { if !$0 { infoTrack = nil } }
-        )) {
-            if let infoTrack {
-                TrackDetailView(
-                    track: infoTrack,
-                    queue: tracks,
-                    playbackOrigin: .playlist(playlist.persistentModelID)
-                )
-            }
-        }
-        .sheet(isPresented: Binding(
-            get: { editingTrack != nil },
-            set: { if !$0 { editingTrack = nil } }
-        )) {
-            if let editingTrack {
-                SongEditorView(track: editingTrack)
-            }
-        }
-        .sheet(isPresented: Binding(
-            get: { trimmingTrack != nil },
-            set: { if !$0 { trimmingTrack = nil } }
-        )) {
-            if let trimmingTrack {
-                TrackTrimEditorView(track: trimmingTrack)
-            }
-        }
-        .onAppear {
-            isPlaylistVisible = true
-            recommendationViewport.attach(playbackManager)
-            updatePlaylistWarmup()
-            loadRecommendations()
-        }
-        .onDisappear {
-            isPlaylistVisible = false
-            playbackManager.releasePlaylistPreResolution()
-            recommendationViewport.reset()
-            invalidateRecommendationRequests()
-        }
-        .onChange(of: trackOrderSignature) { _, _ in
-            updatePlaylistWarmup()
-            handleTrackSignatureChange()
-        }
-        .onChange(of: feedbackStore.snapshot.excludedArtistNames) {
-            invalidateRecommendationRequests()
-            recommendationResult = PlaylistRecommendationService.shared.savedPool(for: playlist)
-            if recommendationResult.visibleRecommendations.isEmpty { loadRecommendations() }
-        }
-        .onChange(of: playlist.recommendationPoolData) {
-            guard isPlaylistVisible else { return }
-            recommendationResult = PlaylistRecommendationService.shared.savedPool(for: playlist)
-            if recommendationResult.visibleRecommendations.isEmpty { loadRecommendations() }
-        }
-        .onChange(of: playbackManager.isShuffleEnabled) {
-            updatePlaylistWarmup()
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
-                updatePlaylistWarmup()
-            } else if isPlaylistVisible {
-                playbackManager.releasePlaylistPreResolution()
-            }
-        }
-        .toolbar {
-            Menu {
-                Button {
-                    isShowingAddTracks = true
-                } label: {
-                    Label("Add Tracks", systemImage: "plus")
-                }
-
-                Button {
-                    isShowingRename = true
-                } label: {
-                    Label("Rename", systemImage: "pencil")
-                }
-
-                Button {
-                    if let station = RadioActions.station(for: playlist) {
-                        RadioLauncher.play(station, resume: false, store: .shared, playback: playbackManager)
-                        RadioStationStore.shared.notice = "Radio from \(playlist.name) is on"
-                    } else {
-                        RadioStationStore.shared.notice = "This playlist has no songs Radio can use yet"
-                    }
-                } label: {
-                    Label("Start Radio from Playlist", systemImage: "dot.radiowaves.left.and.right")
-                }
-                .disabled(playlist.tracks.isEmpty)
-
-                Button {
-                    isShowingPhotoPicker = true
-                } label: {
-                    Label("Change Playlist Photo", systemImage: "photo")
-                }
-
-                if playlist.artworkID != nil {
-                    Button(role: .destructive) {
-                        removePlaylistArtwork()
-                    } label: {
-                        Label("Remove Playlist Photo", systemImage: "trash")
-                    }
-                }
-            } label: {
-                Label("Playlist Actions", systemImage: "ellipsis.circle")
-            }
-        }
-        .photosPicker(
-            isPresented: $isShowingPhotoPicker,
-            selection: $selectedPhoto,
-            matching: .images
-        )
-        .onChange(of: selectedPhoto) { _, photo in
-            prepareSelectedArtwork(photo)
-        }
-        .alert(
-            "Couldn’t Change Playlist Cover",
-            isPresented: Binding(
-                get: { artworkErrorMessage != nil },
-                set: { if !$0 { artworkErrorMessage = nil } }
-            )
-        ) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(artworkErrorMessage ?? "Please choose a different image.")
-        }
-        .alert(
-            "Couldn’t Add to Playlist",
-            isPresented: Binding(
-                get: { quickAddErrorMessage != nil },
-                set: { if !$0 { quickAddErrorMessage = nil } }
-            )
-        ) {
-            Button("OK", role: .cancel) {
-                quickAddErrorMessage = nil
-            }
-        } message: {
-            Text(quickAddErrorMessage ?? "Please try again.")
-        }
-        .sheet(isPresented: $isShowingRename) {
-            PlaylistNameEditor(
-                title: "Rename Playlist",
-                actionTitle: "Save",
-                initialName: playlist.name
-            ) { name in
-                playlist.name = name
-            }
-        }
-        .sheet(isPresented: $isShowingAddTracks) {
-            AddTracksView(playlist: playlist)
-        }
-        .sheet(
-            isPresented: $isShowingArtworkCropper,
-            onDismiss: {
-                editingArtworkImage = nil
-                pendingGIFData = nil
-            }
-        ) {
-            if let editingArtworkImage {
-                ImageCropEditor(
-                    image: editingArtworkImage,
-                    title: pendingGIFData != nil ? "Adjust Playlist GIF" : "Adjust Playlist Photo",
-                    cropAspectRatio: 1,
-                    outputSize: ArtworkStorage.playlistOutputSize,
-                    cornerRadius: 18,
-                    onSave: { croppedImage in
-                        savePlaylistArtwork(croppedImage)
-                    },
-                    onSaveCrop: pendingGIFData != nil ? { crop in
-                        if let pendingGIFData {
-                            savePlaylistGIFArtwork(pendingGIFData, crop: crop)
-                        }
-                    } : nil
-                )
-            }
-        }
-        .overlay {
-            if let playlistTrack {
-                ShaudiAddToPlaylistModal(
-                    isPresented: Binding(
-                        get: { self.playlistTrack != nil },
-                        set: { if !$0 { self.playlistTrack = nil } }
-                    ),
-                    transientTrack: playlistTrack
-                )
-            }
-        }
+        .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 1)
     }
 
-
-    private var playlistSurface: some View {
-        ZStack {
-            ShaudiTheme.dashboardBackground
-
-            LinearGradient(
-                colors: [
-                    ShaudiTheme.lavender.opacity(0.09),
-                    Color.clear
-                ],
-                startPoint: .top,
-                endPoint: .center
-            )
-        }
-        .ignoresSafeArea()
-    }
-
-
-    private func trackForRecommendation(_ item: ResolvedRecommendation) -> Track {
-        TrackPersistence.transientTrack(for: item)
-    }
-
-    private func handlePlayRecommendation(_ item: ResolvedRecommendation) {
-        let playable = PlayableTrack(
-            youtubeVideoID: item.youtubeResult.youtubeVideoID,
-            title: item.title,
-            channelTitle: item.artist,
-            thumbnailURL: item.youtubeResult.thumbnailURL,
-            duration: item.youtubeResult.duration
-        )
-        playbackManager.play(playable, canonicalIdentity: item.songIdentity)
-    }
-
-    private func loadRecommendations() {
-        let service = PlaylistRecommendationService.shared
-        let saved = service.savedPool(for: playlist)
-        if !saved.visibleRecommendations.isEmpty {
-            invalidateRecommendationRequests()
-            recommendationResult = saved
-            recommendationsErrorMessage = nil
-#if DEBUG
-            print("[PlaylistRecommendations] skip generation reason=savedPoolExists")
-#endif
-            return
-        }
-        guard !tracks.isEmpty else {
-            invalidateRecommendationRequests()
-            recommendationResult = PlaylistRecommendationResult(
-                visibleRecommendations: [],
-                spareResolved: [],
-                deferredCandidates: []
-            )
-            isRecommendationsLoading = false
-            recommendationsErrorMessage = nil
-            return
-        }
-        guard !isRecommendationsLoading else { return }
-
-        invalidateRecommendationRequests()
-        let signature = trackOrderSignature
-        let requestID = recommendationRequest.begin(signature: signature)
-        isRecommendationsLoading = true
-        recommendationsErrorMessage = nil
-
-        recommendationTask = Task { @MainActor in
-            do {
-                let results = try await service.generateIfPoolEmpty(for: playlist)
-                guard !Task.isCancelled, isPlaylistVisible,
-                      recommendationRequest.matches(requestID, signature: trackOrderSignature)
-                else { return }
-                recommendationResult = results
-                isRecommendationsLoading = false
-            } catch is CancellationError {
-                guard recommendationRequest.matches(requestID, signature: trackOrderSignature) else { return }
-                isRecommendationsLoading = false
-            } catch {
-                guard !Task.isCancelled, isPlaylistVisible,
-                      recommendationRequest.matches(requestID, signature: trackOrderSignature)
-                else { return }
-                recommendationsErrorMessage = error.localizedDescription
-                isRecommendationsLoading = false
-            }
-        }
-    }
-
-    private func handleFindMore() {
-        guard !isFindingMore, recommendationResult.canFindMore else { return }
-        invalidateRecommendationRequests()
-        let currentTracks = tracks
-        let signature = trackOrderSignature
-        let requestID = recommendationRequest.begin(signature: signature)
-        let playlistID = String(describing: playlist.persistentModelID)
-        let startingResult = recommendationResult
-        isFindingMore = true
-
-        findMoreTask = Task { @MainActor in
-            do {
-                let updated = try await PlaylistRecommendationService.shared.findMore(
-                    for: currentTracks,
-                    playlistID: playlistID,
-                    currentResult: startingResult,
-                    currentTracks: { tracks },
-                    isCurrent: {
-                        isPlaylistVisible && recommendationRequest.matches(
-                            requestID, signature: trackOrderSignature
-                        )
-                    }
-                )
-                guard !Task.isCancelled, isPlaylistVisible,
-                      recommendationRequest.matches(requestID, signature: trackOrderSignature)
-                else { return }
-                _ = try PlaylistRecommendationService.shared.saveExplicitExpansion(
-                    updated, for: playlist, expectedCurrent: startingResult
-                )
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    recommendationResult = updated
-                }
-                isFindingMore = false
-            } catch is CancellationError {
-                guard recommendationRequest.matches(requestID, signature: trackOrderSignature) else { return }
-                isFindingMore = false
-            } catch {
-                guard !Task.isCancelled, isPlaylistVisible,
-                      recommendationRequest.matches(requestID, signature: trackOrderSignature)
-                else { return }
-                isFindingMore = false
-            }
-        }
-    }
-
-    private func invalidateRecommendationRequests() {
-        recommendationRequest.invalidate()
-        recommendationTask?.cancel()
-        findMoreTask?.cancel()
-        recommendationTask = nil
-        findMoreTask = nil
-        isRecommendationsLoading = false
-        isFindingMore = false
-    }
-
-    private func handleRefreshRecommendations() {
-        guard !isRecommendationsLoading, !isFindingMore else { return }
-        recommendationRotation += 1
-        invalidateRecommendationRequests()
-        let signature = trackOrderSignature
-        let requestID = recommendationRequest.begin(signature: signature)
-        isRecommendationsLoading = true
-        recommendationsErrorMessage = nil
-        recommendationTask = Task { @MainActor in
-            do {
-                let replacement = try await PlaylistRecommendationService.shared.refreshPool(
-                    for: playlist, rotation: recommendationRotation
-                )
-                guard !Task.isCancelled, isPlaylistVisible,
-                      recommendationRequest.matches(requestID, signature: trackOrderSignature)
-                else { return }
-                recommendationResult = replacement
-                isRecommendationsLoading = false
-            } catch is CancellationError {
-                guard recommendationRequest.matches(requestID, signature: trackOrderSignature) else { return }
-                isRecommendationsLoading = false
-            } catch {
-                guard !Task.isCancelled, isPlaylistVisible,
-                      recommendationRequest.matches(requestID, signature: trackOrderSignature)
-                else { return }
-                recommendationsErrorMessage = error.localizedDescription
-                isRecommendationsLoading = false
-            }
-        }
-    }
-
-    private func handleAddRecommendation(_ item: ResolvedRecommendation) {
-        let videoID = item.youtubeResult.youtubeVideoID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !videoID.isEmpty else { return }
-
-        guard let _ = PlaylistRecommendationService.shared.addRecommendation(
-            item,
-            to: playlist,
-            in: modelContext,
-            existingLibraryTracks: libraryTracks
-        ) else {
-            #if DEBUG
-            print("[PlaylistRecommendations] Quick add failed for videoID: \(videoID)")
-            #endif
-            quickAddErrorMessage = "Couldn’t add song to playlist. Please try again."
-            return
-        }
-
-        invalidateRecommendationRequests()
-        do {
-            let remaining = try PlaylistRecommendationService.shared.removeSavedRecommendation(
-                item, from: playlist, reason: "addedToPlaylist"
-            )
-            withAnimation(.easeInOut(duration: 0.2)) { recommendationResult = remaining }
-            if remaining.visibleRecommendations.isEmpty { loadRecommendations() }
-        } catch {
-            quickAddErrorMessage = "Song was added, but recommendations could not be saved."
-        }
-    }
-
-    private func handleRejectRecommendation(_ item: ResolvedRecommendation) {
-        invalidateRecommendationRequests()
-        do {
-            let remaining = try PlaylistRecommendationService.shared.removeSavedRecommendation(
-                item, from: playlist, reason: "rejected", reject: true
-            )
-            withAnimation(.easeInOut(duration: 0.2)) { recommendationResult = remaining }
-            if remaining.visibleRecommendations.isEmpty { loadRecommendations() }
-        } catch {
-            recommendationsErrorMessage = error.localizedDescription
-        }
-    }
-
-    private func handleTrackSignatureChange() {
-        invalidateRecommendationRequests()
-        recommendationResult = PlaylistRecommendationService.shared.savedPool(for: playlist)
-        if recommendationResult.visibleRecommendations.isEmpty { loadRecommendations() }
-    }
-
-    private func handlePlaylistPlayButton() {
-        playbackManager.restartPlaylist(
-            tracks,
-            playlistID: playlist.persistentModelID
-        )
-    }
-
-    private func updatePlaylistWarmup() {
-        guard isPlaylistVisible, scenePhase == .active else {
-            return
-        }
-
-        playbackManager.preResolvePlaylistHeads(tracks, playlistID: playlist.persistentModelID)
-    }
-
-    private func prepareSelectedArtwork(_ selectedPhoto: PhotosPickerItem?) {
-        guard let selectedPhoto else {
-            return
-        }
-
-        Task { @MainActor in
-            defer { self.selectedPhoto = nil }
-            do {
-                let picked = try await PickedArtwork.load(selectedPhoto)
-                pendingGIFData = picked.gifData
-                editingArtworkImage = picked.image
-                isShowingArtworkCropper = true
-            } catch {
-                artworkErrorMessage = error.localizedDescription
-            }
-        }
-    }
-
-    private func savePlaylistArtwork(_ image: UIImage) {
-        replacePlaylistArtwork { artworkID in
-            try ArtworkStorage.savePlaylistImage(image, for: artworkID)
-        }
-    }
-
-    private func savePlaylistGIFArtwork(_ data: Data, crop: ArtworkCrop) {
-        replacePlaylistArtwork { artworkID in
-            try ArtworkStorage.savePlaylistGIF(data, crop: crop, for: artworkID)
-        }
-    }
-
-    private func replacePlaylistArtwork(
-        using save: (UUID) throws -> Void
-    ) {
-        let previousArtworkID = playlist.artworkID
-        let newArtworkID = UUID()
-
-        do {
-            try save(newArtworkID)
-            playlist.artworkID = newArtworkID
-
-            do {
-                try modelContext.save()
-            } catch {
-                playlist.artworkID = previousArtworkID
-                ArtworkStorage.deletePlaylistImage(for: newArtworkID)
-                throw error
-            }
-
-            if let previousArtworkID {
-                ArtworkStorage.deletePlaylistImage(for: previousArtworkID)
-            }
-        } catch {
-            artworkErrorMessage = error.localizedDescription
-#if DEBUG
-            print("[Artwork] Playlist save failed: \(error.localizedDescription)")
-#endif
-        }
-    }
-
-    private func removePlaylistArtwork() {
-        guard let artworkID = playlist.artworkID else {
-            return
-        }
-
-        playlist.artworkID = nil
-        do {
-            try modelContext.save()
-            ArtworkStorage.deletePlaylistImage(for: artworkID)
-        } catch {
-            playlist.artworkID = artworkID
-            artworkErrorMessage = error.localizedDescription
-        }
+    private func askToDelete(_ playlist: Playlist) {
+        playlistToDelete = playlist
+        isAskingToDelete = true
     }
 }

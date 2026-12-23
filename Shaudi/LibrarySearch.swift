@@ -152,8 +152,18 @@ final class LocalSearchModel: ObservableObject {
         }
     }
 
-    /// Song ids with their scores for the current text (the Collection filter).
-    var songScores: [PersistentIdentifier: Int] {
+    /// The songs that match the current text: exact and prefix matches first, otherwise in the order given. Until there is
+    /// an answer, all of them.
+    func matching(_ tracks: [Track]) -> [Track] {
+        guard isActive, !resultsQuery.isEmpty else { return tracks }
+        let scores = songScores
+        let matches = tracks.filter { scores[$0.persistentModelID] != nil }
+        let isStrong = { (track: Track) in (scores[track.persistentModelID] ?? 0) >= 85 }
+        return matches.filter(isStrong) + matches.filter { !isStrong($0) }
+    }
+
+    /// Song ids with their scores for the current text.
+    private var songScores: [PersistentIdentifier: Int] {
         var scores: [PersistentIdentifier: Int] = [:]
         for hit in results[.song] ?? [] { if case let .song(id) = hit.ref { scores[id] = hit.score } }
         return scores
@@ -171,31 +181,33 @@ struct LibrarySearchField: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(focused || model.isActive ? ShaudiTheme.accentText : ShaudiTheme.dashboardSecondaryText)
-            TextField(prompt, text: $model.query)
-                .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .body))
+                .accessibilityHidden(true)
+            TextField(prompt, text: $model.query, prompt: Text(prompt).foregroundStyle(ShaudiTheme.dashboardSecondaryText))
+                .font(ShaudiTheme.bodyFont(size: 17, relativeTo: .body))
+                .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
                 .focused($focused)
                 .accessibilityIdentifier("librarySearchField")
             if !model.query.isEmpty {
-                Button {
-                    model.query = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-                        .frame(width: 32, height: 32)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear search")
+                Button("Clear search", systemImage: "xmark.circle.fill") { model.query = "" }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .padding(.trailing, -12)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .background(ShaudiTheme.dashboardCard, in: Capsule())
-        .overlay(Capsule().strokeBorder(ShaudiTheme.accent.opacity(focused ? 0.55 : 0.12), lineWidth: 1))
+        .padding(.horizontal, 16)
+        .frame(minHeight: 50)
+        .background(.white.opacity(0.08), in: Capsule())
+        .overlay(Capsule().strokeBorder(ShaudiTheme.accentText.opacity(focused ? 0.7 : 0), lineWidth: 1))
+        .contentShape(Capsule())
+        .onTapGesture { focused = true }
         .animation(.easeOut(duration: 0.15), value: focused)
         .onChange(of: focused) { _, isFocused in if isFocused { onFocus() } }
         .onChange(of: model.query) { _, _ in model.run() }

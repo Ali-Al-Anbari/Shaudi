@@ -17,9 +17,9 @@ final class RadioPalette {
     private var cache: [String: Color] = [:]
     private var cacheOrder: [String] = []
 
-    /// The artwork's dominant colour, lifted or dimmed so it always reads as a glow on the dark canvas.
-    func color(artist: String? = nil, title: String? = nil, videoID: String, url: URL?) async -> Color? {
-        let request = ArtworkLookupRequest(artist: artist, title: title, videoID: videoID, fallbackThumbnailURL: url)
+    /// The artwork's dominant colour, lifted or dimmed so it always reads as a glow on the dark canvas. nil when the
+    /// picture has no colour of its own; the listener's accent then lights the page.
+    func color(for request: ArtworkLookupRequest) async -> Color? {
         let key = request.canonicalKey
         guard !key.isEmpty else { return nil }
         if let hit = cache[key] { return hit }
@@ -29,7 +29,8 @@ final class RadioPalette {
             image = cached
         } else {
             image = await RadioArtworkLoader.shared.image(
-                artist: artist, title: title, videoID: videoID, url: url, tier: .thumbnail, priority: .high
+                artist: request.artist, title: request.title, videoID: request.videoID,
+                url: request.fallbackThumbnailURL, tier: .thumbnail, priority: .high
             )
         }
         guard let image else { return nil }
@@ -45,22 +46,40 @@ final class RadioPalette {
         return color
     }
 
-    /// The glow for what the station actually shows: the listener's own cover if it has one, else its song's official artwork.
+    /// The glow for what the station actually shows: the listener's own cover if it has one, else the most colourful
+    /// artwork among the songs it is drawn from.
     func color(for station: RadioStation) async -> Color? {
-        if let id = station.artworkID, let cover = await ArtworkStorage.loadPlaylistCover(for: id) {
-            let image: UIImage
-            switch cover {
-            case .image(let value): image = value
-            case .animatedGIF(let value, _): image = value.images?.first ?? value
-            }
-            return await Task.detached(priority: .utility) { Self.dominant(of: image) }.value
+        if let id = station.artworkID { return await color(ofPlaylistCover: id) }
+        for seed in station.seeds.prefix(4) {
+            let request = ArtworkLookupRequest(artist: seed.artist, title: seed.title, videoID: seed.videoID, fallbackThumbnailURL: seed.artworkURL)
+            if let color = await color(for: request) { return color }
         }
-        return await color(
-            artist: station.seedArtist,
-            title: station.seedTitle,
-            videoID: station.seedVideoID,
-            url: station.artworkURL
-        )
+        return nil
+    }
+
+    /// The light for a playlist: its own cover, else the song whose cover it shows.
+    func color(for playlist: Playlist) async -> Color? {
+        if let id = playlist.artworkID { return await color(ofPlaylistCover: id) }
+        guard let track = playlist.leadTrackInPlaybackOrder else { return nil }
+        return await color(for: track)
+    }
+
+    func color(for track: Track) async -> Color? {
+        guard let id = track.customCoverID else { return await color(for: ArtworkLookupRequest(track: track)) }
+        switch await ArtworkStorage.loadTrackCover(for: id) {
+        case .image(let image): return await color(of: image)
+        case .animatedGIF(let image): return await color(of: image.images?.first ?? image)
+        case nil: return nil
+        }
+    }
+
+    private func color(ofPlaylistCover id: UUID) async -> Color? {
+        guard let image = await ArtworkStorage.loadPlaylistCover(for: id)?.image else { return nil }
+        return await color(of: image.images?.first ?? image)
+    }
+
+    private func color(of image: UIImage) async -> Color? {
+        await Task.detached(priority: .utility) { Self.dominant(of: image) }.value
     }
 
     nonisolated static func dominant(of image: UIImage) -> Color? {
@@ -89,6 +108,8 @@ final class RadioPalette {
         var ui = UIColor(red: r / total, green: g / total, blue: b / total, alpha: 1)
         var hue: CGFloat = 0, sat: CGFloat = 0, bri: CGFloat = 0, alpha: CGFloat = 0
         ui.getHue(&hue, saturation: &sat, brightness: &bri, alpha: &alpha)
+        // Black, white and grey pictures have no hue worth showing; lifting one out of them would be invented.
+        guard sat > 0.12, bri > 0.12 else { return nil }
         ui = UIColor(hue: hue, saturation: min(max(sat, 0.35), 0.85), brightness: min(max(bri, 0.45), 0.85), alpha: 1)
         return Color(uiColor: ui)
     }

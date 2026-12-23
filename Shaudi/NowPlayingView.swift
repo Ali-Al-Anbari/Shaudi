@@ -160,14 +160,8 @@ struct NowPlayingView: View {
             selection: $selectedCover,
             matching: .images
         )
-        .overlay {
-            if isShowingPlaylistPicker {
-                ShaudiAddToPlaylistModal(
-                    isPresented: $isShowingPlaylistPicker,
-                    transientTrack: currentTrack,
-                    playableTrack: playbackManager.currentPlayableTrack
-                )
-            }
+        .sheet(isPresented: $isShowingPlaylistPicker) {
+            AddToPlaylistSheet(track: currentTrack, playable: playbackManager.currentPlayableTrack)
         }
         .onAppear {
             resetGestureState()
@@ -521,7 +515,7 @@ struct NowPlayingView: View {
                 .font(.system(size: isPrimary ? 27 : 18, weight: .semibold))
                 .foregroundStyle(
                     isEnabled
-                        ? (isPrimary ? Color.black : (isActive ? ShaudiTheme.accentText : .white))
+                        ? (isPrimary ? Color.black : (isActive ? ShaudiTheme.accent : .white))
                         : .white.opacity(0.28)
                 )
                 .frame(width: size, height: size)

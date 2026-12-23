@@ -508,17 +508,7 @@ struct SearchView: View {
         .sheet(isPresented: $isShowingYouTubePlaylistImport) {
             YouTubePlaylistImportView()
         }
-        .overlay {
-            if let playlistResult {
-                ShaudiAddToPlaylistModal(
-                    isPresented: Binding(
-                        get: { self.playlistResult != nil },
-                        set: { if !$0 { self.playlistResult = nil } }
-                    ),
-                    transientTrack: trackForPlaylist(playlistResult)
-                )
-            }
-        }
+        .sheet(item: $playlistResult) { AddToPlaylistSheet(track: trackForPlaylist($0)) }
         .onChange(of: viewModel.query) {
             noticeMessage = nil
             viewport.reset()

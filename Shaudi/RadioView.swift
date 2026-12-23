@@ -564,10 +564,9 @@ struct RadioRenameSheet: View {
     @ObservedObject var store: RadioStationStore
 
     var body: some View {
-        PlaylistNameEditor(title: "Rename Station", actionTitle: "Save", initialName: station.name ?? station.displayName, placeholder: "Station Name") { name in
+        NameSheet(title: "Rename station", actionTitle: "Save", initialName: station.name ?? station.displayName, prompt: "Station name") { name in
             store.rename(station.id, to: name)
         }
-        .presentationDetents([.medium])
     }
 }
 

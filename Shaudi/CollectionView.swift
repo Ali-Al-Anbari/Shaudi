@@ -77,20 +77,7 @@ struct CollectionView: View {
     }
 
     private var displayedTracks: [Track] {
-        // Typo-tolerant ranked matches from the shared search; until its first answer, nothing is hidden.
-        let scores = searchIsFiltering ? songSearch.songScores : nil
-        let filteredTracks = tracks.filter { track in
-            matchesFilter(track) && (scores.map { $0[track.persistentModelID] != nil } ?? true)
-        }
-        let sorted = sortedTracks(filteredTracks, by: sortOption)
-        guard let scores else { return sorted }
-        // Exact and prefix matches come first, each group in the chosen sort order.
-        let strong = sorted.filter { (scores[$0.persistentModelID] ?? 0) >= 85 }
-        return strong + sorted.filter { (scores[$0.persistentModelID] ?? 0) < 85 }
-    }
-
-    private var searchIsFiltering: Bool {
-        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !songSearch.resultsQuery.isEmpty
+        songSearch.matching(sortedTracks(tracks.filter(matchesFilter), by: sortOption))
     }
 
     private func updateSearch() {
@@ -171,17 +158,7 @@ struct CollectionView: View {
                 TrackTrimEditorView(track: trimmingTrack)
             }
         }
-        .overlay {
-            if let playlistTrack {
-                ShaudiAddToPlaylistModal(
-                    isPresented: Binding(
-                        get: { self.playlistTrack != nil },
-                        set: { if !$0 { self.playlistTrack = nil } }
-                    ),
-                    transientTrack: playlistTrack
-                )
-            }
-        }
+        .sheet(item: $playlistTrack) { AddToPlaylistSheet(track: $0) }
         .alert(
             "Delete \(selectedTrackIDs.count) \(selectedTrackIDs.count == 1 ? "Song" : "Songs")?",
             isPresented: $isShowingDeleteConfirmation

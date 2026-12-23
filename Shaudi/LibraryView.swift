@@ -127,17 +127,7 @@ struct LibraryView: View {
                 loadBannerImage()
             }
         }
-        .overlay {
-            if let playlistTrack {
-                ShaudiAddToPlaylistModal(
-                    isPresented: Binding(
-                        get: { self.playlistTrack != nil },
-                        set: { if !$0 { self.playlistTrack = nil } }
-                    ),
-                    transientTrack: playlistTrack
-                )
-            }
-        }
+        .sheet(item: $playlistTrack) { AddToPlaylistSheet(track: $0) }
         .tint(appearanceSettings.primaryTextColor)
     }
 
