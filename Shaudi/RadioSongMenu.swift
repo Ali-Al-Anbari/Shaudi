@@ -16,6 +16,8 @@ struct RadioSongMenuItems: View {
     let identity: () -> SongIdentity?
     /// Offered where a song is already part of what a station is playing (Now Playing, Queue).
     var includesExclusions = false
+    /// Everyone on the song, where more is known than its lead artist.
+    var artists: (() -> [ArtistCredit])?
 
     @EnvironmentObject private var playbackManager: PlaybackManager
     @ObservedObject private var store = RadioStationStore.shared
@@ -23,6 +25,8 @@ struct RadioSongMenuItems: View {
     private var activeStation: RadioStation? { playbackManager.activeRadioStationID.flatMap { store.station($0) } }
 
     var body: some View {
+        GoToArtistItems(artists: artists?() ?? identity().map { ArtistCredit.all(in: $0.artist, song: $0.title) } ?? [])
+
         Button { run { RadioActions.start($0, store: store, playback: playbackManager) } } label: {
             Label("Start a Radio", systemImage: "dot.radiowaves.left.and.right")
         }
@@ -82,13 +86,15 @@ struct RadioSongMenuItems: View {
 extension RadioSongMenuItems {
     /// For a saved song.
     init(track: Track) {
-        self.init(resolve: { RadioSongRef(track: track) }, identity: { RadioSongRef(track: track)?.identity })
+        self.init(
+            resolve: { RadioSongRef(track: track) }, identity: { RadioSongRef(track: track)?.identity }, artists: { ArtistCredit.all(of: track) }
+        )
     }
 }
 
 /// Keeps an artist out of everything Shaudi picks by itself: the automatic queue, every station, playlist suggestions.
 /// The listener's own songs, searches and queue stay. Settings lists these artists under Suggestions.
-private struct NeverShowArtistButton: View {
+struct NeverShowArtistButton: View {
     let identity: () -> SongIdentity?
     @EnvironmentObject private var playbackManager: PlaybackManager
     @ObservedObject private var feedback = RecommendationFeedbackStore.shared

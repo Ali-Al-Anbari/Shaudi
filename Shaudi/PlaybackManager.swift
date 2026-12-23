@@ -2704,6 +2704,8 @@ final class PlaybackManager: ObservableObject {
         currentPlayableTrack?.youtubeVideoID == youtubeVideoID
     }
 
+    func isPlaying(from origin: PlaybackOrigin) -> Bool { playbackOrigin == origin }
+
     /// A song from an artist's page has no video until it is heard. Once found it starts like any other.
     private func findVideo(of song: CatalogSong, for track: Track, requestID: UUID, requestStartedAt: TimeInterval, resumeAt: TimeInterval?) {
         state = .resolving

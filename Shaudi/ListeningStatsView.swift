@@ -74,7 +74,7 @@ struct ListeningStatsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .navigationDestination(isPresented: $isShowingHistory) { ListeningHistoryView() }
-        .navigationDestination(item: $openArtist) { CollectionView(initialSearch: $0) }
+        .navigationDestination(item: $openArtist) { ArtistView(credit: ArtistCredit(name: $0)) }
         .songRoutes(router, origin: .library) { rankedTracks }
         .task { await GenreBackfill.run(tracks: tracks) }
         .task(id: ranked.first?.youtubeVideoID) {

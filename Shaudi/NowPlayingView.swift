@@ -73,6 +73,8 @@ struct NowPlayingView: View {
     @State private var light: Color?
     @State private var coverRevision = 0
     @State private var didCoverFail = false
+    /// The player shows an artist in a window of its own, so closing it leads back to the song.
+    @State private var route = CatalogRoute()
 
     private let margin: CGFloat = 24
     private let gestureDeadZone: CGFloat = 10
@@ -151,6 +153,16 @@ struct NowPlayingView: View {
         .sheet(isPresented: $isShowingQueue) {
             QueueView(playbackManager: playbackManager)
         }
+        .environment(route)
+        .sheet(item: $route.artist) { ArtistSheet(credit: $0) }
+    }
+
+    /// While the song is on its way its line says so, and leads nowhere.
+    private var currentArtists: [ArtistCredit] {
+        guard !isFindingSong else { return [] }
+        if let currentTrack { return ArtistCredit.all(of: currentTrack) }
+        guard let identity = playbackManager.currentPlayableTrack.flatMap({ playbackManager.radioSong(for: $0, source: nil)?.identity }) else { return [] }
+        return ArtistCredit.all(in: identity.artist, song: identity.title)
     }
 
     /// Neither sounding nor about to.
@@ -208,7 +220,7 @@ struct NowPlayingView: View {
                 topBar
                 Spacer(minLength: 0)
                 if let currentPageContent {
-                    SongCaption(title: currentPageContent.title, artist: currentArtistLine(currentPageContent), maximumLines: 1)
+                    SongCaption(title: currentPageContent.title, artist: currentArtistLine(currentPageContent), artists: currentArtists, maximumLines: 1)
                 }
                 Spacer(minLength: 0)
                 deck
@@ -265,7 +277,8 @@ struct NowPlayingView: View {
             .accessibilityLabel("Dismiss Now Playing")
             .nowPlayingControlRegion()
 
-            source
+            // Without a source to name, the room stays, or the buttons would meet in the middle.
+            ZStack { source }
                 .frame(maxWidth: .infinity)
 
             Menu {
@@ -287,7 +300,7 @@ struct NowPlayingView: View {
                     RadioSongMenuItems(
                         resolve: { playbackManager.radioSong(for: playable, source: playbackManager.currentTrack) },
                         identity: { playbackManager.radioSong(for: playable, source: playbackManager.currentTrack)?.identity },
-                        includesExclusions: true
+                        includesExclusions: true, artists: { currentArtists }
                     )
 
                     Divider()
@@ -334,13 +347,20 @@ struct NowPlayingView: View {
             }
             .disabled(onOpenStation == nil)
             .nowPlayingControlRegion()
-        } else if let playlist = playlists.first(where: { playbackManager.hasActivePlaylistQueue(for: $0.persistentModelID) }) {
-            Text(playlist.name)
-                .font(ShaudiTheme.scriptFont(size: 21, relativeTo: .headline, for: playlist.name))
+        } else if let name = playlists.first(where: { playbackManager.hasActivePlaylistQueue(for: $0.persistentModelID) })?.name ?? catalogSource {
+            Text(name)
+                .font(ShaudiTheme.scriptFont(size: 21, relativeTo: .headline, for: name))
                 .foregroundStyle(.white.opacity(0.8))
                 .lineLimit(1)
-                .accessibilityLabel("Playing from \(playlist.name)")
+                .accessibilityLabel("Playing from \(name)")
         }
+    }
+
+    /// The album or artist whose page the song was started on.
+    private var catalogSource: String? {
+        guard let song = playbackManager.currentTrack?.catalogSong else { return nil }
+        if let album = song.albumID, playbackManager.isPlayingCatalog(album) { return song.albumTitle }
+        return song.artists.first { playbackManager.isPlayingCatalog($0.id) }?.name
     }
 
     // MARK: Pages
@@ -362,7 +382,7 @@ struct NowPlayingView: View {
                 }
 
                 if let currentPageContent {
-                    nowPlayingPage(currentPageContent, showsCaptions: showsCaptions, artist: currentArtistLine(currentPageContent))
+                    nowPlayingPage(currentPageContent, showsCaptions: showsCaptions, artist: currentArtistLine(currentPageContent), artists: currentArtists)
                         .offset(x: horizontalOffset)
                 }
             }
@@ -371,7 +391,7 @@ struct NowPlayingView: View {
         .contentShape(Rectangle())
     }
 
-    private func nowPlayingPage(_ content: PageContent, showsCaptions: Bool, artist: String? = nil) -> some View {
+    private func nowPlayingPage(_ content: PageContent, showsCaptions: Bool, artist: String? = nil, artists: [ArtistCredit] = []) -> some View {
         VStack(spacing: 22) {
             Color.clear
                 .aspectRatio(1, contentMode: .fit)
@@ -386,7 +406,7 @@ struct NowPlayingView: View {
                 ZStack(alignment: .top) {
                     // Room for two lines of a name and one of an artist, so the line below stays put from song to song.
                     SongCaption(title: "A\nA", artist: "A").hidden()
-                    SongCaption(title: content.title, artist: artist ?? content.artist)
+                    SongCaption(title: content.title, artist: artist ?? content.artist, artists: artists)
                 }
             }
         }
@@ -929,6 +949,8 @@ private struct SongRoom: View {
 private struct SongCaption: View {
     let title: String
     let artist: String
+    /// Whose pages the artist's name leads to.
+    var artists: [ArtistCredit] = []
     var maximumLines = 2
 
     var body: some View {
@@ -945,13 +967,15 @@ private struct SongCaption: View {
                     .foregroundStyle(.white.opacity(0.75))
                     .lineLimit(1)
             }
-            Text(artist)
-                .font(ShaudiTheme.bodyFont(size: 18, relativeTo: .body))
-                .foregroundStyle(.white.opacity(0.78))
-                .lineLimit(1)
+            Group {
+                if artists.isEmpty { Text(artist) } else { ArtistLine(text: artist, artists: artists).nowPlayingControlRegion() }
+            }
+            .font(ShaudiTheme.bodyFont(size: 18, relativeTo: .body))
+            .foregroundStyle(.white.opacity(0.78))
+            .lineLimit(1)
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: artists.isEmpty ? .combine : .contain)
     }
 }

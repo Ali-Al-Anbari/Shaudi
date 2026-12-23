@@ -59,10 +59,10 @@ nonisolated struct ArtistCatalogClient: Sendable {
                 (data, response) = try await load(request)
             } catch {
                 try Task.checkCancellation()
-                // The servers now and then drop a connection while it is being made; the next one holds.
+                // The servers drop about one connection in three while it is being made; the next one holds.
                 switch (error as? URLError)?.code {
                 case .timedOut where attempt < 2: continue
-                case .secureConnectionFailed where attempt < 4, .networkConnectionLost where attempt < 4:
+                case .secureConnectionFailed where attempt < attempts, .networkConnectionLost where attempt < attempts:
                     try await Task.sleep(for: .milliseconds(500))
                     continue
                 case .timedOut, .secureConnectionFailed, .networkConnectionLost: throw ArtistCatalogError.busy
@@ -158,7 +158,7 @@ nonisolated struct ArtistCatalogClient: Sendable {
         guard !recordings.isEmpty else { return [:] }
         let ids = recordings.map(\.id).joined(separator: ",")
         let found: [String: Wire.Heard] = try await fetch(
-            URL(string: "https://api.listenbrainz.org/1/metadata/recording/?inc=artist+release&recording_mbids=\(ids)")!, attempts: 2
+            URL(string: "https://api.listenbrainz.org/1/metadata/recording/?inc=artist+release&recording_mbids=\(ids)")!, attempts: 5
         )
         return Dictionary(uniqueKeysWithValues: found.compactMap { key, value in UUID(uuidString: key).map { ($0, value.song($0)) } })
     }
@@ -174,7 +174,7 @@ nonisolated struct ArtistCatalogClient: Sendable {
             URLQueryItem(name: "format", value: "json"),
             URLQueryItem(name: "query", value: "SELECT ?m ?p WHERE { VALUES ?m { \(ids) } ?i wdt:P434 ?m ; wdt:P18 ?p }")
         ]
-        let answer: Wire.Pictures = try await fetch(question.url!, attempts: 2)
+        let answer: Wire.Pictures = try await fetch(question.url!, attempts: 5)
         var artistsOfFile: [String: [UUID]] = [:]
         var taken = Set<UUID>()
         for row in answer.results.bindings {
@@ -189,7 +189,7 @@ nonisolated struct ArtistCatalogClient: Sendable {
             "action": "query", "format": "json", "formatversion": "2", "prop": "imageinfo", "iiprop": "url|extmetadata", "iiurlwidth": "960",
             "iiextmetadatafilter": "Artist|LicenseShortName", "titles": artistsOfFile.keys.sorted().joined(separator: "|")
         ].map { URLQueryItem(name: $0.key, value: $0.value) }
-        let pages: Wire.Files = try await fetch(files.url!, attempts: 2)
+        let pages: Wire.Files = try await fetch(files.url!, attempts: 5)
         var photos: [UUID: ArtistPhoto] = [:]
         for page in pages.query.pages {
             guard let info = page.imageinfo?.first, let url = URL(string: info.thumburl ?? info.url) else { continue }

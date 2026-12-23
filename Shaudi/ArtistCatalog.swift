@@ -63,6 +63,13 @@ actor ArtistCatalog {
         return all.count == 1 ? .found(all[0]) : .several(all)
     }
 
+    /// The one clearly best-known artist with this name, from the device alone.
+    func wellKnown(_ name: String) async -> ArtistRef? {
+        let all = await bundle()?.artists(named: name) ?? []
+        guard let best = all.first, all.count == 1 || best.listeners >= 10 * max(all[1].listeners, 1) else { return nil }
+        return best.ref
+    }
+
     /// Everybody with this name, for choosing by hand.
     func namesakes(_ name: String) async throws -> [ArtistRef] {
         let client = client
@@ -167,7 +174,8 @@ actor ArtistCatalog {
         }
         let kept = order.compactMap { key -> (edition: CatalogEdition, pressings: Int)? in
             let same = groups[key]!
-            let best = same.min { ($0.note == nil ? 0 : 1, $0.date ?? "9") < ($1.note == nil ? 0 : 1, $1.date ?? "9") }
+            // Two LPs hold what one CD does; the division means nothing to somebody who streams.
+            let best = same.min { ($0.discs.count, $0.note == nil ? 0 : 1, $0.date ?? "9") < ($1.discs.count, $1.note == nil ? 0 : 1, $1.date ?? "9") }
             return best.map { ($0, same.count) }
         }
         let usual = kept.first { $0.edition.id == first }?.edition ?? kept.max { a, b in

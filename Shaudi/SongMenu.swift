@@ -91,10 +91,12 @@ private struct SongRoutes: ViewModifier {
     @Bindable var router: SongRouter
     let queue: () -> [Track]
     let origin: PlaybackOrigin
+    let here: ArtistRef?
     @Environment(\.modelContext) private var modelContext
 
     func body(content: Content) -> some View {
         content
+            .modifier(CatalogRoutes(here: here))
             .navigationDestination(item: $router.info) { track in
                 TrackDetailView(track: track, queue: queue(), playbackOrigin: origin)
             }
@@ -119,7 +121,7 @@ private struct SongRoutes: ViewModifier {
 
 extension View {
     /// Everything a song's menu can open, for a screen that lists songs.
-    func songRoutes(_ router: SongRouter, origin: PlaybackOrigin, queue: @escaping () -> [Track]) -> some View {
-        modifier(SongRoutes(router: router, queue: queue, origin: origin))
+    func songRoutes(_ router: SongRouter, origin: PlaybackOrigin, here: ArtistRef? = nil, queue: @escaping () -> [Track]) -> some View {
+        modifier(SongRoutes(router: router, queue: queue, origin: origin, here: here))
     }
 }

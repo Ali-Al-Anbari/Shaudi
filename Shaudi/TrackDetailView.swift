@@ -35,7 +35,7 @@ struct TrackDetailView: View {
         } details: {
             VStack(alignment: .leading, spacing: 1) {
                 if let artist = track.displayArtist {
-                    Text(artist).font(ShaudiTheme.bodyFont(size: 19, relativeTo: .headline))
+                    ArtistLine(text: artist, artists: ArtistCredit.all(of: track)).font(ShaudiTheme.bodyFont(size: 19, relativeTo: .headline))
                 }
                 if let detail = title.detail {
                     Text(detail).font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))

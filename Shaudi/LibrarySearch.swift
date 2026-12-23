@@ -298,7 +298,10 @@ struct LibrarySearchResults: View {
             }
         case .artist:
             NavigationLink {
-                CollectionView(initialSearch: hit.title)
+                ArtistView(credit: ArtistCredit(
+                    name: hit.title,
+                    song: hit.artworkTrack.flatMap { id in tracks.first { $0.persistentModelID == id } }.map { MusicMetadataText.nameAndDetail($0.displayTitle).name }
+                ))
             } label: {
                 resultRow(hit) {
                     if let track = hit.artworkTrack.flatMap({ id in tracks.first { $0.persistentModelID == id } }) {

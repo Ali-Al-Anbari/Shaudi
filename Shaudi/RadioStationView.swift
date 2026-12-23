@@ -40,6 +40,7 @@ struct RadioStationView: View {
             }
         }
         .tint(ShaudiTheme.accentText)
+        .modifier(CatalogRoutes())
         .onAppear { preResolveStation() }
         .onDisappear {
             playbackManager.cancelPreResolution(owner: "radio.station")
@@ -172,6 +173,7 @@ struct RadioStationView: View {
             StationSongRow(title: seed.title, artist: seed.artist, request: seed.artworkRequest) {
                 play(station, resume: false, from: RadioSongRef(identity: seed.identity, videoID: seed.videoID, artworkURL: seed.artworkURL))
             } menu: {
+                GoToArtistItems(artists: ArtistCredit.all(in: seed.artist, song: seed.title))
                 Button("Replace With…", systemImage: "arrow.left.arrow.right") { seedPicker = .replace(seed.key) }
                 Button("Remove from Station", systemImage: "minus.circle", role: .destructive) {
                     withAnimation { _ = store.removeSeed(key: seed.key, from: station.id) }

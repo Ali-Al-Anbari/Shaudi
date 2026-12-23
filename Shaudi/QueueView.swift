@@ -11,6 +11,7 @@ struct QueueView: View {
     @ObservedObject var playbackManager: PlaybackManager
     @Environment(\.dismiss) private var dismiss
     @State private var explanation: RadioExplanation?
+    @State private var navigator = AppNavigator()
 
     var body: some View {
         NavigationStack {
@@ -32,7 +33,10 @@ struct QueueView: View {
                 }
             }
             .shaudiSheet()
+            .modifier(CatalogRoutes())
         }
+        // No tray lies over this window, and it is always in sight.
+        .environment(navigator)
         .tint(ShaudiTheme.accentText)
         .sheet(item: $explanation) { RadioWhyView(explanation: $0) }
     }
@@ -52,7 +56,7 @@ struct QueueView: View {
                 )
                 menu(
                     title: source?.displayTitle ?? current.title, videoID: current.youtubeVideoID, feedback: playbackManager.currentRecommendationIdentity,
-                    song: playbackManager.radioSong(for: current, source: source)
+                    song: playbackManager.radioSong(for: current, source: source), track: source
                 )
             }
             .padding(.leading, 12)
@@ -79,6 +83,7 @@ struct QueueView: View {
                         song: playbackManager.recommendationIdentity(for: song.track).map {
                             RadioSongRef(identity: $0, videoID: song.track.youtubeVideoID, artworkURL: song.track.thumbnailURL)
                         } ?? RadioSongRef(track: song.track),
+                        track: song.track,
                         remove: { remove(song) }
                     )
                     // Where to hold it, although the whole row can be held. The list's own grips come with an edit mode in
@@ -104,7 +109,7 @@ struct QueueView: View {
     }
 
     private func menu(
-        title: String, videoID: String, feedback: SongIdentity?, song: RadioSongRef?, remove: (() -> Void)? = nil
+        title: String, videoID: String, feedback: SongIdentity?, song: RadioSongRef?, track: Track?, remove: (() -> Void)? = nil
     ) -> some View {
         Menu {
             if let feedback {
@@ -117,7 +122,14 @@ struct QueueView: View {
             }
             if let song {
                 Divider()
-                RadioSongMenuItems(resolve: { song }, identity: { song.identity }, includesExclusions: true)
+                RadioSongMenuItems(
+                    resolve: {
+                        // A song waiting from an artist's page has no video yet; a station needs one.
+                        guard song.videoID.isEmpty, let waiting = track?.catalogSong else { return song }
+                        return (try? await CatalogActions.found(waiting)).flatMap(RadioSongRef.init(track:))
+                    },
+                    identity: { song.identity }, includesExclusions: true, artists: track.map { track in { ArtistCredit.all(of: track) } }
+                )
             }
             if let remove {
                 Divider()

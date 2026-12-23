@@ -443,6 +443,9 @@ struct SearchView: View {
     @State private var isShowingManualTrackAdd = false
     @State private var isShowingYouTubePlaylistImport = false
     @State private var playlistResult: YouTubeSearchResult?
+    /// Whoever was searched for, or sings most of what was found.
+    @State private var artist: ArtistRef?
+    @State private var artistPhoto: ArtistPhoto?
 
     var body: some View {
         NavigationStack {
@@ -481,6 +484,7 @@ struct SearchView: View {
             .scrollDismissesKeyboard(.immediately)
             .pageRoom()
             .toolbarVisibility(.hidden, for: .navigationBar)
+            .modifier(CatalogRoutes())
         }
         .tint(appearanceSettings.primaryTextColor)
         .sheet(isPresented: $isShowingManualTrackAdd) {
@@ -498,6 +502,7 @@ struct SearchView: View {
         .onChange(of: viewModel.results) { _, results in
             if !results.isEmpty { previousResults = Array(viewModel.visibleResults) }
         }
+        .task(id: viewModel.results.prefix(3).map(\.id)) { await findArtist() }
         .onAppear { viewport.attach(playbackManager) }
         .onDisappear { viewport.reset() }
         .alert(
@@ -522,6 +527,7 @@ struct SearchView: View {
         if viewModel.isQueryTooShort {
             QuietNote(systemImage: "text.cursor", title: "Keep typing", message: "YouTube needs three letters or more.")
         } else if viewModel.hasAnyResults {
+            if let artist { ArtistResult(artist: artist, photo: artistPhoto).padding(.bottom, 14) }
             youTubeHeading
             answer
         } else if viewModel.isLoading {
@@ -552,6 +558,21 @@ struct SearchView: View {
                 message: "Fewer words often find more. The artist’s name alone works too."
             )
         }
+    }
+
+    /// Asks only what is on the device who the artist is; their photograph is the one thing loaded.
+    private func findArtist() async {
+        guard viewModel.hasAnyResults else { return }
+        let singers = viewModel.results.prefix(3).map(\.cleanedArtist)
+        let main = singers.first { name in singers.count { SongNormalization.text($0) == SongNormalization.text(name) } > 1 }
+        var found = await ArtistCatalog.shared.wellKnown(viewModel.trimmedQuery)
+        if found == nil, let main { found = await ArtistCatalog.shared.wellKnown(main) }
+        guard !Task.isCancelled, found != artist else { return }
+        artist = found
+        artistPhoto = nil
+        guard let found else { return }
+        let photo = (try? await ArtistCatalog.shared.photos(of: [found]))?[found.id]
+        if artist == found { artistPhoto = photo }
     }
 
     private var youTubeHeading: some View {
@@ -849,6 +870,34 @@ struct SearchView: View {
                 searchQuery: searchQuery
             )
         }
+    }
+}
+
+private struct ArtistResult: View {
+    let artist: ArtistRef
+    let photo: ArtistPhoto?
+    @Environment(CatalogRoute.self) private var route: CatalogRoute?
+    @ScaledMetric(relativeTo: .title2) private var side = 64.0
+
+    var body: some View {
+        Button { route?.artist = ArtistCredit(artist) } label: {
+            HStack(spacing: 16) {
+                ArtistPortrait(name: artist.name, photo: photo, letterSize: 28)
+                    .frame(width: min(side, 96), height: min(side, 96))
+                Text(artist.name)
+                    .font(ShaudiTheme.scriptFont(size: 30, relativeTo: .title2, for: artist.name))
+                    .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
+                    .lineLimit(2)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RadioPressStyle())
+        .accessibilityHint("Opens the artist’s page")
     }
 }
 

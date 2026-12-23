@@ -104,8 +104,10 @@ enum CatalogActions {
     }
 
     /// The playlist this album was saved as.
-    static func savedAlbum(_ title: String, among playlists: [Playlist]) -> Playlist? {
-        playlists.first { $0.name == title && !$0.songOrder.isEmpty }
+    static func savedAlbum(_ title: String, by artist: ArtistRef?, among playlists: [Playlist]) -> Playlist? {
+        playlists.first { playlist in
+            playlist.name == title && !playlist.songOrder.isEmpty && artist.map { !ownSongs(of: $0, in: playlist.tracks).isEmpty } != false
+        }
     }
 
     /// Saves an album as a playlist in its own order. Songs the listener already has are used as they are; nothing about them
