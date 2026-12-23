@@ -285,9 +285,13 @@ struct LibraryView: View {
             }
             .padding(.horizontal, ShaudiTheme.margin)
             .padding(.vertical, 8)
+            // The page's own ground once more, so results disappear under the field and no edge shows. Its light reaches
+            // further down than the mask, and would take the touches there.
+            .background { PageBackground().mask { Rectangle().ignoresSafeArea() }.allowsHitTesting(false) }
             .background(ShaudiTheme.dashboardBackground)
         }
-        .background(ShaudiTheme.dashboardBackground)
+        .clearsTray()
+        .background { PageBackground() }
     }
 
     /// Lets the online searches leave your own artists alone and recognise them when misspelled. Cheap: unique credits only.

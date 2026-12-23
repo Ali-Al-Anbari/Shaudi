@@ -389,10 +389,11 @@ struct BottomAction<Content: View>: View {
             .padding(.top, 26)
             .padding(.bottom, 8)
             .background {
-                LinearGradient(
-                    stops: [.init(color: ground.opacity(0), location: 0), .init(color: ground, location: 0.45)],
-                    startPoint: .top, endPoint: .bottom
-                )
+                // The list is gone where the button begins; it would show through while the button cannot be pressed.
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [ground.opacity(0), ground], startPoint: .top, endPoint: .bottom).frame(height: 26)
+                    ground
+                }
                 .ignoresSafeArea(edges: .bottom)
             }
     }

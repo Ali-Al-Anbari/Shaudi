@@ -217,6 +217,8 @@ struct CollectionView: View {
         }
         .accessibilityLabel("Order and filter")
         .accessibilityValue("\(filterOption.phrase(count: count)), \(sortOption.phrase)")
+        // The list reports the whole row as the button; the words are at its beginning.
+        .accessibilityActivationPoint(UnitPoint(x: 0.2, y: 0.5))
     }
 
     /// The figure the list is sorted by, so the order explains itself.
