@@ -24,7 +24,8 @@ struct RadioDial: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if dynamicTypeSize.isAccessibilitySize {
+            // Larger names would run into each other on the glass, so they are listed below it.
+            if dynamicTypeSize >= .xxLarge {
                 scale
                     .padding(.vertical, 14)
                     .modifier(DialGlass(needle: needle + Self.inset, isLit: isLit, inset: Self.inset))
@@ -34,7 +35,7 @@ struct RadioDial: View {
                     presetButton(preset).frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else {
-                // Neighbours stand in different rows, so their names never meet.
+                // Neighbours stand in different rows, to keep their names apart.
                 VStack(spacing: 0) {
                     names(startingAt: 0)
                     scale
@@ -100,7 +101,7 @@ struct RadioDial: View {
             withAnimation(glide) { tuning = tuning.applying(preset) }
         } label: {
             Text(preset.title)
-                .font(ShaudiTheme.scriptFont(size: 23, relativeTo: .title3))
+                .font(ShaudiTheme.scriptFont(size: width < 320 ? 20 : 23, relativeTo: .title3))
                 .foregroundStyle(isChosen ? ShaudiTheme.accentText : ShaudiTheme.dashboardPrimaryText.opacity(0.75))
                 .shadow(color: isChosen ? ShaudiTheme.accent : .clear, radius: 8)
                 .frame(minWidth: 44, minHeight: 44)
