@@ -5,37 +5,48 @@ An artist's page: photograph, popular songs, latest release, recent songs, the l
 They open from Search, the Library and its search, every song menu, the player, the queue, Radio stations and the listening statistics. A song with several artists offers a choice, and so does a name that several artists share.
 
 ![Artist pages](screens/artist-page.jpg)
-![An album, its editions, saved as a playlist, and a song with two artists](screens/album-page.jpg)
-![Namesakes, the queue, an artist's station](screens/artist-choice.jpg)
+![An album saved as a playlist, its editions, and the player](screens/album-page.jpg)
+![Namesakes, and an artist opened from the player](screens/artist-choice.jpg)
 ![Search within a playlist](screens/playlist-search.jpg)
 
 ## Where the facts come from
 
 | What | Source | Kept for |
 | --- | --- | --- |
-| Popular songs, similar artists | the catalog on the device | always |
-| Names, albums, editions, recent songs, guest songs | MusicBrainz | 1 to 30 days |
-| Lengths, credits and albums of popular songs | ListenBrainz | 30 days |
-| Covers | Cover Art Archive | image cache |
-| Photographs, with their credit | Wikidata, Wikimedia Commons | 30 days |
+| Photograph, popular songs | Deezer | 1 day |
+| Albums, singles, track lists, related artists | Deezer | 7 days |
+| Who a name means | Deezer, then the catalog on the device | 30 days |
+| Songs with others | Deezer's popular songs, completed from iTunes | 7 days |
+| Order of the similar artists | 0.55 Deezer, 0.35 shared listeners on the device, 0.10 the listener's Library | not kept |
 
-Deezer was planned as the main source and is not used here: its terms do not allow keeping its data on the device or using it beside another service's playback.
+Answers are kept in one folder of at most 4 MB that is not backed up. Nothing stays longer than 30 days.
+
+Opening an artist asks Deezer three things at most: the photograph, fifteen songs and the first hundred releases. Similar artists and iTunes are asked only when the listener scrolls there, the other songs when all are shown or played, and further releases when all singles are shown. An album takes one request. Requests go through the shared `DeezerRequestGuard` and `PoliteProviderGuard.itunes`, which space them and stop after failures; covers and ISRCs that arrive are handed to the artwork cache.
+
+Without a connection, or when Deezer is unavailable, popular songs come from the catalog on the device, and so do similar artists, which also do on Low Data Mode. MusicBrainz and ListenBrainz are not asked.
+
+Deezer's published terms restrict keeping its data and using it beside another service's playback. The project's owner reports a verbal authorization for this integration; nothing in this repository documents its scope.
+
+### Records
+
+Deezer files live records and collections as albums. `CatalogKind` tells them apart by title. Editions of an album ("Deluxe", "2007 Remaster") are one entry, dated by the earliest, with the plain one first; the album's page offers the others. The latest release is never a remaster, a live record, a remix or something only announced.
 
 ## From a song to its video
 
-Songs on these pages have no video. One is looked for only when the song is played, saved or used for a station, and for the one song that comes next. Opening pages asks YouTube nothing; `testBrowsingAsksYouTubeNothing` holds that for the data the artist page loads.
+Songs on these pages have no video. One is looked for only when the song is played, saved or used for a station, and for the one song that comes next. Opening pages asks YouTube nothing; `testBrowsingAsksYouTubeNothingAndLittleElsewhere` holds that for the data the artist page loads.
 
 A result counts only with the same title, the same artist, the same kind of take (live, remix, demo and so on) and nearly the same length. If nothing qualifies the song says "This exact recording isn't on YouTube", and a queue goes on to the next one.
 
 ## Saved albums
 
-A saved album is a playlist with `songOrder` and `albumID`. Songs already in the Library are used as they are, with their dates. Backups carry both values.
+A saved album is a playlist with `songOrder` and `catalogAlbumID`. Each edition is saved by itself. Songs already in the Library are used as they are, with their dates. Backups carry both values.
 
 ## Limits
 
-- Artists missing from the catalog on the device have few or no popular songs.
-- At most 500 releases an artist and 250 pressings an album are read.
-- Clean and explicit versions are not told apart.
+- Live records and collections whose titles do not say so stand among the albums.
+- At most 1,000 releases an artist are read.
+- Between a clean and an explicit release of the same name, the explicit one is shown.
 - A live song plays only if its video says that it is live.
 - The choice between namesakes is not remembered.
 - "In your Library" goes by the artist's name, so namesakes are mixed there.
+- A recent single is known by its title until it is played; its length and guests are read then.
