@@ -66,8 +66,8 @@ struct AddTracksView: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .background(ShaudiTheme.canvas)
-            .tint(ShaudiTheme.accent)
+            .background(ShaudiTheme.dashboardBackground)
+            .tint(ShaudiTheme.accentText)
             .navigationTitle("Add Tracks")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

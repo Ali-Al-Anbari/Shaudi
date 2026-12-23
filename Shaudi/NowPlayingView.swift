@@ -154,7 +154,7 @@ struct NowPlayingView: View {
             }
         }
         .offset(y: dismissOffset)
-        .tint(ShaudiTheme.accent)
+        .tint(ShaudiTheme.accentText)
         .photosPicker(
             isPresented: $isShowingCoverPicker,
             selection: $selectedCover,
@@ -469,7 +469,7 @@ struct NowPlayingView: View {
         } label: {
             Image(systemName: isShowingLyrics ? "quote.bubble.fill" : "quote.bubble")
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(isShowingLyrics ? ShaudiTheme.accent : .white.opacity(0.85))
+                .foregroundStyle(isShowingLyrics ? ShaudiTheme.accentText : .white.opacity(0.85))
                 .frame(width: 44, height: 44)
                 .background(Color.white.opacity(isShowingLyrics ? 0.14 : 0.06), in: Circle())
         }
@@ -521,7 +521,7 @@ struct NowPlayingView: View {
                 .font(.system(size: isPrimary ? 27 : 18, weight: .semibold))
                 .foregroundStyle(
                     isEnabled
-                        ? (isPrimary ? Color.black : (isActive ? ShaudiTheme.accent : .white))
+                        ? (isPrimary ? Color.black : (isActive ? ShaudiTheme.accentText : .white))
                         : .white.opacity(0.28)
                 )
                 .frame(width: size, height: size)
@@ -540,7 +540,7 @@ struct NowPlayingView: View {
     private var artworkPlaceholder: some View {
         Image(systemName: "music.note")
             .font(.largeTitle)
-            .foregroundStyle(ShaudiTheme.accent)
+            .foregroundStyle(ShaudiTheme.accentText)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -922,7 +922,7 @@ private struct NowPlayingProgress: View {
                     }
                 }
             )
-            .tint(ShaudiTheme.accent)
+            .tint(ShaudiTheme.accentText)
             .disabled(duration == nil)
 
             HStack {

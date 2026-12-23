@@ -671,11 +671,11 @@ private struct LyricsMessageView: View {
         VStack(spacing: 12) {
             Image(systemName: symbol)
                 .font(.system(size: isInstrumental ? 44 : 32, weight: .light))
-                .foregroundStyle(ShaudiTheme.accent.opacity(0.85))
+                .foregroundStyle(ShaudiTheme.accentText.opacity(0.85))
                 .symbolEffect(.variableColor.iterative, isActive: false)
             Text(title)
                 .font(ShaudiTheme.scriptFont(size: isInstrumental ? 34 : 28, relativeTo: .title))
-                .foregroundStyle(ShaudiTheme.accent)
+                .foregroundStyle(ShaudiTheme.accentText)
             Text(detail)
                 .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
                 .foregroundStyle(.white.opacity(0.6))
@@ -737,7 +737,7 @@ struct LyricsTimingSheet: View {
             VStack(spacing: 4) {
                 Text("Lyrics timing")
                     .font(ShaudiTheme.scriptFont(size: 28, relativeTo: .title2))
-                    .foregroundStyle(ShaudiTheme.accent)
+                    .foregroundStyle(ShaudiTheme.accentText)
                 Text(summary)
                     .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline).monospacedDigit())
                     .foregroundStyle(.white.opacity(0.7))
@@ -757,7 +757,7 @@ struct LyricsTimingSheet: View {
                 controller.resetManualOffset(forVideoID: videoID)
             }
             .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline).weight(.semibold))
-            .foregroundStyle(offset == 0 ? .white.opacity(0.3) : ShaudiTheme.accent)
+            .foregroundStyle(offset == 0 ? .white.opacity(0.3) : ShaudiTheme.accentText)
             .disabled(offset == 0)
         }
         .padding(.horizontal, 24).padding(.top, 26)

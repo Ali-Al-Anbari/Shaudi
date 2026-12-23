@@ -32,11 +32,11 @@ struct QueueView: View {
                     Button("Done") {
                         dismiss()
                     }
-                    .foregroundStyle(ShaudiTheme.accent)
+                    .foregroundStyle(ShaudiTheme.accentText)
                 }
             }
         }
-        .tint(ShaudiTheme.accent)
+        .tint(ShaudiTheme.accentText)
         .sheet(item: $explanation) { RadioWhyView(explanation: $0) }
     }
 
@@ -159,7 +159,7 @@ struct QueueView: View {
             if isCurrentTrack {
                 Image(systemName: "speaker.wave.2.fill")
                     .font(.caption)
-                    .foregroundStyle(ShaudiTheme.accent)
+                    .foregroundStyle(ShaudiTheme.accentText)
             }
 
             if feedbackIdentity != nil || radioSong != nil {
@@ -214,7 +214,7 @@ struct QueueView: View {
     private var artworkPlaceholder: some View {
         Image(systemName: "music.note")
             .font(.headline)
-            .foregroundStyle(ShaudiTheme.accent)
+            .foregroundStyle(ShaudiTheme.accentText)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

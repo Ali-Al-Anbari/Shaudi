@@ -204,7 +204,7 @@ struct RadioArtwork: View {
                     } else {
                         Image(systemName: "music.note")
                             .font(.system(size: 26, weight: .light))
-                            .foregroundStyle(ShaudiTheme.accent.opacity(0.7))
+                            .foregroundStyle(ShaudiTheme.accentText.opacity(0.7))
                     }
                 }
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: displayedImage != nil)

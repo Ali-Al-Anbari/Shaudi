@@ -37,7 +37,7 @@ struct PlaylistDetailControlStripView: View {
 
             Text(playlist.name)
                 .font(ShaudiTheme.scriptFont(size: 25, relativeTo: .title3))
-                .foregroundStyle(ShaudiTheme.accent)
+                .foregroundStyle(ShaudiTheme.accentText)
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
 
@@ -65,9 +65,9 @@ struct PlaylistDetailControlStripView: View {
         .background {
             LinearGradient(
                 colors: [
-                    ShaudiTheme.card,
-                    ShaudiTheme.card.opacity(0.62),
-                    ShaudiTheme.canvas.opacity(0.12)
+                    ShaudiTheme.dashboardCard,
+                    ShaudiTheme.dashboardCard.opacity(0.62),
+                    ShaudiTheme.dashboardBackground.opacity(0.12)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -85,7 +85,7 @@ struct PlaylistDetailControlStripView: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(isActive ? ShaudiTheme.accent : Color.secondary)
+                .foregroundStyle(isActive ? ShaudiTheme.accentText : Color.secondary)
                 .frame(width: 38, height: 38)
                 .background(
                     isActive ? ShaudiTheme.accent.opacity(0.16) : Color.clear,
@@ -179,7 +179,7 @@ struct PlaylistTrackRowView: View {
                 Button {
                     onAddToQueue()
                 } label: {
-                    Label("Add to Queue", systemImage: "text.badge.plus.fill")
+                    Label("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward")
                 }
 
                 Divider()
@@ -207,7 +207,7 @@ struct PlaylistTrackRowView: View {
         .background(
             isCurrentlyPlaying
                 ? ShaudiTheme.accent.opacity(0.16)
-                : ShaudiTheme.card.opacity(0.58),
+                : ShaudiTheme.dashboardCard.opacity(0.58),
             in: RoundedRectangle(cornerRadius: 16, style: .continuous)
         )
     }
@@ -230,7 +230,7 @@ struct PlaylistTrackRowView: View {
     private var trackArtworkPlaceholder: some View {
         Image(systemName: "music.note")
             .font(.headline)
-            .foregroundStyle(ShaudiTheme.lavender)
+            .foregroundStyle(ShaudiTheme.lavenderText)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -265,7 +265,7 @@ struct PlaylistRecommendationsSectionView: View {
                 } label: {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(isLoading ? ShaudiTheme.accent.opacity(0.4) : ShaudiTheme.accent)
+                        .foregroundStyle(isLoading ? ShaudiTheme.accentText.opacity(0.4) : ShaudiTheme.accentText)
                         .frame(width: 32, height: 32)
                         .contentShape(Rectangle())
                 }
@@ -279,7 +279,7 @@ struct PlaylistRecommendationsSectionView: View {
             if isLoading && result.visibleRecommendations.isEmpty {
                 HStack(spacing: 10) {
                     ProgressView()
-                        .tint(ShaudiTheme.accent)
+                        .tint(ShaudiTheme.accentText)
                     Text("Finding recommendations…")
                         .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
                         .foregroundStyle(.secondary)
@@ -296,7 +296,7 @@ struct PlaylistRecommendationsSectionView: View {
                         onRetry()
                     }
                     .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote).weight(.semibold))
-                    .foregroundStyle(ShaudiTheme.accent)
+                    .foregroundStyle(ShaudiTheme.accentText)
                 }
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.vertical, 14)
@@ -338,7 +338,7 @@ struct PlaylistRecommendationsSectionView: View {
             HStack(spacing: 8) {
                 if isFindingMore {
                     ProgressView()
-                        .tint(ShaudiTheme.accent)
+                        .tint(ShaudiTheme.accentText)
                         .scaleEffect(0.85)
                 } else {
                     Image(systemName: "sparkles")
@@ -347,11 +347,11 @@ struct PlaylistRecommendationsSectionView: View {
                 Text(isFindingMore ? "Finding more…" : "Find More")
                     .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline).weight(.semibold))
             }
-            .foregroundStyle(ShaudiTheme.accent)
+            .foregroundStyle(ShaudiTheme.accentText)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 11)
             .background(
-                ShaudiTheme.card.opacity(0.58),
+                ShaudiTheme.dashboardCard.opacity(0.58),
                 in: RoundedRectangle(cornerRadius: 14, style: .continuous)
             )
             .overlay(
@@ -417,7 +417,7 @@ struct PlaylistRecommendationRowView: View {
             } label: {
                 Image(systemName: "plus.circle.fill")
                     .font(.system(size: 24))
-                    .foregroundStyle(ShaudiTheme.accent)
+                    .foregroundStyle(ShaudiTheme.accentText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -434,7 +434,7 @@ struct PlaylistRecommendationRowView: View {
                 Button {
                     onAddToQueue()
                 } label: {
-                    Label("Add to Queue", systemImage: "text.badge.plus.fill")
+                    Label("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward")
                 }
 
                 Button {
@@ -472,7 +472,7 @@ struct PlaylistRecommendationRowView: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 9)
         .background(
-            ShaudiTheme.card.opacity(0.58),
+            ShaudiTheme.dashboardCard.opacity(0.58),
             in: RoundedRectangle(cornerRadius: 16, style: .continuous)
         )
     }
@@ -480,7 +480,7 @@ struct PlaylistRecommendationRowView: View {
     private var trackArtworkPlaceholder: some View {
         Image(systemName: "music.note")
             .font(.headline)
-            .foregroundStyle(ShaudiTheme.lavender)
+            .foregroundStyle(ShaudiTheme.lavenderText)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

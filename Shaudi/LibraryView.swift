@@ -138,7 +138,7 @@ struct LibraryView: View {
                 )
             }
         }
-        .tint(appearanceSettings.primaryColor)
+        .tint(appearanceSettings.primaryTextColor)
     }
 
     private var dashboard: some View {
@@ -225,7 +225,7 @@ struct LibraryView: View {
         } label: {
             Label("Show All", systemImage: "arrow.right")
                 .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .headline).weight(.semibold))
-                .foregroundStyle(ShaudiTheme.accent)
+                .foregroundStyle(ShaudiTheme.accentText)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .buttonStyle(.plain)
@@ -393,7 +393,7 @@ struct LibraryView: View {
             }
         }
         .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .headline).weight(.semibold))
-        .foregroundStyle(ShaudiTheme.accent)
+        .foregroundStyle(ShaudiTheme.accentText)
     }
 
     private func libraryTrackRow(_ track: Track) -> some View {
@@ -470,7 +470,7 @@ struct LibraryView: View {
     private func sectionHeader(_ title: String) -> some View {
         Text(title)
             .font(ShaudiTheme.scriptFont(size: 34, relativeTo: .title))
-            .foregroundStyle(ShaudiTheme.accent)
+            .foregroundStyle(ShaudiTheme.accentText)
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -505,10 +505,10 @@ struct LibraryView: View {
         VStack(spacing: 8) {
             Image(systemName: index.isMultiple(of: 2) ? "heart.fill" : "sparkles")
                 .font(.title3)
-                .foregroundStyle(ShaudiTheme.accent.opacity(0.72))
+                .foregroundStyle(ShaudiTheme.accentText.opacity(0.72))
             Text(loveMessages[index % loveMessages.count])
                 .font(ShaudiTheme.bodyFont(size: 14))
-                .foregroundStyle(ShaudiTheme.accent)
+                .foregroundStyle(ShaudiTheme.accentText)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
         }

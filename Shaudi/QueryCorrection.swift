@@ -142,7 +142,7 @@ struct SearchCorrectionNotice: View {
             Button(action: searchOriginal) {
                 Text("Search instead for “\(correction.original)”")
                     .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote).weight(.semibold))
-                    .foregroundStyle(ShaudiTheme.accent)
+                    .foregroundStyle(ShaudiTheme.accentText)
             }
             .buttonStyle(.plain)
         }

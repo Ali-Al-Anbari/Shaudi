@@ -45,7 +45,7 @@ struct ShaudiBackupSection: View {
                 get: { status.automaticBackupEnabled },
                 set: { service.setAutomaticBackupEnabled($0) }
             ))
-            .tint(ShaudiTheme.accent)
+            .tint(ShaudiTheme.accentText)
 
             destinationRow(status)
 
@@ -131,7 +131,7 @@ struct ShaudiBackupSection: View {
             }
         }()
         return HStack(alignment: .top, spacing: 10) {
-            Image(systemName: icon).foregroundStyle(ShaudiTheme.accent).frame(width: 24)
+            Image(systemName: icon).foregroundStyle(ShaudiTheme.accentText).frame(width: 24)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(ShaudiTheme.bodyFont(size: 16, relativeTo: .body).weight(.semibold))
                 Text(detail)
@@ -260,7 +260,7 @@ private struct ShaudiBackupHistoryView: View {
                                 .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
                         }
                         Spacer()
-                        Text("Preview").foregroundStyle(ShaudiTheme.accent)
+                        Text("Preview").foregroundStyle(ShaudiTheme.accentText)
                     }
                     .contentShape(Rectangle())
                 }
@@ -308,7 +308,7 @@ struct ShaudiRestoreSheet: View {
                 }
             }
         }
-        .tint(ShaudiTheme.accent)
+        .tint(ShaudiTheme.accentText)
         .presentationDetents([.large])
         .interactiveDismissDisabled(isRestoring)
         .task { await load() }
@@ -337,7 +337,7 @@ struct ShaudiRestoreSheet: View {
             Text("Keep Shaudi open until this finishes.")
                 .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
         case .done(let lines):
-            Label("Restore complete", systemImage: "checkmark.circle.fill").foregroundStyle(ShaudiTheme.accent)
+            Label("Restore complete", systemImage: "checkmark.circle.fill").foregroundStyle(ShaudiTheme.accentText)
             ForEach(lines, id: \.self) { Text($0) }
             Button { dismiss() } label: { Text("Done").frame(maxWidth: .infinity) }
                 .buttonStyle(.borderedProminent)
@@ -383,7 +383,7 @@ struct ShaudiRestoreSheet: View {
                 Text(mode == .merge ? "Merge Backup" : "Replace All Data").frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .tint(mode == .replace ? .red : ShaudiTheme.accent)
+            .tint(mode == .replace ? .red : ShaudiTheme.accentText)
         }
     }
 

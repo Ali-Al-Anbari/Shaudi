@@ -45,7 +45,7 @@ struct TrackDetailView: View {
             Section("Track") {
                 Text(track.displayTitle)
                     .font(ShaudiTheme.scriptFont(size: 28, relativeTo: .title2))
-                    .foregroundStyle(ShaudiTheme.accent)
+                    .foregroundStyle(ShaudiTheme.accentText)
                     .lineLimit(2)
 
                 LabeledContent("YouTube URL", value: track.youtubeURL.absoluteString)
@@ -95,10 +95,10 @@ struct TrackDetailView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(ShaudiTheme.canvas)
+        .background(ShaudiTheme.dashboardBackground)
         .onAppear { playbackManager.preResolve([track.youtubeVideoID], owner: "trackDetail", context: .trackDetail, priority: .immediate) }
         .onDisappear { playbackManager.cancelPreResolution(owner: "trackDetail") }
-        .tint(ShaudiTheme.accent)
+        .tint(ShaudiTheme.accentText)
         .navigationTitle(track.displayTitle)
         .toolbar {
             Menu {
@@ -205,7 +205,7 @@ struct TrackDetailView: View {
                     playbackManager.togglePlayback()
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(ShaudiTheme.accent)
+                .tint(ShaudiTheme.accentText)
                 stopButton
             }
         } else {
@@ -227,15 +227,15 @@ struct TrackDetailView: View {
                     Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward")
                 }
                 .buttonStyle(.bordered)
-                .tint(ShaudiTheme.accent)
+                .tint(ShaudiTheme.accentText)
 
                 Button {
                     playbackManager.addToQueue(track)
                 } label: {
-                    Label("Add to Queue", systemImage: "text.badge.plus.fill")
+                    Label("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward")
                 }
                 .buttonStyle(.bordered)
-                .tint(ShaudiTheme.accent)
+                .tint(ShaudiTheme.accentText)
             }
         }
     }
@@ -245,7 +245,7 @@ struct TrackDetailView: View {
             playbackManager.play(track, in: queue, origin: playbackOrigin)
         }
         .buttonStyle(.borderedProminent)
-        .tint(ShaudiTheme.accent)
+        .tint(ShaudiTheme.accentText)
     }
 
     private var queueControls: some View {
@@ -258,7 +258,7 @@ struct TrackDetailView: View {
             }
             .disabled(!playbackManager.hasPreviousTrack)
             .font(.headline)
-            .foregroundStyle(ShaudiTheme.accent)
+            .foregroundStyle(ShaudiTheme.accentText)
             .frame(width: 44, height: 44)
             .background(ShaudiTheme.accent.opacity(0.12), in: Circle())
 
@@ -273,7 +273,7 @@ struct TrackDetailView: View {
                         .labelStyle(.iconOnly)
                 }
                 .font(.title3)
-                .foregroundStyle(ShaudiTheme.accent)
+                .foregroundStyle(ShaudiTheme.accentText)
                 .frame(width: 50, height: 50)
                 .background(ShaudiTheme.accent.opacity(0.18), in: Circle())
 
@@ -285,7 +285,7 @@ struct TrackDetailView: View {
                         .labelStyle(.iconOnly)
                 }
                 .font(.title3)
-                .foregroundStyle(ShaudiTheme.accent)
+                .foregroundStyle(ShaudiTheme.accentText)
                 .frame(width: 50, height: 50)
                 .background(ShaudiTheme.accent.opacity(0.18), in: Circle())
 
@@ -306,7 +306,7 @@ struct TrackDetailView: View {
             }
             .disabled(!playbackManager.hasNextTrack)
             .font(.headline)
-            .foregroundStyle(ShaudiTheme.accent)
+            .foregroundStyle(ShaudiTheme.accentText)
             .frame(width: 44, height: 44)
             .background(ShaudiTheme.accent.opacity(0.12), in: Circle())
         }

@@ -199,7 +199,7 @@ struct CollectionView: View {
         HStack(spacing: 12) {
             Text("My Collection")
                 .font(ShaudiTheme.scriptFont(size: 34, relativeTo: .title))
-                .foregroundStyle(ShaudiTheme.accent)
+                .foregroundStyle(ShaudiTheme.accentText)
                 .accessibilityAddTraits(.isHeader)
 
             Spacer(minLength: 8)
@@ -220,7 +220,7 @@ struct CollectionView: View {
             }
         }
         .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .headline).weight(.semibold))
-        .foregroundStyle(ShaudiTheme.accent)
+        .foregroundStyle(ShaudiTheme.accentText)
     }
 
     private var searchField: some View {
@@ -290,7 +290,7 @@ struct CollectionView: View {
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .foregroundStyle(ShaudiTheme.accent)
+        .foregroundStyle(ShaudiTheme.accentText)
     }
 
     private func trackRow(_ track: Track) -> some View {

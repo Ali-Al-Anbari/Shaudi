@@ -447,7 +447,7 @@ struct SearchView: View {
                 LazyVStack(spacing: 12) {
                     Text("Search")
                         .font(ShaudiTheme.scriptFont(size: 34, relativeTo: .title))
-                        .foregroundStyle(ShaudiTheme.accent)
+                        .foregroundStyle(ShaudiTheme.accentText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityAddTraits(.isHeader)
 
@@ -459,12 +459,12 @@ struct SearchView: View {
                         } label: {
                             Label("Add by URL", systemImage: "link")
                                 .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
-                                .foregroundStyle(ShaudiTheme.accent)
+                                .foregroundStyle(ShaudiTheme.accentText)
                                 .lineLimit(1).minimumScaleFactor(0.8)
                                 .frame(maxWidth: .infinity, alignment: .center)
                         }
                         .buttonStyle(.bordered)
-                        .tint(ShaudiTheme.accent)
+                        .tint(ShaudiTheme.accentText)
 
                         SearchFilterToggle(isOn: viewModel.isFilteringEnabled, hidden: viewModel.hiddenCount) {
                             withAnimation(.snappy(duration: 0.22)) { viewModel.toggleFiltering() }
@@ -475,12 +475,12 @@ struct SearchView: View {
                         } label: {
                             Label("Import Playlist", systemImage: "square.and.arrow.down")
                                 .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
-                                .foregroundStyle(ShaudiTheme.accent)
+                                .foregroundStyle(ShaudiTheme.accentText)
                                 .lineLimit(1).minimumScaleFactor(0.8)
                                 .frame(maxWidth: .infinity, alignment: .center)
                         }
                         .buttonStyle(.bordered)
-                        .tint(ShaudiTheme.accent)
+                        .tint(ShaudiTheme.accentText)
                     }
                     .frame(maxWidth: .infinity)
 
@@ -498,10 +498,10 @@ struct SearchView: View {
                 .padding(.bottom, 24)
             }
             .scrollDismissesKeyboard(.interactively)
-            .background(ShaudiTheme.canvas)
+            .background(ShaudiTheme.dashboardBackground)
             .navigationBarTitleDisplayMode(.inline)
         }
-        .tint(appearanceSettings.primaryColor)
+        .tint(appearanceSettings.primaryTextColor)
         .sheet(isPresented: $isShowingManualTrackAdd) {
             ManualTrackAdditionView()
         }
@@ -564,7 +564,7 @@ struct SearchView: View {
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 48)
-        .background(ShaudiTheme.card, in: RoundedRectangle(cornerRadius: 15))
+        .background(ShaudiTheme.dashboardCard, in: RoundedRectangle(cornerRadius: 15))
         .padding(.top, 8)
     }
 
@@ -689,7 +689,7 @@ struct SearchView: View {
                         if isInLibrary(result) {
                             Label("In Library", systemImage: "checkmark.circle.fill")
                                 .font(.caption)
-                                .foregroundStyle(ShaudiTheme.lavender)
+                                .foregroundStyle(ShaudiTheme.lavenderText)
                         }
                     }
 
@@ -705,7 +705,7 @@ struct SearchView: View {
             resultMenu(result)
         }
         .padding(10)
-        .background(ShaudiTheme.card, in: RoundedRectangle(cornerRadius: 16))
+        .background(ShaudiTheme.dashboardCard, in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func artwork(for result: YouTubeSearchResult) -> some View {
@@ -717,7 +717,7 @@ struct SearchView: View {
             ZStack {
                 ShaudiTheme.lavender.opacity(0.15)
                 Image(systemName: "music.note")
-                    .foregroundStyle(ShaudiTheme.lavender)
+                    .foregroundStyle(ShaudiTheme.lavenderText)
             }
         }
         .frame(width: 72, height: 72)
@@ -736,11 +736,11 @@ struct SearchView: View {
                     .frame(width: 28)
             case .playing:
                 Image(systemName: "speaker.wave.2.fill")
-                    .foregroundStyle(ShaudiTheme.accent)
+                    .foregroundStyle(ShaudiTheme.accentText)
                     .frame(width: 28)
             case .paused:
                 Image(systemName: "pause.circle.fill")
-                    .foregroundStyle(ShaudiTheme.accent)
+                    .foregroundStyle(ShaudiTheme.accentText)
                     .frame(width: 28)
             case .failed:
                 Image(systemName: "exclamationmark.circle.fill")
@@ -790,7 +790,7 @@ struct SearchView: View {
                         ?? trackForPlaylist(result)
                     playbackManager.addToQueue(track)
                 } label: {
-                    Label("Add to Queue", systemImage: "text.badge.plus.fill")
+                    Label("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward")
                 }
             }
 
@@ -1031,11 +1031,11 @@ struct SearchFilterToggle: View {
                         .transition(.scale.combined(with: .opacity))
                 }
             }
-            .foregroundStyle(isOn ? ShaudiTheme.accent : Color.secondary)
+            .foregroundStyle(isOn ? ShaudiTheme.accentText : Color.secondary)
             .frame(minWidth: 34)
         }
         .buttonStyle(.bordered)
-        .tint(isOn ? ShaudiTheme.accent : Color.secondary)
+        .tint(isOn ? ShaudiTheme.accentText : Color.secondary)
         .fixedSize()
         .sensoryFeedback(.selection, trigger: isOn)
         .accessibilityLabel("Result filter")

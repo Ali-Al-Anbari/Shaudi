@@ -193,7 +193,7 @@ struct RadioView: View {
                 RadioStationView(stationID: id, store: store)
             }
         }
-        .tint(appearanceSettings.primaryColor)
+        .tint(appearanceSettings.primaryTextColor)
         .sheet(isPresented: $showsDefaults) {
             RadioDefaultsView(store: store)
         }
@@ -239,7 +239,7 @@ struct RadioView: View {
         HStack(alignment: .firstTextBaseline) {
             Text("Radio")
                 .font(ShaudiTheme.scriptFont(size: 34, relativeTo: .title))
-                .foregroundStyle(ShaudiTheme.accent)
+                .foregroundStyle(ShaudiTheme.accentText)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
             Menu {
@@ -248,7 +248,7 @@ struct RadioView: View {
             } label: {
                 Image(systemName: "plus")
                     .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(ShaudiTheme.accent)
+                    .foregroundStyle(ShaudiTheme.accentText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -256,7 +256,7 @@ struct RadioView: View {
             Button { showsDefaults = true } label: {
                 Image(systemName: "slider.horizontal.3")
                     .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(ShaudiTheme.accent)
+                    .foregroundStyle(ShaudiTheme.accentText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -307,7 +307,7 @@ struct RadioView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Your stations")
                 .font(ShaudiTheme.scriptFont(size: 24, relativeTo: .title2))
-                .foregroundStyle(ShaudiTheme.accent)
+                .foregroundStyle(ShaudiTheme.accentText)
                 .accessibilityAddTraits(.isHeader)
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 14, alignment: .top), GridItem(.flexible(), spacing: 14, alignment: .top)], spacing: 22) {
                 ForEach(Array(store.sorted.enumerated()), id: \.element.id) { index, station in
@@ -442,7 +442,7 @@ struct RadioView: View {
             .padding(.top, 36)
             Text("Nothing on the dial yet")
                 .font(ShaudiTheme.scriptFont(size: 26, relativeTo: .title2))
-                .foregroundStyle(ShaudiTheme.accent)
+                .foregroundStyle(ShaudiTheme.accentText)
             Text("Search for a song you love and Radio will build a station around it. It remembers where you left off.")
                 .font(ShaudiTheme.bodyFont(size: 17, relativeTo: .body))
                 .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
@@ -461,7 +461,7 @@ struct RadioView: View {
 
     private func note(_ title: String, _ message: String, symbol: String) -> some View {
         VStack(spacing: 8) {
-            Image(systemName: symbol).font(.system(size: 28, weight: .light)).foregroundStyle(ShaudiTheme.accent.opacity(0.8))
+            Image(systemName: symbol).font(.system(size: 28, weight: .light)).foregroundStyle(ShaudiTheme.accentText.opacity(0.8))
             Text(title).font(ShaudiTheme.bodyFont(size: 19, relativeTo: .headline)).foregroundStyle(ShaudiTheme.dashboardPrimaryText)
             Text(message).font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline)).foregroundStyle(ShaudiTheme.dashboardSecondaryText)
                 .multilineTextAlignment(.center)
@@ -472,13 +472,13 @@ struct RadioView: View {
     private var offlineNote: some View {
         Label("You’re offline. Saved stations still open; new ones need a connection.", systemImage: "wifi.slash")
             .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote))
-            .foregroundStyle(ShaudiTheme.lavender)
+            .foregroundStyle(ShaudiTheme.lavenderText)
     }
 
     private func errorNote(_ message: String) -> some View {
         Label(message, systemImage: "exclamationmark.circle")
             .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote))
-            .foregroundStyle(ShaudiTheme.lavender)
+            .foregroundStyle(ShaudiTheme.lavenderText)
     }
 }
 

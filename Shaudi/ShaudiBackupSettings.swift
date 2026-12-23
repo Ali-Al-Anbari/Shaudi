@@ -160,7 +160,7 @@ struct ShaudiBackupExportSheet: View {
                 }
             }
         }
-        .tint(ShaudiTheme.accent)
+        .tint(ShaudiTheme.accentText)
         .presentationDetents([.medium, .large])
         .sheet(isPresented: $isShowingShare, onDismiss: {
             ShaudiBackupTemporaryFile.remove(exportURL)
@@ -228,7 +228,7 @@ struct ShaudiBackupExportSheet: View {
                         Spacer()
                         if multiple {
                             Image(systemName: selectedIDs.contains(ObjectIdentifier(playlist)) ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(ShaudiTheme.accent)
+                                .foregroundStyle(ShaudiTheme.accentText)
                         }
                     }
                     .contentShape(Rectangle())
@@ -309,7 +309,7 @@ struct ShaudiBackupImportSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(backup.isApplying)
         }
-        .tint(ShaudiTheme.accent)
+        .tint(ShaudiTheme.accentText)
         .presentationDetents([.medium, .large])
         .alert("Import Failed", isPresented: Binding(
             get: { backup.errorMessage != nil },

@@ -89,7 +89,7 @@ struct ListeningStatsView: View {
             VStack(alignment: .leading, spacing: 22) {
                 Text("Listening Stats")
                     .font(ShaudiTheme.scriptFont(size: 34, relativeTo: .title))
-                    .foregroundStyle(ShaudiTheme.accent)
+                    .foregroundStyle(ShaudiTheme.accentText)
                     .accessibilityAddTraits(.isHeader)
 
                 wrappedEntry
@@ -149,7 +149,7 @@ struct ListeningStatsView: View {
         .scrollIndicators(.hidden)
         .background(ShaudiTheme.dashboardBackground)
         .navigationBarTitleDisplayMode(.inline)
-        .tint(appearanceSettings.primaryColor)
+        .tint(appearanceSettings.primaryTextColor)
         .task { await GenreBackfill.run(tracks: tracks) }
         .onAppear { statsViewport.attach(playbackManager) }
         .onDisappear { statsViewport.reset() }
@@ -214,7 +214,7 @@ struct ListeningStatsView: View {
             HStack {
                 Text("Recently Played")
                     .font(ShaudiTheme.bodyFont(size: 19, relativeTo: .headline).weight(.semibold))
-                    .foregroundStyle(ShaudiTheme.accent)
+                    .foregroundStyle(ShaudiTheme.accentText)
 
                 Spacer()
 
@@ -317,7 +317,7 @@ struct ListeningStatsView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title)
                 .font(ShaudiTheme.bodyFont(size: 19, relativeTo: .headline).weight(.semibold))
-                .foregroundStyle(ShaudiTheme.accent)
+                .foregroundStyle(ShaudiTheme.accentText)
 
             VStack(spacing: 0, content: content)
                 .padding(.horizontal, 14)
@@ -358,7 +358,7 @@ private struct FavoriteGenreRow: View {
 
                 Text("\(genre.percentage)%")
                     .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .subheadline).weight(.semibold))
-                    .foregroundStyle(ShaudiTheme.accent)
+                    .foregroundStyle(ShaudiTheme.accentText)
             }
 
             GeometryReader { proxy in
@@ -392,7 +392,7 @@ private struct StatsTrackRow: View {
         HStack(spacing: 12) {
             Text("\(rank)")
                 .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .headline).weight(.semibold))
-                .foregroundStyle(ShaudiTheme.accent)
+                .foregroundStyle(ShaudiTheme.accentText)
                 .frame(width: 18)
 
             artwork
@@ -448,7 +448,7 @@ private struct StatsTrackRow: View {
     private var artworkPlaceholder: some View {
         Image(systemName: "music.note")
             .font(.headline)
-            .foregroundStyle(ShaudiTheme.lavender)
+            .foregroundStyle(ShaudiTheme.lavenderText)
             .frame(width: 42, height: 42)
             .background(ShaudiTheme.lavender.opacity(0.14))
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -464,7 +464,7 @@ private struct TopArtistRow: View {
         HStack(spacing: 12) {
             Text("\(rank)")
                 .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .headline).weight(.semibold))
-                .foregroundStyle(ShaudiTheme.accent)
+                .foregroundStyle(ShaudiTheme.accentText)
                 .frame(width: 18)
 
             VStack(alignment: .leading, spacing: 3) {
@@ -556,7 +556,7 @@ private struct ListeningHistoryRow: View {
     private var artworkPlaceholder: some View {
         Image(systemName: "music.note")
             .font(.headline)
-            .foregroundStyle(ShaudiTheme.lavender)
+            .foregroundStyle(ShaudiTheme.lavenderText)
             .frame(width: 42, height: 42)
             .background(ShaudiTheme.lavender.opacity(0.14))
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -603,7 +603,7 @@ private struct ListeningHistoryView: View {
         .background(ShaudiTheme.dashboardBackground.ignoresSafeArea())
         .navigationTitle("Listening History")
         .navigationBarTitleDisplayMode(.inline)
-        .tint(appearanceSettings.primaryColor)
+        .tint(appearanceSettings.primaryTextColor)
         .task {
             if entries.isEmpty, !reachedEnd {
                 loadNextBatch()

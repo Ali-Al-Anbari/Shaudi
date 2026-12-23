@@ -44,8 +44,8 @@ struct PlaylistsView: View {
         .sheet(isPresented: $isShowingYouTubePlaylistImport) {
             YouTubePlaylistImportView()
         }
-        .tint(appearanceSettings.primaryColor)
-        .toolbarBackground(ShaudiTheme.canvas, for: .navigationBar)
+        .tint(appearanceSettings.primaryTextColor)
+        .toolbarBackground(ShaudiTheme.dashboardBackground, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
     }
 
@@ -54,7 +54,7 @@ struct PlaylistsView: View {
             HStack(alignment: .center) {
                 Text("Playlists")
                     .font(ShaudiTheme.scriptFont(size: 34, relativeTo: .title))
-                    .foregroundStyle(ShaudiTheme.accent)
+                    .foregroundStyle(ShaudiTheme.accentText)
                     .accessibilityAddTraits(.isHeader)
 
                 Spacer(minLength: 12)
@@ -74,7 +74,7 @@ struct PlaylistsView: View {
                 } label: {
                     Image(systemName: "plus")
                         .font(.title3.weight(.semibold))
-                        .foregroundStyle(ShaudiTheme.accent)
+                        .foregroundStyle(ShaudiTheme.accentText)
                         .frame(width: 36, height: 36)
                         .contentShape(Rectangle())
                 }
@@ -91,16 +91,16 @@ struct PlaylistsView: View {
                     } label: {
                         playlistRow(playlist)
                     }
-                    .listRowBackground(ShaudiTheme.card)
+                    .listRowBackground(ShaudiTheme.dashboardCard)
                     .listRowSeparator(.hidden)
                 }
                 .onDelete(perform: deletePlaylists)
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .background(ShaudiTheme.canvas)
+            .background(ShaudiTheme.dashboardBackground)
         }
-        .background(ShaudiTheme.canvas)
+        .background(ShaudiTheme.dashboardBackground)
     }
 
     private func playlistRow(_ playlist: Playlist) -> some View {
@@ -311,12 +311,12 @@ struct PlaylistDetailView: View {
                 }
             }
         }
-        .tint(ShaudiTheme.accent)
+        .tint(ShaudiTheme.accentText)
         .navigationBarTitleDisplayMode(.inline)
         // The navigation controller owns the status-bar/Dynamic Island area. Give
         // it the same surface that starts the sticky playlist header so no parent
         // navigation background shows through above the detail content.
-        .toolbarBackground(ShaudiTheme.card, for: .navigationBar)
+        .toolbarBackground(ShaudiTheme.dashboardCard, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .navigationDestination(isPresented: Binding(
             get: { infoTrack != nil },
@@ -510,7 +510,7 @@ struct PlaylistDetailView: View {
 
     private var playlistSurface: some View {
         ZStack {
-            ShaudiTheme.canvas
+            ShaudiTheme.dashboardBackground
 
             LinearGradient(
                 colors: [

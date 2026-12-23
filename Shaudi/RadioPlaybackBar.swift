@@ -16,10 +16,10 @@ struct RadioStationChip: View {
     var body: some View {
         Button(action: onOpen) {
             HStack(spacing: 4) {
-                RadioSignalMark(size: 14, tint: ShaudiTheme.accent)
+                RadioSignalMark(size: 14, tint: ShaudiTheme.accentText)
                 Text(name)
                     .font(ShaudiTheme.bodyFont(size: 12, relativeTo: .caption).weight(.semibold))
-                    .foregroundStyle(Self.legible(ShaudiTheme.accent))
+                    .foregroundStyle(ShaudiTheme.accentText)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -34,25 +34,6 @@ struct RadioStationChip: View {
         .dynamicTypeSize(...DynamicTypeSize.large)
         .accessibilityLabel("\(name) Radio")
         .accessibilityHint("Opens the station")
-    }
-
-    /// The listener's accent, lifted toward white only as far as 12 pt text needs to reach 4.5:1 on the dark bar.
-    /// The mark and the capsule stay the exact accent; a muted accent measured 2.7:1 as text.
-    static func legible(_ color: Color) -> Color {
-        let base = UIColor(color)
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        guard base.getRed(&r, green: &g, blue: &b, alpha: &a) else { return color }
-        func luminance(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> CGFloat {
-            func lin(_ v: CGFloat) -> CGFloat { v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
-            return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
-        }
-        let barLuminance: CGFloat = 0.02
-        for step in 0...12 {
-            let t = CGFloat(step) * 0.05
-            let (lr, lg, lb) = (r + (1 - r) * t, g + (1 - g) * t, b + (1 - b) * t)
-            if (luminance(lr, lg, lb) + 0.05) / (barLuminance + 0.05) >= 4.5 { return Color(red: lr, green: lg, blue: lb) }
-        }
-        return Color(red: r + (1 - r) * 0.6, green: g + (1 - g) * 0.6, blue: b + (1 - b) * 0.6)
     }
 }
 

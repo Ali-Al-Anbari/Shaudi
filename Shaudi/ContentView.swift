@@ -88,50 +88,24 @@ struct ContentView: View {
     @State private var selectedTab: RootTab = .library
     @State private var isShowingNowPlaying = false
     @StateObject private var loveLetterCoordinator = AmbientLoveLetterCoordinator()
+    /// How much of the bottom the playback bar and the tab bar cover; every page keeps its last row above it.
+    @State private var barsHeight: CGFloat = 0
+    @State private var bottomSafeArea: CGFloat = 0
 
     var body: some View {
-        ZStack {
-            VStack(spacing: 0) {
+        ZStack(alignment: .bottom) {
             TabView(selection: $selectedTab) {
-                LibraryView()
-                    .environment(\.isTabVisible, selectedTab == .library && !isShowingNowPlaying)
-                    .tag(RootTab.library)
-
-                SearchView()
-                    .environment(\.isTabVisible, selectedTab == .search && !isShowingNowPlaying)
-                    .tag(RootTab.search)
-
-                RadioView()
-                    .environment(\.isTabVisible, selectedTab == .radio && !isShowingNowPlaying)
-                    .tag(RootTab.radio)
-
-                PlaylistsView()
-                    .environment(\.isTabVisible, selectedTab == .playlists && !isShowingNowPlaying)
-                    .tag(RootTab.playlists)
-
-                SettingsView()
-                    .environment(\.isTabVisible, selectedTab == .settings && !isShowingNowPlaying)
-                    .tag(RootTab.settings)
+                page(.library) { LibraryView() }
+                page(.search) { SearchView() }
+                page(.radio) { RadioView() }
+                page(.playlists) { PlaylistsView() }
+                page(.settings) { SettingsView() }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Pages run on behind the clock and the bars instead of being cut off above them.
+            .ignoresSafeArea(.container, edges: .vertical)
 
-            if playbackManager.currentPlayableTrack != nil {
-                MiniPlayerView(
-                    playbackManager: playbackManager,
-                    onOpen: { isShowingNowPlaying = true },
-                    onOpenStation: { id in
-                        selectedTab = .radio
-                        RadioStationStore.shared.requestOpen(id)
-                    }
-                )
-                .padding(.horizontal, 8)
-                .padding(.top, 6)
-                .padding(.bottom, 6)
-            }
-
-            RootTabBar(selectedTab: $selectedTab)
-            }
+            bars
 
             AmbientLoveLetterOverlay(
                 coordinator: loveLetterCoordinator,
@@ -140,11 +114,12 @@ struct ContentView: View {
                 accentColor: appearanceSettings.primaryColor
             )
 
-            // Confirmations for Radio actions taken from any song menu, just above the playback bar.
+            // Confirmations for actions taken from any song menu, just above the bars.
             RadioNoticeToast()
-                .frame(maxHeight: .infinity, alignment: .bottom)
-                .padding(.bottom, 150)
+                .padding(.bottom, barsHeight + 12)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomSafeArea = $0 }
+        .accessibilityHidden(isShowingNowPlaying)
         .fullScreenCover(isPresented: $isShowingNowPlaying) {
             ZStack {
                 NowPlayingView(playbackManager: playbackManager)
@@ -163,7 +138,7 @@ struct ContentView: View {
         // safe-area-filling prevents transparent navigation regions from revealing
         // the system's default black window background.
         .background(ShaudiTheme.dashboardBackground.ignoresSafeArea())
-        .tint(appearanceSettings.primaryColor)
+        .tint(appearanceSettings.primaryTextColor)
         .onAppear {
             playbackManager.configureListeningHistory(modelContext: modelContext)
             RadioStationStore.shared.connect(to: playbackManager)
@@ -183,6 +158,42 @@ struct ContentView: View {
         .onChange(of: playbackManager.playbackStartEvent) { _, event in
             recordRecentlyPlayedPlaylist(for: event)
         }
+    }
+
+    private func page(_ tab: RootTab, @ViewBuilder content: () -> some View) -> some View {
+        content()
+            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: barsHeight) }
+            .environment(\.isTabVisible, selectedTab == tab && !isShowingNowPlaying)
+            .tag(tab)
+    }
+
+    private var bars: some View {
+        BottomTray(
+            playbackManager: playbackManager,
+            selectedTab: $selectedTab,
+            onOpenPlayer: { isShowingNowPlaying = true }
+        )
+        .environment(\.isTabVisible, !isShowingNowPlaying)
+        // It reaches down a little beside the home indicator, like the system's own floating bars.
+        .padding(.bottom, bottomSafeArea > 0 ? -12 : 8)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barsHeight = $0 }
+        .background(alignment: .bottom) {
+            // The last lines of a page sink into the night instead of being cut by the tray's edge.
+            LinearGradient(
+                stops: [
+                    .init(color: ShaudiTheme.dashboardBackground.opacity(0), location: 0),
+                    .init(color: ShaudiTheme.dashboardBackground.opacity(0.9), location: 0.5),
+                    .init(color: ShaudiTheme.dashboardBackground, location: 1)
+                ],
+                startPoint: .top, endPoint: .bottom
+            )
+            .padding(.top, -28)
+            .ignoresSafeArea(edges: .bottom)
+            .allowsHitTesting(false)
+        }
+        // The keyboard covers the bars; it does not push them up the page.
+        .frame(maxHeight: .infinity, alignment: .bottom)
+        .ignoresSafeArea(.keyboard, edges: .bottom)
     }
 
     private func recordRecentlyPlayedPlaylist(
@@ -216,60 +227,96 @@ struct ContentView: View {
     }
 }
 
-private struct RootTabBar: View {
+/// The song that is playing and the five tabs, on one surface. The launch screen's heart marks the open tab.
+private struct BottomTray: View {
+    @ObservedObject var playbackManager: PlaybackManager
     @Binding var selectedTab: RootTab
-    @EnvironmentObject private var appearanceSettings: AppearanceSettings
+    let onOpenPlayer: () -> Void
+
+    @ObservedObject private var appearance = AppearanceSettings.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Namespace private var heart
+
+    private let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
 
     var body: some View {
-        HStack(spacing: 4) {
-            tabButton(.library, title: "Library", systemImage: "music.note.house")
-            tabButton(.search, title: "Search", systemImage: "magnifyingglass")
-            tabButton(.radio, title: "Radio", systemImage: "dot.radiowaves.left.and.right")
-            tabButton(.playlists, title: "Playlists", systemImage: "music.note.list")
-            tabButton(.settings, title: "Settings", systemImage: "gearshape.fill")
+        // Side by side where height is scarce, as in landscape.
+        let layout = verticalSizeClass == .compact ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(spacing: 0))
+        layout {
+            if playbackManager.currentPlayableTrack != nil {
+                VStack(spacing: 8) {
+                    MiniPlayerView(
+                        playbackManager: playbackManager,
+                        onOpen: onOpenPlayer,
+                        onOpenStation: { id in
+                            selectedTab = .radio
+                            RadioStationStore.shared.requestOpen(id)
+                        }
+                    )
+                    SongLine(playbackManager: playbackManager)
+                        .padding(.horizontal, 2)
+                }
+                .padding(.leading, 12)
+                .padding(.trailing, 6)
+                .padding(.top, 10)
+            }
+
+            HStack(spacing: 0) {
+                tabButton(.library, title: "Library", systemImage: "music.note.house")
+                tabButton(.search, title: "Search", systemImage: "magnifyingglass")
+                tabButton(.radio, title: "Radio", systemImage: "dot.radiowaves.left.and.right")
+                tabButton(.playlists, title: "Playlists", systemImage: "music.note.list")
+                tabButton(.settings, title: "Settings", systemImage: "gearshape.fill")
+            }
+            .padding(.horizontal, 6)
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.isTabBar)
         }
-        .padding(6)
-        .shaudiGlassSurface(in: Capsule())
-        .padding(.horizontal, 12)
-        .padding(.top, 2)
-        .safeAreaPadding(.bottom, 8)
+        .background(ShaudiTheme.dashboardCard, in: shape)
+        .overlay { shape.strokeBorder(ShaudiTheme.hairline, lineWidth: 1) }
+        .frame(maxWidth: verticalSizeClass == .compact ? .infinity : 560)
+        .padding(.horizontal, 10)
+        .sensoryFeedback(.selection, trigger: selectedTab)
     }
 
-    private func tabButton(
-        _ tab: RootTab,
-        title: String,
-        systemImage: String
-    ) -> some View {
-        Button {
-            selectedTab = tab
+    private func tabButton(_ tab: RootTab, title: String, systemImage: String) -> some View {
+        let isSelected = selectedTab == tab
+        return Button {
+            withAnimation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82)) { selectedTab = tab }
         } label: {
             VStack(spacing: 3) {
                 Image(systemName: systemImage)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 19, weight: .semibold))
+                    .frame(height: 22)
 
                 Text(title)
-                    .font(.caption2.weight(.medium))
-            }
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .contentShape(Rectangle())
-            .background {
-                if selectedTab == tab {
-                    Color.clear
-                        .shaudiGlassSurface(
-                            in: Capsule(),
-                            tint: appearanceSettings.primaryColor,
-                            isInteractive: true
-                        )
+                    .font(ShaudiTheme.bodyFont(size: 13, relativeTo: .caption).weight(isSelected ? .semibold : .regular))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+
+                ZStack {
+                    if isSelected {
+                        Image(systemName: "heart.fill")
+                            .font(.system(size: 8))
+                            .matchedGeometryEffect(id: "heart", in: heart)
+                    }
                 }
+                .frame(height: 8)
             }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(
-            selectedTab == tab
-                ? Color.black
-                : Color.white.opacity(0.72)
-        )
-        .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
+        .foregroundStyle(isSelected ? ShaudiTheme.accentText : ShaudiTheme.dashboardSecondaryText)
+        // Five names share one line, as in every tab bar: they stop growing here, and holding one shows it large.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .accessibilityShowsLargeContentViewer {
+            Label(title, systemImage: systemImage)
+        }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

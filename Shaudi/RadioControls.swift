@@ -93,7 +93,7 @@ struct RadioTuningControls: View {
                     Text("Adjusted from \(tuning.preset.title).")
                     Button("Reset") { choose(tuning.preset) }
                         .buttonStyle(.plain)
-                        .foregroundStyle(ShaudiTheme.accent)
+                        .foregroundStyle(ShaudiTheme.accentText)
                         .frame(minHeight: 44)
                         .accessibilityLabel("Reset to \(tuning.preset.title)")
                 }
@@ -149,12 +149,12 @@ struct RadioTuningControls: View {
                 Spacer(minLength: 12)
                 Text(word)
                     .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .subheadline))
-                    .foregroundStyle(ShaudiTheme.accent)
+                    .foregroundStyle(ShaudiTheme.accentText)
                     .contentTransition(.opacity)
                     .animation(.easeOut(duration: 0.15), value: word)
             }
             Slider(value: value, in: 0...1)
-                .tint(ShaudiTheme.accent)
+                .tint(ShaudiTheme.accentText)
                 .frame(minHeight: 44)
                 .sensoryFeedback(.selection, trigger: Int((value.wrappedValue * 10).rounded()))
                 .accessibilityLabel(title)
@@ -186,7 +186,7 @@ struct RadioTuningControls: View {
                     Spacer()
                     Image(systemName: "chevron.down")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(ShaudiTheme.accent)
+                        .foregroundStyle(ShaudiTheme.accentText)
                         .rotationEffect(.degrees(showsAdvanced ? 180 : 0))
                 }
                 .frame(minHeight: 52)
@@ -233,7 +233,7 @@ struct RadioTuningControls: View {
                 Text(hint).font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote)).foregroundStyle(ShaudiTheme.dashboardSecondaryText)
             }
         }
-        .tint(ShaudiTheme.accent)
+        .tint(ShaudiTheme.accentText)
         .frame(minHeight: 52)
         .padding(.bottom, 8)
         .sensoryFeedback(.selection, trigger: isOn.wrappedValue)

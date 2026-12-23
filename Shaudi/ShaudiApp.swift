@@ -76,7 +76,7 @@ private struct ShaudiLaunchView: View {
 
                 Image(systemName: "heart.fill")
                     .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(ShaudiTheme.accent)
+                    .foregroundStyle(ShaudiTheme.accentText)
                     .scaleEffect(isHeartGlowing ? 1.12 : 0.92)
                     .opacity(isHeartGlowing ? 1 : 0.62)
                     .shadow(color: ShaudiTheme.accent.opacity(0.8), radius: 10)

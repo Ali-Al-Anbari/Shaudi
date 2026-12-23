@@ -71,7 +71,7 @@ struct TrackTrimEditorView: View {
                 }
             }
             .background(ShaudiTheme.dashboardBackground)
-            .tint(ShaudiTheme.accent)
+            .tint(ShaudiTheme.accentText)
             .navigationTitle("Trim Song")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -114,7 +114,7 @@ struct TrackTrimEditorView: View {
         VStack(alignment: .leading, spacing: 24) {
             Text(track.displayTitle)
                 .font(ShaudiTheme.scriptFont(size: 30, relativeTo: .title))
-                .foregroundStyle(ShaudiTheme.accent)
+                .foregroundStyle(ShaudiTheme.accentText)
                 .lineLimit(2)
 
             Text("Choose the part of the song that Shaudi should play.")
@@ -144,7 +144,7 @@ struct TrackTrimEditorView: View {
                     )
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(ShaudiTheme.accent)
+                .tint(ShaudiTheme.accentText)
             }
 
             Text("Drag the purple handles to choose the start and end. Drag the circle to preview a point in the selected range.")

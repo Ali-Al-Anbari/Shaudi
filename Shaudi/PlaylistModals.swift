@@ -40,8 +40,8 @@ struct PlaylistNameEditor: View {
                 TextField(placeholder, text: $name)
             }
             .scrollContentBackground(.hidden)
-            .background(ShaudiTheme.canvas)
-            .tint(ShaudiTheme.accent)
+            .background(ShaudiTheme.dashboardBackground)
+            .tint(ShaudiTheme.accentText)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -180,7 +180,7 @@ struct ShaudiAddToPlaylistModal: View {
                 } label: {
                     Label("New Playlist", systemImage: "plus")
                         .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .body).weight(.semibold))
-                        .foregroundStyle(ShaudiTheme.accent)
+                        .foregroundStyle(ShaudiTheme.accentText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)
@@ -203,7 +203,7 @@ struct ShaudiAddToPlaylistModal: View {
                                         Spacer()
                                         Image(systemName: containsCurrentTrack(in: playlist)
                                             ? "checkmark.circle.fill" : "plus.circle")
-                                            .foregroundStyle(ShaudiTheme.accent)
+                                            .foregroundStyle(ShaudiTheme.accentText)
                                     }
                                     .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .body))
                                     .padding(.vertical, 8)
@@ -220,7 +220,7 @@ struct ShaudiAddToPlaylistModal: View {
                     Spacer()
                     Button("Done", action: dismiss)
                         .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .body).weight(.semibold))
-                        .foregroundStyle(ShaudiTheme.accent)
+                        .foregroundStyle(ShaudiTheme.accentText)
                 }
             }
             .padding(22)

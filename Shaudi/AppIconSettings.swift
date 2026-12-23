@@ -65,7 +65,7 @@ struct AppIconSettings: View {
                 isShowingPicker = true
             }
             .buttonStyle(.borderedProminent)
-            .tint(ShaudiTheme.accent)
+            .tint(ShaudiTheme.accentText)
             .disabled(!UIApplication.shared.supportsAlternateIcons || options.count < 2)
         }
         .frame(maxWidth: .infinity)
@@ -137,7 +137,7 @@ struct AppIconSettings: View {
         } else {
             Image(systemName: "music.note")
                 .font(.system(size: size * 0.4))
-                .foregroundStyle(ShaudiTheme.accent)
+                .foregroundStyle(ShaudiTheme.accentText)
                 .frame(width: size, height: size)
                 .background(
                     ShaudiTheme.dashboardCard,

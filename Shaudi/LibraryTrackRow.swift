@@ -61,7 +61,7 @@ struct LibraryTrackRow: View {
             if isSelectionMode {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(isSelected ? ShaudiTheme.accent : ShaudiTheme.dashboardSecondaryText)
+                    .foregroundStyle(isSelected ? ShaudiTheme.accentText : ShaudiTheme.dashboardSecondaryText)
                     .frame(width: 44, height: 44)
                     .accessibilityLabel(isSelected ? "Selected" : "Not selected")
             } else {
@@ -89,7 +89,7 @@ struct LibraryTrackRow: View {
                     }
 
                     Button(action: addToQueue) {
-                        Label("Add to Queue", systemImage: "text.badge.plus.fill")
+                        Label("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward")
                     }
 
                     Divider()
@@ -129,7 +129,7 @@ struct LibraryTrackRow: View {
 
                 Image(systemName: "music.note")
                     .font(.headline)
-                    .foregroundStyle(ShaudiTheme.lavender)
+                    .foregroundStyle(ShaudiTheme.lavenderText)
             }
         }
         .frame(width: 42, height: 42)

@@ -107,7 +107,7 @@ struct MetadataCleanupSection: View {
                 EmptyView()
             case .running(let done, let total):
                 ProgressView(value: Double(done), total: Double(max(total, 1)))
-                    .tint(ShaudiTheme.accent)
+                    .tint(ShaudiTheme.accentText)
                 Text("Cleaning \(done) of \(total) songs…")
                     .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote))
                     .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
@@ -115,7 +115,7 @@ struct MetadataCleanupSection: View {
             case .finished(let summary):
                 Label(message(for: summary), systemImage: "checkmark.circle.fill")
                     .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote))
-                    .foregroundStyle(ShaudiTheme.accent)
+                    .foregroundStyle(ShaudiTheme.accentText)
             case .failed(let message):
                 Label("Couldn’t finish: \(message). Nothing was changed.", systemImage: "exclamationmark.triangle.fill")
                     .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote))

@@ -16,7 +16,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     Text("Settings")
                         .font(ShaudiTheme.scriptFont(size: 34, relativeTo: .title))
-                        .foregroundStyle(ShaudiTheme.accent)
+                        .foregroundStyle(ShaudiTheme.accentText)
                         .accessibilityAddTraits(.isHeader)
 
                     settingsSection("Library Banner") {
@@ -172,7 +172,7 @@ struct SettingsView: View {
                 Text("This clears More Like This, Less Like This, and all excluded artists.")
             }
         }
-        .tint(appearanceSettings.primaryColor)
+        .tint(appearanceSettings.primaryTextColor)
     }
 
     private func settingsSection<Content: View>(
@@ -212,7 +212,7 @@ private struct LibraryBannerEditor: View {
             isShowingPhotoPicker = true
         }
         .buttonStyle(.borderedProminent)
-        .tint(ShaudiTheme.accent)
+        .tint(ShaudiTheme.accentText)
         .photosPicker(
             isPresented: $isShowingPhotoPicker,
             selection: $selectedPhoto,

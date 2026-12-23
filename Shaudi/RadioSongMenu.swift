@@ -87,7 +87,7 @@ struct RadioWhyView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(explanation.headline)
                         .font(ShaudiTheme.scriptFont(size: 28, relativeTo: .title))
-                        .foregroundStyle(ShaudiTheme.accent)
+                        .foregroundStyle(ShaudiTheme.accentText)
                     ForEach(explanation.reasons, id: \.self) { reason in
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             RadioSignalMark(size: 16)

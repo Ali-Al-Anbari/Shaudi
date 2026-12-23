@@ -182,7 +182,7 @@ struct RadioStationView: View {
                 Text("RADIO")
                     .font(ShaudiTheme.bodyFont(size: 12, relativeTo: .caption).weight(.semibold))
                     .tracking(3.2)
-                    .foregroundStyle(ShaudiTheme.accent)
+                    .foregroundStyle(ShaudiTheme.accentText)
                 Text(station.displayName)
                     .font(ShaudiTheme.scriptFont(size: 34, relativeTo: .largeTitle))
                     .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
@@ -243,7 +243,7 @@ struct RadioStationView: View {
                 Button { refreshUpcoming() } label: {
                     Label("Refresh upcoming songs", systemImage: "arrow.triangle.2.circlepath")
                         .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .subheadline).weight(.semibold))
-                        .foregroundStyle(ShaudiTheme.accent)
+                        .foregroundStyle(ShaudiTheme.accentText)
                         .frame(maxWidth: .infinity, minHeight: 48)
                         .background(ShaudiTheme.dashboardCard, in: Capsule())
                 }
@@ -257,7 +257,7 @@ struct RadioStationView: View {
                 } label: {
                     Label("Start over from the song", systemImage: "arrow.counterclockwise")
                         .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
-                        .foregroundStyle(ShaudiTheme.accent)
+                        .foregroundStyle(ShaudiTheme.accentText)
                         .frame(minHeight: 44)
                 }
             }
@@ -268,7 +268,7 @@ struct RadioStationView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: station.override == nil ? "link" : "slider.horizontal.below.rectangle")
-                    .foregroundStyle(ShaudiTheme.lavender)
+                    .foregroundStyle(ShaudiTheme.lavenderText)
                 Text(station.override == nil ? "Following your Radio defaults" : "Customised for this station")
                     .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
                     .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
@@ -276,7 +276,7 @@ struct RadioStationView: View {
                 if station.override != nil {
                     Button("Reset") { store.setOverride(nil, for: station.id) }
                         .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
-                        .foregroundStyle(ShaudiTheme.accent)
+                        .foregroundStyle(ShaudiTheme.accentText)
                         .frame(minHeight: 44)
                 }
             }
@@ -335,7 +335,7 @@ struct RadioStationView: View {
                 sectionTitle(station.seeds.count > 1 ? "Songs in this station" : "Built on")
                 Spacer()
                 Button { seedPicker = .add } label: {
-                    Image(systemName: "plus.circle.fill").font(.system(size: 26)).foregroundStyle(ShaudiTheme.accent).frame(width: 44, height: 44)
+                    Image(systemName: "plus.circle.fill").font(.system(size: 26)).foregroundStyle(ShaudiTheme.accentText).frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Add a song to this station")
             }
@@ -399,7 +399,7 @@ struct RadioStationView: View {
 
     private func exclusionRow(title: String, subtitle: String, symbol: String, remove: @escaping () -> Void) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol).foregroundStyle(ShaudiTheme.lavender).frame(width: 28)
+            Image(systemName: symbol).foregroundStyle(ShaudiTheme.lavenderText).frame(width: 28)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(ShaudiTheme.bodyFont(size: 17, relativeTo: .body)).foregroundStyle(ShaudiTheme.dashboardPrimaryText).lineLimit(1)
                 Text(subtitle).font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote)).foregroundStyle(ShaudiTheme.dashboardSecondaryText).lineLimit(1)
@@ -407,7 +407,7 @@ struct RadioStationView: View {
             Spacer()
             Button("Allow", action: remove)
                 .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline).weight(.semibold))
-                .foregroundStyle(ShaudiTheme.accent)
+                .foregroundStyle(ShaudiTheme.accentText)
                 .frame(minWidth: 44, minHeight: 44)
         }
         .accessibilityElement(children: .combine)
@@ -467,7 +467,7 @@ struct RadioStationView: View {
     private func sectionTitle(_ text: String) -> some View {
         Text(text)
             .font(ShaudiTheme.scriptFont(size: 24, relativeTo: .title2))
-            .foregroundStyle(ShaudiTheme.accent)
+            .foregroundStyle(ShaudiTheme.accentText)
             .accessibilityAddTraits(.isHeader)
     }
 }

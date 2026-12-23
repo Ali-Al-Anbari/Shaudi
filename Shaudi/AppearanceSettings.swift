@@ -21,6 +21,21 @@ final class AppearanceSettings: ObservableObject {
                 return "Georgia"
             }
         }
+
+        /// The cut and size for Latin names. A script's hairlines vanish when it is small, so there it uses its
+        /// heavier cut. The sizes make the three fonts look equally large: Georgia's letters are a third taller.
+        func latin(size: CGFloat) -> (name: String, scale: CGFloat) {
+            switch self {
+            case .snellRoundhand: (size < 44 ? "SnellRoundhand-Bold" : fontName, 1)
+            case .baskerville: (size < 30 ? "Baskerville-SemiBold" : fontName, 0.9)
+            case .georgia: (fontName, 0.8)
+            }
+        }
+
+        /// None of the three has Arabic letters. Mishafi is written with a pen, like Snell Roundhand.
+        var arabic: (name: String, scale: CGFloat) {
+            self == .snellRoundhand ? ("DiwanMishafi", 1.25) : ("TimesNewRomanPSMT", 0.9)
+        }
     }
 
     enum SecondaryFont: String, CaseIterable, Identifiable {
@@ -75,14 +90,22 @@ final class AppearanceSettings: ObservableObject {
     @Published var primaryColor: Color {
         didSet {
             save(primaryColor, forKey: Keys.primaryColor)
+            primaryTextColor = ShaudiTheme.legible(primaryColor)
+            onPrimaryColor = ShaudiTheme.contrasting(primaryColor)
         }
     }
 
     @Published var secondaryColor: Color {
         didSet {
             save(secondaryColor, forKey: Keys.secondaryColor)
+            secondaryTextColor = ShaudiTheme.legible(secondaryColor)
         }
     }
+
+    /// The two colours as readable text, and the text that reads on the first one. Worked out once per change.
+    private(set) var primaryTextColor: Color
+    private(set) var onPrimaryColor: Color
+    private(set) var secondaryTextColor: Color
 
     @Published var loveLettersEnabled: Bool {
         didSet {
@@ -110,16 +133,21 @@ final class AppearanceSettings: ObservableObject {
         secondaryFont = SecondaryFont(
             rawValue: defaults.string(forKey: Keys.secondaryFont) ?? ""
         ) ?? .timesNewRoman
-        primaryColor = Self.loadColor(
+        let primary = Self.loadColor(
             forKey: Keys.primaryColor,
             defaultValue: Self.defaultPrimaryColor,
             defaults: defaults
         )
-        secondaryColor = Self.loadColor(
+        let secondary = Self.loadColor(
             forKey: Keys.secondaryColor,
             defaultValue: Self.defaultSecondaryColor,
             defaults: defaults
         )
+        primaryColor = primary
+        secondaryColor = secondary
+        primaryTextColor = ShaudiTheme.legible(primary)
+        onPrimaryColor = ShaudiTheme.contrasting(primary)
+        secondaryTextColor = ShaudiTheme.legible(secondary)
         loveLettersEnabled = defaults.object(forKey: Keys.loveLettersEnabled) as? Bool ?? true
         shuffleEnabled = defaults.object(forKey: Keys.shuffleEnabled) as? Bool ?? false
         repeatMode = defaults.string(forKey: Keys.repeatMode) ?? "off"

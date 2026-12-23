@@ -172,7 +172,7 @@ struct LibrarySearchField: View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(focused || model.isActive ? ShaudiTheme.accent : ShaudiTheme.dashboardSecondaryText)
+                .foregroundStyle(focused || model.isActive ? ShaudiTheme.accentText : ShaudiTheme.dashboardSecondaryText)
             TextField(prompt, text: $model.query)
                 .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .body))
                 .textInputAutocapitalization(.never)
@@ -223,7 +223,7 @@ struct LibrarySearchResults: View {
         VStack(alignment: .leading, spacing: 18) {
             if model.isEmpty, model.resultsQuery == model.trimmed {
                 VStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 30)).foregroundStyle(ShaudiTheme.accent.opacity(0.7))
+                    Image(systemName: "magnifyingglass").font(.system(size: 30)).foregroundStyle(ShaudiTheme.accentText.opacity(0.7))
                     Text("Nothing on this device matches “\(model.trimmed)”")
                         .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .headline)).foregroundStyle(ShaudiTheme.dashboardPrimaryText)
                     Text("Spelling, spacing and Arabic or English names are all forgiven, so it is probably not in your library.")
@@ -244,7 +244,7 @@ struct LibrarySearchResults: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(Self.title(kind))
-                    .font(ShaudiTheme.scriptFont(size: 26, relativeTo: .title2)).foregroundStyle(ShaudiTheme.accent)
+                    .font(ShaudiTheme.scriptFont(size: 26, relativeTo: .title2)).foregroundStyle(ShaudiTheme.accentText)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 if hits.count > preview {
@@ -253,7 +253,7 @@ struct LibrarySearchResults: View {
                             if isExpanded { expanded.remove(kind.rawValue) } else { expanded.insert(kind.rawValue) }
                         }
                     }
-                    .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote).weight(.semibold)).foregroundStyle(ShaudiTheme.accent)
+                    .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote).weight(.semibold)).foregroundStyle(ShaudiTheme.accentText)
                 }
             }
             VStack(spacing: 6) { ForEach(shown, id: \.ref) { row($0) } }
@@ -316,7 +316,7 @@ struct LibrarySearchResults: View {
                 }
             }
             Spacer(minLength: 4)
-            Image(systemName: trailing).font(.system(size: 14, weight: .semibold)).foregroundStyle(ShaudiTheme.accent)
+            Image(systemName: trailing).font(.system(size: 14, weight: .semibold)).foregroundStyle(ShaudiTheme.accentText)
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
         .background(ShaudiTheme.dashboardCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -337,7 +337,7 @@ struct LibrarySearchResults: View {
     private func placeholder(_ symbol: String, circle: Bool) -> some View {
         ZStack {
             (circle ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 12, style: .continuous))).fill(ShaudiTheme.lavender.opacity(0.16))
-            Image(systemName: symbol).font(.headline).foregroundStyle(ShaudiTheme.lavender)
+            Image(systemName: symbol).font(.headline).foregroundStyle(ShaudiTheme.lavenderText)
         }
         .frame(width: 46, height: 46)
     }

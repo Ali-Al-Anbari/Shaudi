@@ -53,7 +53,7 @@ struct YouTubePlaylistImportView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                ShaudiTheme.canvas
+                ShaudiTheme.dashboardBackground
                     .ignoresSafeArea()
 
                 Group {
@@ -75,7 +75,7 @@ struct YouTubePlaylistImportView: View {
             }
             .navigationTitle(navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
-            .tint(ShaudiTheme.accent)
+            .tint(ShaudiTheme.accentText)
             .toolbar {
                 toolbarContent
             }
@@ -184,7 +184,7 @@ struct YouTubePlaylistImportView: View {
                 VStack(spacing: 12) {
                     HStack(spacing: 8) {
                         Image(systemName: "link")
-                            .foregroundStyle(ShaudiTheme.accent)
+                            .foregroundStyle(ShaudiTheme.accentText)
 
                         TextField("https://www.youtube.com/playlist?list=...", text: $urlText)
                             .keyboardType(.URL)
@@ -208,7 +208,7 @@ struct YouTubePlaylistImportView: View {
                         }
                     }
                     .padding(14)
-                    .background(ShaudiTheme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .background(ShaudiTheme.dashboardCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
                     HStack(spacing: 12) {
                         if let clipboardString = UIPasteboard.general.string, !clipboardString.isEmpty {
@@ -219,7 +219,7 @@ struct YouTubePlaylistImportView: View {
                                     .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .subheadline))
                             }
                             .buttonStyle(.bordered)
-                            .tint(ShaudiTheme.accent)
+                            .tint(ShaudiTheme.accentText)
                         }
 
                         Spacer()
@@ -231,7 +231,7 @@ struct YouTubePlaylistImportView: View {
                                 .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .headline).weight(.semibold))
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(ShaudiTheme.accent)
+                        .tint(ShaudiTheme.accentText)
                         .disabled(!canStartFetch)
                     }
                 }
@@ -249,7 +249,7 @@ struct YouTubePlaylistImportView: View {
                     }
                 }
                 .padding(14)
-                .background(ShaudiTheme.card.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(ShaudiTheme.dashboardCard.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                 Spacer()
             }
@@ -261,7 +261,7 @@ struct YouTubePlaylistImportView: View {
         HStack(spacing: 6) {
             Image(systemName: "checkmark")
                 .font(.caption2.weight(.bold))
-                .foregroundStyle(ShaudiTheme.accent)
+                .foregroundStyle(ShaudiTheme.accentText)
             Text(text)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -313,7 +313,7 @@ struct YouTubePlaylistImportView: View {
                 if let title = extractedPlaylist?.title, !title.isEmpty {
                     Text(title)
                         .font(ShaudiTheme.scriptFont(size: 26, relativeTo: .title2))
-                        .foregroundStyle(ShaudiTheme.accent)
+                        .foregroundStyle(ShaudiTheme.accentText)
                         .lineLimit(1)
                 }
 
@@ -325,7 +325,7 @@ struct YouTubePlaylistImportView: View {
                     Text("•")
 
                     Text("\(pendingItems.count) selected")
-                        .foregroundStyle(pendingItems.isEmpty ? .red : ShaudiTheme.accent)
+                        .foregroundStyle(pendingItems.isEmpty ? .red : ShaudiTheme.accentText)
                         .fontWeight(.semibold)
 
                     if let unavailable = extractedPlaylist?.unavailableSkippedCount, unavailable > 0 {
@@ -356,7 +356,7 @@ struct YouTubePlaylistImportView: View {
                             .font(ShaudiTheme.bodyFont(size: 13, relativeTo: .caption).weight(.medium))
                     }
                     .buttonStyle(.bordered)
-                    .tint(ShaudiTheme.accent)
+                    .tint(ShaudiTheme.accentText)
 
                     Button {
                         pendingItems.removeAll()
@@ -373,7 +373,7 @@ struct YouTubePlaylistImportView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(ShaudiTheme.card)
+            .background(ShaudiTheme.dashboardCard)
 
             Divider()
 
@@ -396,7 +396,7 @@ struct YouTubePlaylistImportView: View {
                         }
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(ShaudiTheme.accent)
+                    .tint(ShaudiTheme.accentText)
                     .padding(.top, 8)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -405,7 +405,7 @@ struct YouTubePlaylistImportView: View {
                 List {
                     ForEach(pendingItems) { item in
                         songPreviewRow(item)
-                            .listRowBackground(ShaudiTheme.card)
+                            .listRowBackground(ShaudiTheme.dashboardCard)
                             .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                 Button(role: .destructive) {
@@ -449,13 +449,13 @@ struct YouTubePlaylistImportView: View {
                         .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .headline).weight(.semibold))
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(ShaudiTheme.accent)
+                    .tint(ShaudiTheme.accentText)
                     .disabled(pendingItems.isEmpty)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
             }
-            .background(ShaudiTheme.card)
+            .background(ShaudiTheme.dashboardCard)
         }
     }
 
@@ -484,7 +484,7 @@ struct YouTubePlaylistImportView: View {
                     .frame(width: 44, height: 44)
                     .overlay {
                         Image(systemName: "music.note")
-                            .foregroundStyle(ShaudiTheme.accent)
+                            .foregroundStyle(ShaudiTheme.accentText)
                     }
             }
 
@@ -580,7 +580,7 @@ struct YouTubePlaylistImportView: View {
                             TextField("New Playlist Name", text: $newPlaylistName)
                                 .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .body))
                                 .padding(12)
-                                .background(ShaudiTheme.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .background(ShaudiTheme.dashboardCard, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 .overlay {
                                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                                         .stroke(ShaudiTheme.accent.opacity(0.5), lineWidth: 1)
@@ -625,11 +625,11 @@ struct YouTubePlaylistImportView: View {
                                             Spacer()
 
                                             Image(systemName: isThisPlaylist ? "checkmark.circle.fill" : "circle")
-                                                .foregroundStyle(isThisPlaylist ? ShaudiTheme.accent : .secondary)
+                                                .foregroundStyle(isThisPlaylist ? ShaudiTheme.accentText : .secondary)
                                         }
                                         .padding(10)
                                         .background(
-                                            isThisPlaylist ? ShaudiTheme.accent.opacity(0.12) : ShaudiTheme.card,
+                                            isThisPlaylist ? ShaudiTheme.accent.opacity(0.12) : ShaudiTheme.dashboardCard,
                                             in: RoundedRectangle(cornerRadius: 10, style: .continuous)
                                         )
                                     }
@@ -654,7 +654,7 @@ struct YouTubePlaylistImportView: View {
                         .padding(.vertical, 12)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(ShaudiTheme.accent)
+                .tint(ShaudiTheme.accentText)
                 .disabled(!canProceedWithImport)
             }
             .padding(18)
@@ -672,7 +672,7 @@ struct YouTubePlaylistImportView: View {
             HStack(spacing: 14) {
                 Image(systemName: icon)
                     .font(.title2)
-                    .foregroundStyle(isSelected ? ShaudiTheme.accent : .secondary)
+                    .foregroundStyle(isSelected ? ShaudiTheme.accentText : .secondary)
                     .frame(width: 32)
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -689,11 +689,11 @@ struct YouTubePlaylistImportView: View {
 
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(isSelected ? ShaudiTheme.accent : .secondary)
+                    .foregroundStyle(isSelected ? ShaudiTheme.accentText : .secondary)
             }
             .padding(14)
             .background(
-                isSelected ? ShaudiTheme.accent.opacity(0.12) : ShaudiTheme.card,
+                isSelected ? ShaudiTheme.accent.opacity(0.12) : ShaudiTheme.dashboardCard,
                 in: RoundedRectangle(cornerRadius: 14, style: .continuous)
             )
             .overlay {
@@ -753,11 +753,11 @@ struct YouTubePlaylistImportView: View {
                 VStack(spacing: 12) {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 56))
-                        .foregroundStyle(ShaudiTheme.accent)
+                        .foregroundStyle(ShaudiTheme.accentText)
 
                     Text("Import Complete")
                         .font(ShaudiTheme.scriptFont(size: 32, relativeTo: .title))
-                        .foregroundStyle(ShaudiTheme.accent)
+                        .foregroundStyle(ShaudiTheme.accentText)
                 }
                 .padding(.top, 24)
 
@@ -824,7 +824,7 @@ struct YouTubePlaylistImportView: View {
                         }
                     }
                     .padding(18)
-                    .background(ShaudiTheme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(ShaudiTheme.dashboardCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
 
                 Button {
@@ -836,7 +836,7 @@ struct YouTubePlaylistImportView: View {
                         .padding(.vertical, 12)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(ShaudiTheme.accent)
+                .tint(ShaudiTheme.accentText)
                 .padding(.top, 8)
 
                 Spacer()
@@ -849,7 +849,7 @@ struct YouTubePlaylistImportView: View {
         HStack(spacing: 10) {
             Image(systemName: icon)
                 .font(.body)
-                .foregroundStyle(ShaudiTheme.accent)
+                .foregroundStyle(ShaudiTheme.accentText)
                 .frame(width: 20)
 
             Text(label)
@@ -860,7 +860,7 @@ struct YouTubePlaylistImportView: View {
 
             Text(value)
                 .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .body).weight(.semibold))
-                .foregroundStyle(ShaudiTheme.accent)
+                .foregroundStyle(ShaudiTheme.accentText)
         }
     }
 

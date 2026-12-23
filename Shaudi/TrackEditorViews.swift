@@ -109,8 +109,8 @@ struct TrackEditorView: View {
                 metadataState
             }
             .scrollContentBackground(.hidden)
-            .background(ShaudiTheme.canvas)
-            .tint(ShaudiTheme.accent)
+            .background(ShaudiTheme.dashboardBackground)
+            .tint(ShaudiTheme.accentText)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .onChange(of: youtubeURLText) {
@@ -271,7 +271,7 @@ struct SongEditorView: View {
 
                     if pendingCoverData != nil {
                         Label("New custom cover selected", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(ShaudiTheme.accent)
+                            .foregroundStyle(ShaudiTheme.accentText)
                     } else if shouldRemoveCustomCover {
                         Text("Custom cover will be removed when saved.")
                             .foregroundStyle(.secondary)
@@ -295,8 +295,8 @@ struct SongEditorView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(ShaudiTheme.canvas)
-            .tint(ShaudiTheme.accent)
+            .background(ShaudiTheme.dashboardBackground)
+            .tint(ShaudiTheme.accentText)
             .navigationTitle("Edit Song")
             .navigationBarTitleDisplayMode(.inline)
             .onChange(of: selectedCover) { _, selection in
