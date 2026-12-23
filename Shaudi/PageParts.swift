@@ -11,6 +11,8 @@ import SwiftUI
 /// The night behind a page without a picture, with a little of the listener's own colour falling from the top.
 struct PageBackground: View {
     var light: Color?
+    var strength = 1.0
+    @ObservedObject private var appearance = AppearanceSettings.shared
 
     var body: some View {
         ShaudiTheme.dashboardBackground
@@ -20,29 +22,52 @@ struct PageBackground: View {
                     startPoint: .top, endPoint: .bottom
                 )
                 .frame(height: 320)
+                .opacity(strength)
             }
             .ignoresSafeArea()
     }
 }
 
 extension View {
-    /// The room around a scrolling page: its light, and a fade that keeps the clock readable once something passes behind it.
-    func pageRoom(light: Color? = nil) -> some View { modifier(PageRoom(light: light)) }
+    /// The room around a scrolling page: its light, a fade that keeps the clock readable, and an end above the tray.
+    func pageRoom(light: Color? = nil) -> some View {
+        scrollContentBackground(.hidden).modifier(PageRoom(light: light, drawsLight: true))
+    }
+
+    /// The same for a page that brings its own light.
+    func clockFade() -> some View { modifier(PageRoom(light: nil, drawsLight: false)) }
+
+    /// Ends a page above the tray instead of behind it.
+    func clearsTray() -> some View { modifier(TrayClearance()) }
+}
+
+private struct TrayClearance: ViewModifier {
+    @Environment(\.trayHeight) private var trayHeight
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            Color.clear.frame(height: trayHeight > 0 ? trayHeight + 12 : 0).allowsHitTesting(false)
+        }
+    }
 }
 
 private struct PageRoom: ViewModifier {
     let light: Color?
-    @ObservedObject private var appearance = AppearanceSettings.shared
-    @State private var isScrolled = false
+    let drawsLight: Bool
+    /// The first stretch of scrolling, in coarse steps: the light goes down with the title, and the fade behind the clock
+    /// comes up. Further on nothing here changes any more.
+    @State private var offset: CGFloat = 0
 
     func body(content: Content) -> some View {
         content
-            .scrollContentBackground(.hidden)
-            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 6 } action: { _, value in
-                withAnimation(.easeOut(duration: 0.2)) { isScrolled = value }
+            .onScrollGeometryChange(for: CGFloat.self) {
+                (min(max($0.contentOffset.y + $0.contentInsets.top, 0), 160) / 8).rounded() * 8
+            } action: { _, value in offset = value }
+            .clearsTray()
+            .background {
+                if drawsLight { PageBackground(light: light, strength: 1 - offset / 160) }
             }
-            .background { PageBackground(light: light) }
-            .overlay(alignment: .top) { TopFade(strength: isScrolled ? 1 : 0) }
+            .overlay(alignment: .top) { TopFade(strength: min(1, offset / 24)) }
     }
 }
 
@@ -168,6 +193,18 @@ struct QuietButtonStyle: ButtonStyle {
     }
 }
 
+/// Words beside a heading that change what is listed under it.
+struct HeadingButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .subheadline).weight(.semibold))
+            .foregroundStyle(ShaudiTheme.accentText)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .modifier(PressEffect(isPressed: configuration.isPressed))
+    }
+}
+
 struct PressEffect: ViewModifier {
     let isPressed: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -203,23 +240,7 @@ extension View {
 
     /// The window's main button, kept at its lower edge; the list fades out behind it.
     func bottomAction(@ViewBuilder _ button: () -> some View) -> some View {
-        safeAreaInset(edge: .bottom, spacing: 0) {
-            button()
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, ShaudiTheme.margin)
-                .padding(.top, 26)
-                .padding(.bottom, 8)
-                .background {
-                    LinearGradient(
-                        stops: [
-                            .init(color: ShaudiTheme.sheetBackground.opacity(0), location: 0),
-                            .init(color: ShaudiTheme.sheetBackground, location: 0.45)
-                        ],
-                        startPoint: .top, endPoint: .bottom
-                    )
-                    .ignoresSafeArea(edges: .bottom)
-                }
-        }
+        safeAreaInset(edge: .bottom, spacing: 0) { BottomAction { button() } }
     }
 
     /// A text field inside such a window.
@@ -249,6 +270,27 @@ extension View {
                         .minimumScaleFactor(0.6)
                         .accessibilityAddTraits(.isHeader)
                 }
+            }
+    }
+}
+
+/// A main button at the lower edge, with the list fading into `ground` behind it.
+struct BottomAction<Content: View>: View {
+    var ground = ShaudiTheme.sheetBackground
+    @ViewBuilder let button: Content
+
+    var body: some View {
+        button
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, ShaudiTheme.margin)
+            .padding(.top, 26)
+            .padding(.bottom, 8)
+            .background {
+                LinearGradient(
+                    stops: [.init(color: ground.opacity(0), location: 0), .init(color: ground, location: 0.45)],
+                    startPoint: .top, endPoint: .bottom
+                )
+                .ignoresSafeArea(edges: .bottom)
             }
     }
 }

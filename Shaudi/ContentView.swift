@@ -11,7 +11,7 @@ import SwiftData
 import PhotosUI
 import UIKit
 
-private enum RootTab: Hashable {
+enum RootTab: Hashable {
     case library
     case search
     case radio
@@ -73,10 +73,27 @@ private struct TabVisibilityKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    /// How much of a page's lower edge the tray covers. A safe area set out here does not reach into a navigation
+    /// stack, so every page asks for it with `clearsTray()`.
+    @Entry var trayHeight: CGFloat = 0
+
     /// True when the enclosing root tab is currently on screen and not covered by Now Playing.
     var isTabVisible: Bool {
         get { self[TabVisibilityKey.self] }
         set { self[TabVisibilityKey.self] = newValue }
+    }
+}
+
+/// Lets a page send the listener to another tab.
+@MainActor @Observable
+final class AppNavigator {
+    var tab: RootTab = .library
+    /// Words the Library could not find, to be looked for on YouTube. Search takes them over and clears them.
+    var youTubeQuery: String?
+
+    func searchYouTube(for words: String) {
+        youTubeQuery = words
+        tab = .search
     }
 }
 
@@ -85,7 +102,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var playbackManager: PlaybackManager
     @EnvironmentObject private var appearanceSettings: AppearanceSettings
-    @State private var selectedTab: RootTab = .library
+    @State private var navigator = AppNavigator()
     @State private var isShowingNowPlaying = false
     @StateObject private var loveLetterCoordinator = AmbientLoveLetterCoordinator()
     /// How much of the bottom the playback bar and the tab bar cover; every page keeps its last row above it.
@@ -94,7 +111,7 @@ struct ContentView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            TabView(selection: $selectedTab) {
+            TabView(selection: $navigator.tab) {
                 page(.library) { LibraryView() }
                 page(.search) { SearchView() }
                 page(.radio) { RadioView() }
@@ -102,6 +119,7 @@ struct ContentView: View {
                 page(.settings) { SettingsView() }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
+            .environment(navigator)
             // Pages run on behind the clock and the bars instead of being cut off above them.
             .ignoresSafeArea(.container, edges: .vertical)
 
@@ -162,15 +180,15 @@ struct ContentView: View {
 
     private func page(_ tab: RootTab, @ViewBuilder content: () -> some View) -> some View {
         content()
-            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: barsHeight) }
-            .environment(\.isTabVisible, selectedTab == tab && !isShowingNowPlaying)
+            .environment(\.trayHeight, barsHeight)
+            .environment(\.isTabVisible, navigator.tab == tab && !isShowingNowPlaying)
             .tag(tab)
     }
 
     private var bars: some View {
         BottomTray(
             playbackManager: playbackManager,
-            selectedTab: $selectedTab,
+            selectedTab: $navigator.tab,
             onOpenPlayer: { isShowingNowPlaying = true }
         )
         .environment(\.isTabVisible, !isShowingNowPlaying)
@@ -270,6 +288,7 @@ private struct BottomTray: View {
                 tabButton(.settings, title: "Settings", systemImage: "gearshape.fill")
             }
             .padding(.horizontal, 6)
+            .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82), value: selectedTab)
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(.isTabBar)
         }
@@ -283,7 +302,7 @@ private struct BottomTray: View {
     private func tabButton(_ tab: RootTab, title: String, systemImage: String) -> some View {
         let isSelected = selectedTab == tab
         return Button {
-            withAnimation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82)) { selectedTab = tab }
+            selectedTab = tab
         } label: {
             VStack(spacing: 3) {
                 Image(systemName: systemImage)

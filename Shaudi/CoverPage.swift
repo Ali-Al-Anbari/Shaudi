@@ -53,6 +53,7 @@ struct CoverPage<Cover: View, Details: View, Controls: View, BarButton: View, Ro
             let isPastName = offset > (isLandscape ? 120 : coverHeight - 96)
             if scroll.isPastName != isPastName { scroll.isPastName = isPastName }
         }
+        .clearsTray()
         .ignoresSafeArea(.container, edges: .top)
         .onGeometryChange(for: CGSize.self) { proxy in
             CGSize(

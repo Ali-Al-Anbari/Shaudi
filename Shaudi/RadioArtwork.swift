@@ -73,6 +73,11 @@ final class RadioPalette {
         }
     }
 
+    func color(for banner: BannerMedia?) async -> Color? {
+        guard let image = banner?.image else { return nil }
+        return await color(of: image.images?.first ?? image)
+    }
+
     private func color(ofPlaylistCover id: UUID) async -> Color? {
         guard let image = await ArtworkStorage.loadPlaylistCover(for: id)?.image else { return nil }
         return await color(of: image.images?.first ?? image)

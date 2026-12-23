@@ -420,8 +420,10 @@ final class SearchViewModel: ObservableObject {
     }
 }
 
+/// One search for everything: what the listener already has answers with the first letter, YouTube follows.
 struct SearchView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(AppNavigator.self) private var navigator: AppNavigator?
     @EnvironmentObject private var playbackManager: PlaybackManager
     @EnvironmentObject private var appearanceSettings: AppearanceSettings
 
@@ -432,10 +434,12 @@ struct SearchView: View {
     private var playlists: [Playlist]
 
     @StateObject private var viewModel = SearchViewModel()
+    @StateObject private var ownSearch = LocalSearchModel()
     @StateObject private var viewport = PreResolutionViewport(owner: "search", context: .search, limit: { $0.searchTargets })
+    /// The answer to the words before these. It stays, dimmed, until the next one arrives, so typing does not empty the page.
+    @State private var previousResults: [YouTubeSearchResult] = []
     @State private var activeActions: Set<String> = []
     @State private var playRequestID: UUID?
-    @State private var noticeMessage: String?
     @State private var errorMessage: String?
     @State private var isShowingManualTrackAdd = false
     @State private var isShowingYouTubePlaylistImport = false
@@ -444,62 +448,43 @@ struct SearchView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(spacing: 12) {
-                    Text("Search")
-                        .font(ShaudiTheme.scriptFont(size: 34, relativeTo: .title))
-                        .foregroundStyle(ShaudiTheme.accentText)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityAddTraits(.isHeader)
-
-                    searchField
-
-                    HStack(spacing: 10) {
-                        Button {
-                            isShowingManualTrackAdd = true
+                VStack(alignment: .leading, spacing: 0) {
+                    PageTitle(title: "Search") {
+                        Menu {
+                            Button("Add a Song by Link", systemImage: "link") { isShowingManualTrackAdd = true }
+                            Button("Import YouTube Playlist", systemImage: "square.and.arrow.down") { isShowingYouTubePlaylistImport = true }
                         } label: {
-                            Label("Add by URL", systemImage: "link")
-                                .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
-                                .foregroundStyle(ShaudiTheme.accentText)
-                                .lineLimit(1).minimumScaleFactor(0.8)
-                                .frame(maxWidth: .infinity, alignment: .center)
+                            PageAction(title: "Add by Link or Import", systemImage: "plus")
                         }
-                        .buttonStyle(.bordered)
-                        .tint(ShaudiTheme.accentText)
-
-                        SearchFilterToggle(isOn: viewModel.isFilteringEnabled, hidden: viewModel.hiddenCount) {
-                            withAnimation(.snappy(duration: 0.22)) { viewModel.toggleFiltering() }
-                        }
-
-                        Button {
-                            isShowingYouTubePlaylistImport = true
-                        } label: {
-                            Label("Import Playlist", systemImage: "square.and.arrow.down")
-                                .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
-                                .foregroundStyle(ShaudiTheme.accentText)
-                                .lineLimit(1).minimumScaleFactor(0.8)
-                                .frame(maxWidth: .infinity, alignment: .center)
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(ShaudiTheme.accentText)
+                        .padding(.trailing, -10)
                     }
-                    .frame(maxWidth: .infinity)
+                    SearchField(
+                        text: $viewModel.query, prompt: "Songs, artists, or anything",
+                        onSubmit: { Task { await viewModel.searchNow() } }
+                    )
+                    .padding(.top, 6)
 
-                    if let noticeMessage {
-                        Label(noticeMessage, systemImage: "checkmark.circle.fill")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 4)
+                    if viewModel.trimmedQuery.isEmpty {
+                        QuietNote(
+                            systemImage: "music.note",
+                            title: "What would you like to hear?",
+                            message: "A song, an artist, or a line you remember. What you save waits in your Library."
+                        )
+                        .padding(.top, 40)
+                    } else {
+                        LibrarySearchResults(model: ownSearch, tracks: libraryTracks, playlists: playlists, isSummary: true)
+                            .padding(.top, 20)
+                        VStack(alignment: .leading, spacing: 0) { youTubeSection }
+                            .padding(.top, ownSearch.isEmpty ? 0 : 26)
                     }
-
-                    searchContent
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 24)
+                .padding(.horizontal, ShaudiTheme.margin)
+                .padding(.bottom, 12)
             }
-            .scrollDismissesKeyboard(.interactively)
-            .background(ShaudiTheme.dashboardBackground)
-            .navigationBarTitleDisplayMode(.inline)
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.immediately)
+            .pageRoom()
+            .toolbarVisibility(.hidden, for: .navigationBar)
         }
         .tint(appearanceSettings.primaryTextColor)
         .sheet(isPresented: $isShowingManualTrackAdd) {
@@ -510,9 +495,21 @@ struct SearchView: View {
         }
         .sheet(item: $playlistResult) { AddToPlaylistSheet(track: trackForPlaylist($0)) }
         .onChange(of: viewModel.query) {
-            noticeMessage = nil
             viewport.reset()
             viewModel.queryDidChange()
+            if viewModel.trimmedQuery.isEmpty { previousResults = [] }
+            if !ownSearch.isActive { updateOwnSearch() }
+            ownSearch.query = viewModel.query
+            ownSearch.run()
+        }
+        .onChange(of: viewModel.results) { _, results in
+            if !results.isEmpty { previousResults = Array(viewModel.visibleResults) }
+        }
+        .onChange(of: libraryTracks.count) { if ownSearch.isActive { updateOwnSearch() } }
+        .onChange(of: navigator?.youTubeQuery, initial: true) { _, words in
+            guard let words else { return }
+            viewModel.query = words
+            navigator?.youTubeQuery = nil
         }
         .onAppear { viewport.attach(playbackManager) }
         .onDisappear { viewport.reset() }
@@ -531,220 +528,156 @@ struct SearchView: View {
         }
     }
 
-    private var searchField: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
+    private func updateOwnSearch() {
+        LocalSearchIndexCache.shared.update(tracks: libraryTracks, playlists: playlists, stations: RadioStationStore.shared.stations)
+    }
 
-            TextField("Songs, artists, or anything", text: $viewModel.query)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.search)
+    // MARK: YouTube
 
-            if !viewModel.query.isEmpty {
-                Button {
-                    viewModel.query = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
+    @ViewBuilder
+    private var youTubeSection: some View {
+        if viewModel.isQueryTooShort {
+            if ownSearch.isEmpty {
+                QuietNote(systemImage: "text.cursor", title: "Keep typing", message: "YouTube needs three letters or more.")
+            }
+        } else if viewModel.hasAnyResults {
+            youTubeHeading
+            answer
+        } else if viewModel.isLoading {
+            if previousResults.isEmpty {
+                VStack(spacing: 14) {
+                    ProgressView()
+                    Text("Searching YouTube…")
+                        .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .body))
+                        .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear Search")
+                .frame(maxWidth: .infinity)
+                .padding(.top, 56)
+            } else {
+                youTubeHeading
+                ForEach(previousResults) { resultRow($0) }
+                    .opacity(0.35)
+                    .disabled(true)
+                    .accessibilityHidden(true)
+            }
+        } else if let searchError = viewModel.errorMessage {
+            QuietNote(
+                systemImage: "wifi.exclamationmark", title: "YouTube didn’t answer", message: searchError,
+                actionTitle: "Try Again"
+            ) { Task { await viewModel.searchNow() } }
+        } else {
+            QuietNote(
+                systemImage: "magnifyingglass", title: "Nothing on YouTube for “\(viewModel.trimmedQuery)”",
+                message: "Fewer words often find more. The artist’s name alone works too."
+            )
+        }
+    }
+
+    private var youTubeHeading: some View {
+        HStack {
+            SectionTitle("On YouTube")
+            Spacer()
+            if viewModel.isLoading {
+                ProgressView().accessibilityLabel("Searching YouTube")
+            } else if viewModel.hiddenCount > 0 {
+                SearchFilterToggle(isOn: viewModel.isFilteringEnabled, hidden: viewModel.hiddenCount) {
+                    withAnimation(.snappy(duration: 0.22)) { viewModel.toggleFiltering() }
+                }
             }
         }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 48)
-        .background(ShaudiTheme.dashboardCard, in: RoundedRectangle(cornerRadius: 15))
-        .padding(.top, 8)
+        .frame(minHeight: 44)
     }
 
     @ViewBuilder
-    private var searchContent: some View {
-        if viewModel.trimmedQuery.isEmpty {
-            ContentUnavailableView(
-                "Find Your Next Track",
-                systemImage: "music.note.list",
-                description: Text("Search YouTube by song, artist, or any phrase.")
-            )
-            .padding(.top, 56)
-        } else if viewModel.isQueryTooShort {
-            ContentUnavailableView(
-                "Keep Typing",
-                systemImage: "text.cursor",
-                description: Text("Enter at least 3 characters to search.")
-            )
-            .padding(.top, 56)
-        } else if viewModel.isLoading, !viewModel.hasAnyResults {
-            VStack(spacing: 12) {
-                ProgressView()
-                Text("Searching YouTube…")
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.top, 72)
-        } else if let searchError = viewModel.errorMessage, !viewModel.hasAnyResults {
-            ContentUnavailableView(
-                "Search Unavailable",
-                systemImage: "wifi.exclamationmark",
-                description: Text(searchError)
-            )
-            .padding(.top, 48)
-        } else if !viewModel.hasAnyResults {
-            ContentUnavailableView.search(text: viewModel.trimmedQuery)
-                .padding(.top, 48)
-        } else {
-            resultsContent
+    private var answer: some View {
+        if let correction = viewModel.correction {
+            SearchCorrectionNotice(correction: correction, searchOriginal: viewModel.searchOriginal)
         }
-    }
+        if viewModel.isFilteringEnabled, viewModel.results.isEmpty {
+            QuietNote(
+                systemImage: "line.3.horizontal.decrease.circle", title: "Everything here was set aside",
+                message: "All \(viewModel.hiddenCount) results looked like clean versions, long videos, or something other than music."
+            )
+        }
 
-    private var resultsContent: some View {
-        VStack(spacing: 12) {
-            if let correction = viewModel.correction {
-                SearchCorrectionNotice(correction: correction, searchOriginal: viewModel.searchOriginal)
-                    .padding(.horizontal, 4)
-            }
-            if !viewModel.isFilteringEnabled {
-                Label("Filter off for this search · showing all \(viewModel.activeResults.count) results", systemImage: "line.3.horizontal.decrease.circle")
-                    .font(ShaudiTheme.bodyFont(size: 13, relativeTo: .footnote))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 4)
-                    .transition(.opacity)
-            } else if viewModel.results.isEmpty, viewModel.hiddenCount > 0 {
-                Text("Every result was filtered out. Turn the filter off to see all \(viewModel.hiddenCount).")
-                    .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.vertical, 24)
-            }
-
-            ForEach(Array(viewModel.visibleResults.enumerated()), id: \.element.id) { index, result in
-                VStack(alignment: .leading, spacing: 4) {
-                    if !viewModel.isFilteringEnabled, let reason = viewModel.reason(for: result) {
-                        FilteredReasonLabel(reason: reason)
-                    }
-                    searchResultRow(result)
-                }
+        ForEach(Array(viewModel.visibleResults.enumerated()), id: \.element.id) { index, result in
+            resultRow(result)
                 .preResolvesWhileVisible(result.youtubeVideoID, order: index, in: viewport)
-            }
+        }
 
-            if viewModel.canShowMore {
-                Button("Show More") {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        viewModel.showMore()
-                    }
+        if let searchError = viewModel.errorMessage {
+            Text(searchError)
+                .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
+                .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                .padding(.top, 10)
+        }
+        if viewModel.isLoadingDeeper {
+            ProgressView()
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .padding(.top, 14)
+                .accessibilityLabel("Looking for more on YouTube")
+        } else if viewModel.canShowMore || viewModel.canSearchDeeper {
+            // What is already here comes first; after that one more page is asked of YouTube.
+            Button("Show more") {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    if viewModel.canShowMore { viewModel.showMore() } else { viewModel.searchDeeper() }
                 }
-                .buttonStyle(.bordered)
-            } else if viewModel.canSearchDeeper {
-                Button("Search Deeper") {
-                    viewModel.searchDeeper()
-                }
-                .buttonStyle(.borderedProminent)
-            } else if viewModel.isLoadingDeeper {
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text("Searching deeper…")
-                }
-                .foregroundStyle(.secondary)
             }
-
-            if let searchError = viewModel.errorMessage {
-                Text(searchError)
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            .buttonStyle(QuietButtonStyle())
+            .frame(maxWidth: .infinity)
+            .padding(.top, 14)
         }
     }
 
-    private func searchResultRow(_ result: YouTubeSearchResult) -> some View {
-        HStack(spacing: 12) {
+    private func resultRow(_ result: YouTubeSearchResult) -> some View {
+        let isBusy = activeActions.contains(result.youtubeVideoID)
+        let state = playbackManager.isCurrentPlayable(result.youtubeVideoID) ? playbackManager.state : .idle
+        var isStarting = false, hasFailed = false
+        switch state {
+        case .resolving, .loading: isStarting = true
+        case .failed: hasFailed = true
+        default: break
+        }
+        let note = hasFailed ? "Couldn’t play this. Tap to try again."
+            : viewModel.isFilteringEnabled ? nil : viewModel.reason(for: result)?.label
+
+        return HStack(spacing: 0) {
             Button {
                 play(result)
             } label: {
-                HStack(spacing: 12) {
-                    artwork(for: result)
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(result.cleanedTitle)
-                            .font(ShaudiTheme.bodyFont(size: 17, relativeTo: .headline))
-                            .foregroundStyle(.primary)
-                            .lineLimit(2)
-
-                        Text(result.cleanedArtist)
-                            .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-
-                        if isInLibrary(result) {
-                            Label("In Library", systemImage: "checkmark.circle.fill")
-                                .font(.caption)
-                                .foregroundStyle(ShaudiTheme.lavenderText)
-                        }
-                    }
-
-                    Spacer(minLength: 0)
-
-                    playbackIndicator(for: result)
-                }
-                .contentShape(Rectangle())
+                SongRowLabel(
+                    title: result.cleanedTitle, artist: result.cleanedArtist, note: note,
+                    request: ArtworkLookupRequest(searchResult: result),
+                    isPlaying: state == .idle || hasFailed ? nil : state == .playing
+                )
             }
             .buttonStyle(.plain)
-            .disabled(activeActions.contains(result.youtubeVideoID))
+            .disabled(isBusy)
+
+            Group {
+                if isBusy || isStarting {
+                    ProgressView()
+                } else if isInLibrary(result) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(ShaudiTheme.accentText)
+                        .accessibilityLabel("In your Library")
+                } else {
+                    Button { addToLibrary(result) } label: {
+                        Image(systemName: "plus.circle")
+                            .font(.title3)
+                            .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Add “\(result.cleanedTitle)” to Library")
+                }
+            }
+            .frame(width: 44, height: 44)
 
             resultMenu(result)
-        }
-        .padding(10)
-        .background(ShaudiTheme.dashboardCard, in: RoundedRectangle(cornerRadius: 16))
-    }
-
-    private func artwork(for result: YouTubeSearchResult) -> some View {
-        SongArtworkView(
-            request: ArtworkLookupRequest(searchResult: result),
-            tier: .thumbnail,
-            priority: .normal
-        ) {
-            ZStack {
-                ShaudiTheme.lavender.opacity(0.15)
-                Image(systemName: "music.note")
-                    .foregroundStyle(ShaudiTheme.lavenderText)
-            }
-        }
-        .frame(width: 72, height: 72)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-    }
-
-    @ViewBuilder
-    private func playbackIndicator(for result: YouTubeSearchResult) -> some View {
-        if activeActions.contains(result.youtubeVideoID) {
-            ProgressView()
-                .frame(width: 28)
-        } else if playbackManager.isCurrentPlayable(result.youtubeVideoID) {
-            switch playbackManager.state {
-            case .resolving, .loading:
-                ProgressView()
-                    .frame(width: 28)
-            case .playing:
-                Image(systemName: "speaker.wave.2.fill")
-                    .foregroundStyle(ShaudiTheme.accentText)
-                    .frame(width: 28)
-            case .paused:
-                Image(systemName: "pause.circle.fill")
-                    .foregroundStyle(ShaudiTheme.accentText)
-                    .frame(width: 28)
-            case .failed:
-                Image(systemName: "exclamationmark.circle.fill")
-                    .foregroundStyle(.red)
-                    .frame(width: 28)
-            case .idle:
-                Image(systemName: "play.fill")
-                    .foregroundStyle(.secondary)
-                    .frame(width: 28)
-            }
-        } else {
-            Image(systemName: "play.fill")
-                .foregroundStyle(.secondary)
-                .frame(width: 28)
+                .padding(.trailing, -12)
         }
     }
 
@@ -760,29 +693,9 @@ struct SearchView: View {
             }
             .disabled(isInLibrary(result))
 
-            Button {
-                playlistResult = result
-            } label: {
-                Label("Add to Playlist", systemImage: "text.badge.plus")
-            }
+            Button("Add to Playlist", systemImage: "text.badge.plus") { playlistResult = result }
 
-            if playbackManager.currentPlayableTrack != nil {
-                Button {
-                    let track = existingTrack(for: result.youtubeVideoID)
-                        ?? trackForPlaylist(result)
-                    playbackManager.playNext(track)
-                } label: {
-                    Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward")
-                }
-
-                Button {
-                    let track = existingTrack(for: result.youtubeVideoID)
-                        ?? trackForPlaylist(result)
-                    playbackManager.addToQueue(track)
-                } label: {
-                    Label("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward")
-                }
-            }
+            QueueMenuItems { existingTrack(for: result.youtubeVideoID) ?? trackForPlaylist(result) }
 
             Divider()
 
@@ -793,9 +706,7 @@ struct SearchView: View {
                 return RadioSongRef(identity: identity, videoID: result.youtubeVideoID, artworkURL: result.thumbnailURL)
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
-                .font(.title3)
-                .frame(width: 36, height: 44)
+            SongMenuDots()
         }
         .disabled(activeActions.contains(result.youtubeVideoID))
         .accessibilityLabel("Actions for \(result.title)")
@@ -863,7 +774,7 @@ struct SearchView: View {
             do {
                 let metadata = try await viewModel.detailedMetadata(for: result)
                 guard existingTrack(for: result.youtubeVideoID) == nil else {
-                    noticeMessage = "Already in Library"
+                    RadioStationStore.shared.notice = "Already in Library"
                     return
                 }
 
@@ -875,7 +786,7 @@ struct SearchView: View {
                     existingLibraryTracks: libraryTracks
                 )
                 teachResolution(result: result, metadata: metadata, source: .library)
-                noticeMessage = "Added “\(persistedTrack.displayTitle)” to Library"
+                RadioStationStore.shared.notice = "Added “\(persistedTrack.displayTitle)” to Library"
                 searchLog("Saved Library track \(result.youtubeVideoID)")
             } catch {
                 errorMessage = error.localizedDescription
@@ -883,40 +794,7 @@ struct SearchView: View {
         }
     }
 
-    private func add(_ result: YouTubeSearchResult, to playlist: Playlist) {
-        guard !contains(result, in: playlist) else {
-            return
-        }
-
-        beginAction(for: result)
-        Task {
-            defer { endAction(for: result) }
-
-            do {
-                let metadata = try await viewModel.detailedMetadata(for: result)
-                guard !contains(result, in: playlist) else {
-                    noticeMessage = "Already in \(playlist.name)"
-                    return
-                }
-
-                let track = makeTrack(for: result, metadata: metadata)
-                let persistedTrack = try TrackPersistence.promoteOrReuse(
-                    track: track,
-                    in: modelContext,
-                    targetPlaylist: playlist,
-                    existingLibraryTracks: libraryTracks
-                )
-                teachResolution(result: result, metadata: metadata, source: .playlist)
-                noticeMessage = "Added “\(persistedTrack.displayTitle)” to \(playlist.name)"
-                searchLog("Added track \(result.youtubeVideoID) to playlist")
-            } catch {
-                errorMessage = error.localizedDescription
-            }
-        }
-    }
-
     private func beginAction(for result: YouTubeSearchResult) {
-        noticeMessage = nil
         errorMessage = nil
         activeActions.insert(result.youtubeVideoID)
     }
@@ -931,10 +809,6 @@ struct SearchView: View {
 
     private func isInLibrary(_ result: YouTubeSearchResult) -> Bool {
         existingTrack(for: result.youtubeVideoID) != nil
-    }
-
-    private func contains(_ result: YouTubeSearchResult, in playlist: Playlist) -> Bool {
-        playlist.tracks.contains { $0.youtubeVideoID == result.youtubeVideoID }
     }
 
     private func trackForPlaylist(_ result: YouTubeSearchResult) -> Track {
@@ -1001,36 +875,18 @@ private func searchLog(_ message: String) {
 #endif
 }
 
-/// The Search screen's single filter control: filled and badged while it is hiding results, outlined when off.
+/// Search sets clean versions, long videos and everything that is not music aside. This says how many, and brings them back.
 struct SearchFilterToggle: View {
     let isOn: Bool
     let hidden: Int
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: isOn ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-                    .font(.system(size: 15, weight: .semibold))
-                    .contentTransition(.symbolEffect(.replace))
-                if isOn, hidden > 0 {
-                    Text("\(hidden)")
-                        .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote).weight(.semibold))
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                        .transition(.scale.combined(with: .opacity))
-                }
-            }
-            .foregroundStyle(isOn ? ShaudiTheme.accentText : Color.secondary)
-            .frame(minWidth: 34)
-        }
-        .buttonStyle(.bordered)
-        .tint(isOn ? ShaudiTheme.accentText : Color.secondary)
-        .fixedSize()
-        .sensoryFeedback(.selection, trigger: isOn)
-        .accessibilityLabel("Result filter")
-        .accessibilityValue(isOn ? (hidden > 0 ? "On, \(hidden) hidden" : "On") : "Off, showing all results")
-        .accessibilityHint("Hides clean versions, non-music and videos over ten minutes for this search")
-        .accessibilityAddTraits(.isButton)
+        Button(isOn ? "Show \(hidden) hidden" : "Hide \(hidden) again", action: action)
+            .buttonStyle(HeadingButtonStyle())
+            .sensoryFeedback(.selection, trigger: isOn)
+            .accessibilityLabel("Result filter")
+            .accessibilityValue(isOn ? "On, \(hidden) hidden" : "Off, showing all results")
+            .accessibilityHint("Hides clean versions, non-music and videos over ten minutes for this search")
     }
 }
