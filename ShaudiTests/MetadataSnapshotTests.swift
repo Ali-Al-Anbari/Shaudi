@@ -43,7 +43,10 @@ final class MetadataSnapshotTests: XCTestCase {
             actionRow(isOn: false, hidden: 4)
             Label("Filter off for this search · showing all 15 results", systemImage: "line.3.horizontal.decrease.circle")
                 .font(ShaudiTheme.bodyFont(size: 13, relativeTo: .footnote)).foregroundStyle(.secondary)
-            FilteredReasonLabel(reason: .longVideo)
+            SongRowLabel(
+                title: "A long live set", artist: "Someone", note: SearchFilterReason.longVideo.label,
+                request: ArtworkLookupRequest(artist: nil, title: nil)
+            )
         }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         attach(try await ScreenSnapshot.render(search.tint(AppearanceSettings.shared.primaryColor), size: size, settle: 1), "search-toggle-states")
 

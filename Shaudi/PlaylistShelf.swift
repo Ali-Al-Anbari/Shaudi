@@ -154,27 +154,15 @@ private struct PlaylistSpine: View {
     }
 }
 
-/// The round button on a playlist's cover. While that playlist is the one playing, it pauses and resumes it.
 struct PlaylistPlayButton: View {
     let playlist: Playlist
     var size: CGFloat = 58
     @EnvironmentObject private var playbackManager: PlaybackManager
 
     var body: some View {
-        let isActive = playbackManager.hasActivePlaylistQueue(for: playlist.persistentModelID)
-        let control = isActive ? playbackManager.state.primaryControl : (systemImage: "play.fill", label: "Play")
-        Button {
-            playbackManager.playOrPause(playlist)
-        } label: {
-            Image(systemName: control.systemImage)
-                .font(.system(size: size * 0.4, weight: .semibold))
-                .foregroundStyle(ShaudiTheme.onAccent)
-                .frame(width: size, height: size)
-                .background(ShaudiTheme.accent, in: Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(RadioPressStyle())
-        .accessibilityLabel("\(control.label) \(playlist.name)")
+        RoundPlayButton(
+            name: playlist.name, isActive: playbackManager.hasActivePlaylistQueue(for: playlist.persistentModelID), size: size
+        ) { playbackManager.playOrPause(playlist) }
     }
 }
 

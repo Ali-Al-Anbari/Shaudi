@@ -44,6 +44,37 @@ final class PresentationTests: XCTestCase {
         }
     }
 
+    func testTheNeedleStaysWhereItIsPut() {
+        var tuning = RadioTuning.standard
+        tuning.adaptiveSteering = false
+        tuning.learnFromStation = false
+        tuning.seedArtistPreference = 0.9
+        for step in 0...100 {
+            let position = Double(step) / 100
+            let turned = tuning.turned(to: position)
+            XCTAssertEqual(turned.dialPosition, position, accuracy: 0.0001)
+            XCTAssertTrue(turned.isOnDial)
+            XCTAssertEqual(turned, turned.clamped, "every number stays between 0 and 1")
+            XCTAssertFalse(turned.adaptiveSteering || turned.learnFromStation, "the switches stay as they were")
+            XCTAssertEqual(turned.seedArtistPreference, 0.9)
+        }
+        for preset in RadioPreset.allCases {
+            let turned = tuning.turned(to: preset.tuning.dialPosition)
+            XCTAssertEqual(turned.preset, preset)
+            XCTAssertTrue(turned.matchesPreset)
+            XCTAssertEqual(turned.dialDescription, preset.tagline)
+        }
+        XCTAssertEqual(tuning.turned(to: -3).dialPosition, 0)
+        XCTAssertEqual(tuning.turned(to: 3).dialPosition, 1)
+        XCTAssertEqual(tuning.turned(to: 0.44).dialDescription, "Between Personal and Balanced.")
+        XCTAssertEqual(tuning.turned(to: 0.05).dialDescription, "Closer still than Same Vibe.")
+        XCTAssertEqual(tuning.turned(to: 0.95).dialDescription, "Further out than Discovery.")
+
+        tuning.variety = 0.9
+        XCTAssertFalse(tuning.isOnDial)
+        XCTAssertEqual(tuning.dialDescription, "Set by hand.")
+    }
+
     private func contrast(_ a: Color, _ b: Color) -> Double {
         let (x, y) = (luminance(a), luminance(b))
         return (max(x, y) + 0.05) / (min(x, y) + 0.05)

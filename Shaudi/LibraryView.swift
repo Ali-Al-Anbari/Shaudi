@@ -90,7 +90,15 @@ struct LibraryView: View {
 
                 VStack(alignment: .leading, spacing: 0) {
                     if let last = recent.first {
-                        LastPlaylist(playlist: last, covers: covers) { openPlaylist = last }
+                        LastPlayed(name: last.name, id: last.persistentModelID, covers: covers) {
+                            openPlaylist = last
+                        } cover: {
+                            PlaylistArtworkView(playlist: last)
+                        } details: {
+                            PlaylistLength(playlist: last)
+                        } playButton: {
+                            if !last.tracks.isEmpty { PlaylistPlayButton(playlist: last, size: 52) }
+                        }
                             .padding(.top, 18)
                         otherPlaylists(Array(recent.dropFirst().prefix(4)))
                         if recent.count > 5 {
@@ -289,42 +297,5 @@ struct LibraryView: View {
 
     private func prepareSearch() {
         LocalSearchIndexCache.shared.update(tracks: tracks, playlists: playlists, stations: radioStations.stations)
-    }
-}
-
-/// The playlist that played last, ready to go on. The cover opens it, the button plays it.
-private struct LastPlaylist: View {
-    let playlist: Playlist
-    let covers: Namespace.ID
-    let open: () -> Void
-    @ScaledMetric(relativeTo: .title) private var cover = 164.0
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 18) {
-            Button(action: open) {
-                PlaylistArtworkView(playlist: playlist)
-                    .frame(width: min(cover, 180), height: min(cover, 180))
-                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .matchedTransitionSource(id: playlist.persistentModelID, in: covers)
-            }
-            .buttonStyle(RadioPressStyle())
-            .accessibilityLabel(playlist.name)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(playlist.name)
-                    .font(ShaudiTheme.scriptFont(size: 32, relativeTo: .title, for: playlist.name))
-                    .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
-                    .lineLimit(3)
-                    .minimumScaleFactor(0.7)
-                    .accessibilityHidden(true)
-                PlaylistLength(playlist: playlist)
-                    .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-                if !playlist.tracks.isEmpty {
-                    PlaylistPlayButton(playlist: playlist, size: 52)
-                        .padding(.top, 8)
-                }
-            }
-            Spacer(minLength: 0)
-        }
     }
 }

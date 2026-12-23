@@ -6,9 +6,8 @@
 import SwiftUI
 import UIKit
 
-// The pieces Radio is drawn with: artwork, the colour taken from it, the broadcast mark, the on-air bars and the
-// tuning dial. Everything is drawn in the app's own palette; the only colour that comes from outside is the
-// glow behind a station's artwork, taken from the artwork itself.
+// The pieces Radio is drawn with: artwork, the colour taken from it, the broadcast mark and the on-air bars. Everything is
+// drawn in the app's own palette; the only colour that comes from outside is the light taken from the artwork itself.
 
 @MainActor
 final class RadioPalette {
@@ -46,15 +45,17 @@ final class RadioPalette {
         return color
     }
 
-    /// The glow for what the station actually shows: the listener's own cover if it has one, else the most colourful
-    /// artwork among the songs it is drawn from.
+    /// The light for what the station shows: its own cover if it has one, else the most colourful of its songs' covers.
     func color(for station: RadioStation) async -> Color? {
         if let id = station.artworkID { return await color(ofPlaylistCover: id) }
+        var brightest: (color: Color, strength: CGFloat)?
         for seed in station.seeds.prefix(4) {
-            let request = ArtworkLookupRequest(artist: seed.artist, title: seed.title, videoID: seed.videoID, fallbackThumbnailURL: seed.artworkURL)
-            if let color = await color(for: request) { return color }
+            guard let color = await color(for: seed.artworkRequest) else { continue }
+            var saturation: CGFloat = 0, brightness: CGFloat = 0
+            UIColor(color).getHue(nil, saturation: &saturation, brightness: &brightness, alpha: nil)
+            if saturation * brightness > brightest?.strength ?? 0 { brightest = (color, saturation * brightness) }
         }
-        return nil
+        return brightest?.color
     }
 
     /// The light for a playlist: its own cover, else the song whose cover it shows.
@@ -114,7 +115,7 @@ final class RadioPalette {
         var hue: CGFloat = 0, sat: CGFloat = 0, bri: CGFloat = 0, alpha: CGFloat = 0
         ui.getHue(&hue, saturation: &sat, brightness: &bri, alpha: &alpha)
         // Black, white and grey pictures have no hue worth showing; lifting one out of them would be invented.
-        guard sat > 0.12, bri > 0.12 else { return nil }
+        guard sat > 0.12, bri > 0.2 else { return nil }
         ui = UIColor(hue: hue, saturation: min(max(sat, 0.35), 0.85), brightness: min(max(bri, 0.45), 0.85), alpha: 1)
         return Color(uiColor: ui)
     }
@@ -235,11 +236,7 @@ struct RadioArtwork: View {
                 }
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: displayedImage != nil)
             }
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(.white.opacity(0.08), lineWidth: 1)
-            }
+            .coverEdge(cornerRadius)
             .accessibilityHidden(true)
             .task(id: "\(request.stableViewKey)|\(tier.rawValue)") {
                 let targetKey = request.stableViewKey
@@ -256,6 +253,16 @@ struct RadioArtwork: View {
                 loadedKey = targetKey
                 image = resolved
             }
+    }
+}
+
+private extension View {
+    /// Rounded corners with a thin light edge. A picture that runs from edge to edge of the page (radius 0) has neither.
+    func coverEdge(_ cornerRadius: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        return clipShape(shape).overlay {
+            if cornerRadius > 0 { shape.strokeBorder(.white.opacity(0.08), lineWidth: 1) }
+        }
     }
 }
 
@@ -324,58 +331,6 @@ struct RadioOnAirBars: View {
     }
 }
 
-/// A tuning dial that shows a station's character: the needle sits further right the more adventurous the
-/// station is. It moves as the sliders move.
-struct RadioDial: View {
-    /// 0 (familiar) ... 1 (adventurous)
-    var position: Double
-    var tint: Color = ShaudiTheme.accent
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        VStack(spacing: 6) {
-            GeometryReader { proxy in
-                let width = proxy.size.width
-                ZStack(alignment: .topLeading) {
-                    HStack(spacing: 0) {
-                        ForEach(0..<41, id: \.self) { index in
-                            Capsule()
-                                .fill(.white.opacity(index % 5 == 0 ? 0.42 : 0.2))
-                                .frame(width: 1.5, height: index % 5 == 0 ? 14 : 8)
-                                .frame(maxWidth: .infinity)
-                        }
-                    }
-                    .frame(height: 18, alignment: .top)
-
-                    Capsule()
-                        .fill(tint)
-                        .frame(width: 3, height: 28)
-                        .shadow(color: tint.opacity(0.8), radius: 6)
-                        .offset(x: width * min(max(position, 0), 1) - 1.5, y: -4)
-                }
-            }
-            .frame(height: 26)
-            .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.78), value: position)
-
-            HStack {
-                Text("Familiar")
-                Spacer()
-                Text("Adventurous")
-            }
-            .font(ShaudiTheme.bodyFont(size: 12, relativeTo: .caption))
-            .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Station character")
-        .accessibilityValue(position < 0.35 ? "Familiar" : position > 0.65 ? "Adventurous" : "In between")
-    }
-}
-
-extension RadioTuning {
-    /// Where the dial's needle sits: mostly discovery, a little how far the station may wander.
-    var dialPosition: Double { min(1, max(0, 0.6 * discovery + 0.4 * (1 - closeness))) }
-}
-
 // MARK: - Station artwork
 
 /// A station's picture: the one the listener chose (a photo or an animated GIF, kept by the shared artwork storage),
@@ -383,6 +338,8 @@ extension RadioTuning {
 struct RadioStationArtwork: View {
     let station: RadioStation
     var cornerRadius: CGFloat = 22
+    /// Small covers are enough for a collage in a grid; the station's own page shows it large.
+    var collageTier: ArtworkResolutionTier = .thumbnail
 
     @State private var loadedCover: PlaylistCoverMedia?
     @State private var loadedArtworkID: UUID?
@@ -413,7 +370,7 @@ struct RadioStationArtwork: View {
                     .background(ShaudiTheme.dashboardPlaceholder)
                     .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             } else if station.seeds.count > 1 {
-                RadioCollage(seeds: Array(station.seeds.prefix(4)), cornerRadius: cornerRadius)
+                RadioCollage(seeds: Array(station.seeds.prefix(4)), cornerRadius: cornerRadius, tier: collageTier)
             } else {
                 RadioArtwork(
                     artist: station.seedArtist,
@@ -477,8 +434,7 @@ struct RadioCustomCover: View {
                     .clipped()
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 1) }
+            .coverEdge(cornerRadius)
             .accessibilityHidden(true)
     }
 }
@@ -487,6 +443,7 @@ struct RadioCustomCover: View {
 struct RadioCollage: View {
     let seeds: [RadioSeed]
     var cornerRadius: CGFloat = 22
+    var tier: ArtworkResolutionTier = .thumbnail
 
     var body: some View {
         Color.clear
@@ -504,7 +461,7 @@ struct RadioCollage: View {
                                 url: seeds[index].artworkURL,
                                 cornerRadius: 0,
                                 isSquare: false,
-                                tier: .thumbnail
+                                tier: tier
                             )
                                 .frame(width: frame.width, height: frame.height)
                                 .clipped()
@@ -513,8 +470,7 @@ struct RadioCollage: View {
                     }
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 1) }
+            .coverEdge(cornerRadius)
             .accessibilityHidden(true)
     }
 

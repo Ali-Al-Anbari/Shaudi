@@ -112,6 +112,8 @@ struct PageAction: View {
     var body: some View {
         Image(systemName: systemImage)
             .font(.title3.weight(.semibold))
+            // Beyond this the symbols would outgrow their targets and touch each other.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .foregroundStyle(ShaudiTheme.accentText)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
@@ -211,6 +213,38 @@ struct HeadingButtonStyle: ButtonStyle {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
             .modifier(PressEffect(isPressed: configuration.isPressed))
+    }
+}
+
+/// A heading that opens what lies under it.
+struct FoldStyle: DisclosureGroupStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { configuration.isExpanded.toggle() }
+            } label: {
+                HStack {
+                    configuration.label
+                        .font(ShaudiTheme.bodyFont(size: 18, relativeTo: .headline).weight(.semibold))
+                        .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
+                    Spacer()
+                    Image(systemName: "chevron.down")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(ShaudiTheme.accentText)
+                        .rotationEffect(.degrees(configuration.isExpanded ? 180 : 0))
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 50)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(configuration.isExpanded ? "Expanded" : "Collapsed")
+            if configuration.isExpanded {
+                configuration.content.transition(.opacity)
+            }
+        }
     }
 }
 
