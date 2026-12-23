@@ -122,10 +122,12 @@ A song has a page of its own. Trimming happens on a strip of tape that shows bot
 
 - **Playlist page:** Play pauses and resumes. "Play from the Start" is in the menu.
 - **Order:** the playlist and the station played last come first.
-- **Queue:** a song is removed through its menu; the red minus in front of each row is gone.
+- **Queue:** a song is removed by swiping it to the left or through its menu; the red minus in front of each row is gone. A song is held for a moment, then dragged to another place.
 - **Add to playlists:** a second tap on a ticked playlist takes the song out of it. The song stays in the Library.
-- **Import from YouTube:** a new playlist is preselected; before, it was "Library only".
-- **Library:** a tap on a song queues the rest by most played, in the Collection as sorted and filtered. Before, it was always newest first.
+- **Library:** a tap on a song queues the rest in the order chosen in My Collection, there also as filtered. Before, it was always newest first. A to Z goes by the title on screen.
+- **Playlist suggestions:** "Find More" adds up to five songs below the ones shown. Before, the button never appeared.
+- **Listening stats:** the totals include what Radio and Search played.
+- **The heart line:** "♡" is drawn as three loose hearts, so it is not taken for a Like button.
 - **History and Wrapped:** a tap on a song plays it.
 - **Settings:** the two resets for suggestions are one, and an export starts at once.
 
@@ -138,5 +140,4 @@ A song has a page of its own. Trimming happens on a strip of tape that shows bot
 ## Limits
 
 - Not tried on a real iPhone, not on iOS 18 (no such Simulator is installed; newer calls are guarded), and not listened to with VoiceOver, only its labels and target sizes were read.
-- A page that is already open does not follow a change of the system's text size until Shaudi is started again. The old app did the same.
 - Battery and memory were not measured again after the redesign. Large moving covers are new on the playlist, station and player pages.
