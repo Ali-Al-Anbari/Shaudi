@@ -272,7 +272,7 @@ final class PlaybackStartupTests: XCTestCase {
 
         manager.play(song)
         await waitUntil { manager.state.hasFailed }
-        XCTAssertEqual(manager.state, .failed("YouTube took too long to respond."))
+        XCTAssertEqual(manager.state, .failed("YouTube took too long to answer. Try again."))
 
         gate.openAll(with: hangingURL)
         await pause()
