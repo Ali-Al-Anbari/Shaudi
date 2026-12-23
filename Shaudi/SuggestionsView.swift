@@ -23,7 +23,7 @@ struct SuggestionsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 PageTitle("Suggestions")
-                Text("What Shaudi goes by when a single song has ended and it picks the next one. Radio stations have their own dial for this.")
+                Text("What Shaudi goes by when a single song has ended and it picks the next one. These switches leave Radio as it is: stations go by their own dial, and by the sliders under it.")
                     .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
                     .padding(.top, 4)
 
@@ -38,7 +38,7 @@ struct SuggestionsView: View {
                     Toggle(isOn: isSoundOn) {
                         CardRow(
                             title: "Sound and feel",
-                            note: "Prefers a similar energy, mood and tempo. Sends song names and codes to ReccoBeats and Deezer, never sound or what you listened to.",
+                            note: "Prefers a similar energy, mood and tempo. Sends song names and codes to ReccoBeats and Deezer, never sound or what you listened to. Radio does so too, until “Sound and feel” is off in its advanced options.",
                             systemImage: "waveform"
                         )
                     }
@@ -103,7 +103,7 @@ struct SuggestionsView: View {
 
     private var tasteNote: String {
         let learned = learnedArtists == 0 ? "" : learnedArtists == 1 ? " So far: 1 artist." : " So far: \(learnedArtists.formatted()) artists."
-        return "Learns which artists you love and knows which ones go together. Playlist suggestions and “Your taste” on Radio use it too. Nothing leaves this iPhone.\(learned)"
+        return "Learns which artists you love and knows which ones go together. Playlist suggestions use it too, and “Your taste” on Radio learns nothing new without it. Nothing leaves this iPhone.\(learned)"
     }
 
     // MARK: Artists to leave out

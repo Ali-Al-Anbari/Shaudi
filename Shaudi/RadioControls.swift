@@ -13,12 +13,18 @@ struct RadioAvailability: Equatable, Sendable {
     var artistModel = true
     var songGraph = true
     var acoustic = true
+    /// False while "Learn my taste" is off and nothing was learned before.
+    var taste = true
 
     static func current() async -> RadioAvailability {
         async let artist = RecommendationBundleManager.shared.activeBundle() != nil
         async let graph = RecommendationGraphManager.shared.installedManifest() != nil
         let breaker = await AcousticFeatureService.shared.isBreakerOpen
-        return RadioAvailability(artistModel: await artist, songGraph: await graph, acoustic: !breaker)
+        let learned = await RecommendationTasteStore.shared.artistCount
+        return RadioAvailability(
+            artistModel: await artist, songGraph: await graph, acoustic: !breaker,
+            taste: learned > 0 || RecommendationHybridMode.current == .hybrid
+        )
     }
 }
 
@@ -114,7 +120,8 @@ struct RadioTuningControls: View {
             slider("Stay close to the song", hint: "How tightly each pick follows the song this began with.",
                    value: $draft.closeness, word: RadioWords.closeness)
             slider("Your taste", hint: "How much your own listening shapes what plays.",
-                   value: $draft.personalTaste, word: RadioWords.taste)
+                   value: $draft.personalTaste, word: RadioWords.taste,
+                   note: availability.taste ? nil : "Nothing to go by yet. Turn on “Learn my taste” in Settings, under Suggestions.")
             slider("New discoveries", hint: "Lesser-known artists, further from the obvious.",
                    value: $draft.discovery, word: RadioWords.discovery)
             slider("Variety", hint: "How often the same artist or sound may come back.",
@@ -143,7 +150,7 @@ struct RadioTuningControls: View {
                    note: availability.acoustic ? nil : "Paused for now. It resumes by itself when the connection allows.",
                    isAvailable: availability.acoustic)
             toggle("Adaptive steering", hint: "Skips and replays nudge what comes next.", isOn: $draft.adaptiveSteering)
-            toggle("Learn from this station", hint: "What you play here can shape your taste profile. Your history is kept either way.",
+            toggle("Learn from this station", hint: "While “Learn my taste” is on in Settings, what you play here shapes it. Your history is kept either way.",
                    isOn: $draft.learnFromStation)
         }
         .padding(.vertical, 12)
