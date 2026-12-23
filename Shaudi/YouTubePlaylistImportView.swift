@@ -108,7 +108,7 @@ struct YouTubePlaylistImportView: View {
                     .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
 
                 HStack(spacing: 6) {
-                    TextField("Playlist link", text: $urlText)
+                    TextField("Playlist link", text: $urlText, prompt: Text("Playlist link").foregroundStyle(ShaudiTheme.dashboardSecondaryText))
                         .accessibilityLabel("Playlist link")
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
@@ -125,11 +125,7 @@ struct YouTubePlaylistImportView: View {
                         .buttonBorderShape(.capsule)
                         .tint(ShaudiTheme.accent)
                     } else {
-                        Button("Clear link", systemImage: "xmark.circle.fill") { urlText = "" }
-                            .labelStyle(.iconOnly)
-                            .buttonStyle(.plain)
-                            .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-                            .frame(width: 44, height: 44)
+                        ClearTextButton(name: "Clear link", text: $urlText)
                             .padding(.trailing, -10)
                     }
                 }
@@ -174,10 +170,15 @@ struct YouTubePlaylistImportView: View {
                     destinationSelection = .newPlaylist
                 }
                 if destinationSelection == .newPlaylist {
-                    TextField("Playlist name", text: $newPlaylistName, axis: .vertical)
-                        .accessibilityLabel("Playlist name")
-                        .font(ShaudiTheme.scriptFont(size: 28, relativeTo: .title2, for: newPlaylistName))
-                        .frame(minHeight: 48)
+                    HStack {
+                        TextField("Playlist name", text: $newPlaylistName, axis: .vertical)
+                            .accessibilityLabel("Playlist name")
+                            .font(ShaudiTheme.scriptFont(size: 28, relativeTo: .title2, for: newPlaylistName))
+                            .frame(minHeight: 48)
+                        Image(systemName: "pencil")
+                            .foregroundStyle(ShaudiTheme.accentText)
+                            .accessibilityHidden(true)
+                    }
                 }
                 if !existingPlaylists.isEmpty {
                     destinationRow("One of your playlists", systemImage: "music.note.list", isSelected: isExistingPlaylistSelected) {
@@ -193,7 +194,10 @@ struct YouTubePlaylistImportView: View {
                     destinationSelection = .libraryOnly
                 }
             } header: {
-                SectionTitle("Where to?").padding(.bottom, 4)
+                SectionTitle("Where to?")
+                    .padding(.top, 10)
+                    .padding(.bottom, 4)
+                    .listRowInsets(EdgeInsets())
             }
             .shaudiCard()
 
@@ -227,6 +231,7 @@ struct YouTubePlaylistImportView: View {
                 }
                 .textCase(nil)
                 .padding(.bottom, 6)
+                .listRowInsets(EdgeInsets())
             }
             .shaudiCard()
         }

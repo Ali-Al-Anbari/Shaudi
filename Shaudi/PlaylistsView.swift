@@ -15,6 +15,8 @@ struct PlaylistsView: View {
 
     @State private var openPlaylist: Playlist?
     @State private var playlistToDelete: Playlist?
+    /// Kept apart, because the question is still drawn while the playlist is already gone.
+    @State private var nameToDelete = ""
     @State private var isAskingToDelete = false
     @State private var isShowingNewPlaylist = false
     @State private var isShowingYouTubePlaylistImport = false
@@ -54,7 +56,7 @@ struct PlaylistsView: View {
             YouTubePlaylistImportView()
         }
         .alert(
-            "Delete “\(playlistToDelete?.name ?? "")”?",
+            "Delete “\(nameToDelete)”?",
             isPresented: $isAskingToDelete, presenting: playlistToDelete
         ) { playlist in
             Button("Delete", role: .destructive) { withAnimation { deletePlaylist(playlist, in: modelContext) } }
@@ -111,6 +113,7 @@ struct PlaylistsView: View {
 
     private func askToDelete(_ playlist: Playlist) {
         playlistToDelete = playlist
+        nameToDelete = playlist.name
         isAskingToDelete = true
     }
 }

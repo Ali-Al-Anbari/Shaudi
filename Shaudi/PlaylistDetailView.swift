@@ -39,6 +39,7 @@ enum PlaylistRecommendationMembershipSignature {
 
 struct PlaylistDetailView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppNavigator.self) private var navigator: AppNavigator?
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var playbackManager: PlaybackManager
@@ -88,9 +89,15 @@ struct PlaylistDetailView: View {
     }
 
     var body: some View {
+        // It may have been deleted on another tab, where this page still stands open.
+        let _ = navigator?.tab
+        if playlist.isGone { GonePage() } else { page }
+    }
+
+    private var page: some View {
         // Sorting a playlist is not free, so it happens once each time the page is drawn.
         let tracks = tracks
-        CoverPage(name: playlist.name, light: light, hasCover: playlist.artworkID != nil || !tracks.isEmpty) {
+        return CoverPage(name: playlist.name, light: light, hasCover: playlist.artworkID != nil || !tracks.isEmpty) {
             PlaylistArtworkView(playlist: playlist)
         } details: {
             details

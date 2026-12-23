@@ -275,13 +275,8 @@ struct LibraryView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack(spacing: 14) {
                 LibrarySearchField(model: search, prompt: "Search your Library", startsFocused: true, onFocus: prepareSearch)
-                Button("Done") {
-                    search.query = ""
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { isSearching = false }
-                }
-                .font(ShaudiTheme.bodyFont(size: 17).weight(.semibold))
-                .foregroundStyle(ShaudiTheme.accentText)
-                .frame(minHeight: 44)
+                Button("Done", action: endSearch)
+                    .buttonStyle(HeadingButtonStyle())
             }
             .padding(.horizontal, ShaudiTheme.margin)
             .padding(.vertical, 8)
@@ -290,7 +285,7 @@ struct LibraryView: View {
             .background { PageBackground().mask { Rectangle().ignoresSafeArea() }.allowsHitTesting(false) }
             .background(ShaudiTheme.dashboardBackground)
         }
-        .clearsTray()
+        .clearsTray(goBack: endSearch)
         .background { PageBackground() }
     }
 
@@ -298,6 +293,11 @@ struct LibraryView: View {
     private func registerLibraryArtists() {
         let credits = Set(tracks.compactMap(\.displayArtist))
         Task.detached(priority: .utility) { QueryProtectedNames.shared.update(artistCredits: credits) }
+    }
+
+    private func endSearch() {
+        search.query = ""
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { isSearching = false }
     }
 
     private func prepareSearch() {

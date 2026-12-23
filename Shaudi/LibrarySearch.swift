@@ -180,6 +180,7 @@ struct SearchField: View {
     var onFocus: () -> Void = {}
     var onSubmit: () -> Void = {}
     @FocusState private var focused: Bool
+    @State private var hasAppeared = false
 
     var body: some View {
         HStack(spacing: 10) {
@@ -197,12 +198,7 @@ struct SearchField: View {
                 .focused($focused)
                 .onSubmit(onSubmit)
             if !text.isEmpty {
-                Button("Clear search", systemImage: "xmark.circle.fill") { text = "" }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+                ClearTextButton(name: "Clear search", text: $text)
                     .padding(.trailing, -12)
             }
         }
@@ -212,7 +208,11 @@ struct SearchField: View {
         .overlay(Capsule().strokeBorder(ShaudiTheme.accentText.opacity(focused ? 0.7 : 0), lineWidth: 1))
         .contentShape(Capsule())
         .onTapGesture { focused = true }
-        .onAppear { if startsFocused { focused = true } }
+        .onAppear {
+            // Only when the search opens, not on the way back from a result.
+            if startsFocused, !hasAppeared { focused = true }
+            hasAppeared = true
+        }
         .animation(.easeOut(duration: 0.15), value: focused)
         .onChange(of: focused) { _, isFocused in if isFocused { onFocus() } }
     }
@@ -237,7 +237,6 @@ struct LibrarySearchResults: View {
     let playlists: [Playlist]
     /// Only the best few, under one heading: how they appear above YouTube's answers.
     var isSummary = false
-    @Environment(\.modelContext) private var modelContext
     @Environment(AppNavigator.self) private var navigator: AppNavigator?
     @EnvironmentObject private var playbackManager: PlaybackManager
     @ObservedObject private var radio = RadioStationStore.shared
@@ -305,7 +304,7 @@ struct LibrarySearchResults: View {
     private func row(_ hit: SearchHit) -> some View {
         switch hit.ref {
         case let .song(id):
-            if let track = modelContext.model(for: id) as? Track {
+            if let track = tracks.first(where: { $0.persistentModelID == id }) {
                 SongRow(track: track, router: router, origin: .library, queue: { tracks })
             }
         case .artist:
@@ -313,7 +312,7 @@ struct LibrarySearchResults: View {
                 CollectionView(initialSearch: hit.title)
             } label: {
                 resultRow(hit) {
-                    if let track = hit.artworkTrack.flatMap({ modelContext.model(for: $0) as? Track }) {
+                    if let track = hit.artworkTrack.flatMap({ id in tracks.first { $0.persistentModelID == id } }) {
                         SongArtworkView(
                             request: ArtworkLookupRequest(track: track), customCoverID: track.customCoverID,
                             persistedTrack: track, tier: .thumbnail, priority: .normal
@@ -325,7 +324,7 @@ struct LibrarySearchResults: View {
             }
             .buttonStyle(.plain)
         case let .playlist(id):
-            if let playlist = modelContext.model(for: id) as? Playlist {
+            if let playlist = playlists.first(where: { $0.persistentModelID == id }) {
                 NavigationLink { PlaylistDetailView(playlist: playlist) } label: {
                     resultRow(hit) { PlaylistArtworkView(playlist: playlist) }
                 }

@@ -147,7 +147,8 @@ struct TrimTape: View {
         .gesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { value in
-                    let from = grabbedTime ?? time
+                    // Each touch begins at zero. iOS may have taken the last one away without telling of its end.
+                    let from = value.translation == .zero ? time : grabbedTime ?? time
                     grabbedTime = from
                     move(mark, from + value.translation.width / tapeWidth * duration, false)
                 }

@@ -241,11 +241,9 @@ struct ContentView: View {
         }
 
         do {
-            guard let playlist = modelContext.registeredModel(for: playlistID) as Playlist?
-                ?? (modelContext.model(for: playlistID) as? Playlist)
-            else {
-                return
-            }
+            // Asked of the store: a playlist deleted while it plays is gone there, but not yet from memory.
+            let saved = FetchDescriptor<Playlist>(predicate: #Predicate { $0.persistentModelID == playlistID })
+            guard let playlist = try modelContext.fetch(saved).first else { return }
 
             playlist.lastPlayedAt = .now
             try modelContext.save()

@@ -38,10 +38,27 @@ extension View {
 
     /// Ends a page above the tray instead of behind it, keeps it beside the notch in landscape, lets it know when it is
     /// out of sight, and answers a second tap on the open tab. Every page inside a tab needs this or one of the two above.
-    func clearsTray() -> some View { modifier(TrayClearance()) }
+    /// `goBack` is for a first page that has something of its own to close.
+    func clearsTray(goBack: (() -> Void)? = nil) -> some View { modifier(TrayClearance(goBack: goBack)) }
+}
+
+/// Stands in for a page whose playlist or song has been deleted, and closes it once its tab is in sight: closing it
+/// earlier would let a text field behind it take the keyboard and pull its tab onto the screen.
+struct GonePage: View {
+    @Environment(AppNavigator.self) private var navigator: AppNavigator?
+    @Environment(\.rootTab) private var tab
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        PageBackground()
+            .onChange(of: tab == nil || navigator?.tab == tab, initial: true) { _, isInSight in
+                if isInSight { dismiss() }
+            }
+    }
 }
 
 private struct TrayClearance: ViewModifier {
+    let goBack: (() -> Void)?
     @Environment(AppNavigator.self) private var navigator: AppNavigator?
     @Environment(\.rootTab) private var tab
     @Environment(\.isPresented) private var isAboveAnother
@@ -62,6 +79,8 @@ private struct TrayClearance: ViewModifier {
                     guard tab == navigator?.tab else { return }
                     if isAboveAnother {
                         dismiss()
+                    } else if !isCovered, let goBack {
+                        goBack()
                     } else if !isCovered {
                         withAnimation(reduceMotion ? nil : .default) { page.scrollTo(PageTop.id, anchor: .top) }
                     }
@@ -237,6 +256,23 @@ struct HeadingButtonStyle: ButtonStyle {
     }
 }
 
+/// Empties a text field. All of its 44 points react, not only the small cross.
+struct ClearTextButton: View {
+    let name: String
+    @Binding var text: String
+
+    var body: some View {
+        Button { text = "" } label: {
+            Image(systemName: "xmark.circle.fill")
+                .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+    }
+}
+
 /// Two or three words to choose between, all of them in sight: the system's segmented control in the listener's own font.
 struct WordSwitch<Value: Hashable & CaseIterable & RawRepresentable>: View where Value.RawValue == String {
     let title: String
@@ -247,20 +283,22 @@ struct WordSwitch<Value: Hashable & CaseIterable & RawRepresentable>: View where
     var body: some View {
         HStack(spacing: 0) {
             ForEach(Array(Value.allCases), id: \.self) { value in
-                Button(value.rawValue) {
+                Button {
                     withAnimation(reduceMotion ? nil : .snappy(duration: 0.32)) { selection = value }
+                } label: {
+                    Text(value.rawValue)
+                        .fixedSize()
+                        .foregroundStyle(value == selection ? ShaudiTheme.dashboardPrimaryText : ShaudiTheme.dashboardSecondaryText)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 44)
+                        .background {
+                            if value == selection {
+                                Capsule().fill(.white.opacity(0.15)).padding(.vertical, 6).padding(.horizontal, 2)
+                                    .matchedGeometryEffect(id: "thumb", in: thumb)
+                            }
+                        }
+                        .contentShape(Rectangle())
                 }
-                .fixedSize()
-                .foregroundStyle(value == selection ? ShaudiTheme.dashboardPrimaryText : ShaudiTheme.dashboardSecondaryText)
-                .padding(.horizontal, 16)
-                .frame(minHeight: 44)
-                .background {
-                    if value == selection {
-                        Capsule().fill(.white.opacity(0.15)).padding(.vertical, 6).padding(.horizontal, 2)
-                            .matchedGeometryEffect(id: "thumb", in: thumb)
-                    }
-                }
-                .contentShape(Rectangle())
             }
         }
         .buttonStyle(.plain)

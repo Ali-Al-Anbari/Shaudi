@@ -364,6 +364,8 @@ struct SongLine: View {
             .accessibilityHidden(true)
             .onAppear(perform: update)
             .onChange(of: playbackManager.currentPlayableTrack?.id) { update() }
+            // A paused song may have been moved in the player.
+            .onChange(of: isVisible) { update() }
             .task(id: isRunning) {
                 update()
                 while isRunning, !Task.isCancelled {

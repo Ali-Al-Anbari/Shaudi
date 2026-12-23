@@ -14,6 +14,7 @@ struct TrackDetailView: View {
 
     @EnvironmentObject private var playbackManager: PlaybackManager
     @Environment(\.modelContext) private var modelContext
+    @Environment(AppNavigator.self) private var navigator: AppNavigator?
     @Query(sort: \Playlist.dateCreated, order: .reverse) private var playlists: [Playlist]
     @State private var router = SongRouter()
     @State private var isChangingLink = false
@@ -22,8 +23,14 @@ struct TrackDetailView: View {
     private var isCurrent: Bool { playbackManager.isCurrent(track) }
 
     var body: some View {
+        // It may have been deleted on another tab, where this page still stands open.
+        let _ = navigator?.tab
+        if track.isGone { GonePage() } else { page }
+    }
+
+    private var page: some View {
         let title = MusicMetadataText.nameAndDetail(track.displayTitle)
-        CoverPage(name: title.name, light: light) {
+        return CoverPage(name: title.name, light: light) {
             cover
         } details: {
             VStack(alignment: .leading, spacing: 1) {

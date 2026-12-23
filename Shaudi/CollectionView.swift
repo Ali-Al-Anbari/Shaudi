@@ -88,6 +88,8 @@ struct CollectionView: View {
     @State private var isShowingDeleteConfirmation = false
     @AppStorage("shaudi.collection.sortOption") private var sortOption: SortOption = .mostPlayed
     @State private var filterOption: FilterOption = .allSongs
+    /// So a search that was emptied stays empty after a visit to a song's page.
+    @State private var hasAppeared = false
     private let initialSearch: String
 
     init(initialSearch: String = "") {
@@ -109,10 +111,7 @@ struct CollectionView: View {
                         withAnimation(.easeOut(duration: 0.18)) { isSelecting.toggle() }
                         selection.removeAll()
                     }
-                    .font(ShaudiTheme.bodyFont(size: 17).weight(.semibold))
-                    .foregroundStyle(ShaudiTheme.accentText)
-                    .frame(minHeight: 44)
-                    .buttonStyle(.plain)
+                    .buttonStyle(HeadingButtonStyle())
                 }
             }
             .pageRow(bottom: 6)
@@ -127,10 +126,9 @@ struct CollectionView: View {
                 )
                 .pageRow()
             } else {
-                if !(search.isActive && shown.isEmpty) {
-                    arrangement(count: search.isActive ? shown.count : arranged.count)
-                        .pageRow(bottom: 4)
-                }
+                // Stays when nothing is found: a filter may be what hides the song.
+                arrangement(count: search.isActive ? shown.count : arranged.count)
+                    .pageRow(bottom: 4)
 
                 if shown.isEmpty {
                     QuietNote(
@@ -168,7 +166,8 @@ struct CollectionView: View {
         .pageRoom()
         .onAppear {
             viewport.attach(playbackManager)
-            if search.query.isEmpty, !initialSearch.isEmpty { search.query = initialSearch }
+            if !hasAppeared { search.query = initialSearch }
+            hasAppeared = true
             updateSearchIndex()
             search.run()
         }

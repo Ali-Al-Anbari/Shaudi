@@ -48,6 +48,8 @@ final class SearchViewModel: ObservableObject {
     private var nextPageToken: String?
     private var searchedDeeper = false
     private var activeRequestID = UUID()
+    /// The request that is on its way, so Return does not send it a second time.
+    private var sentRequestID: UUID?
     private var searchTask: Task<Void, Never>?
 
     init(
@@ -189,7 +191,7 @@ final class SearchViewModel: ObservableObject {
         guard !newNormalizedQuery.isEmpty, trimmedQuery.count >= 3 else {
             return
         }
-        if newNormalizedQuery == normalizedQuery, hasAnyResults {
+        if newNormalizedQuery == normalizedQuery, hasAnyResults || sentRequestID == activeRequestID {
             return
         }
         normalizedQuery = newNormalizedQuery
@@ -325,6 +327,8 @@ final class SearchViewModel: ObservableObject {
         requestID: UUID
     ) async {
         searchLog("Query started: \(normalizedQuery)")
+        sentRequestID = requestID
+        defer { if sentRequestID == requestID { sentRequestID = nil } }
 
         do {
             // A confident spelling correction replaces the words of this one request; it never adds a request.
@@ -505,7 +509,7 @@ struct SearchView: View {
         .onChange(of: viewModel.results) { _, results in
             if !results.isEmpty { previousResults = Array(viewModel.visibleResults) }
         }
-        .onChange(of: libraryTracks.count) { if ownSearch.isActive { updateOwnSearch() } }
+        .onChange(of: [libraryTracks.count, playlists.count]) { if ownSearch.isActive { updateOwnSearch() } }
         .onChange(of: navigator?.youTubeQuery, initial: true) { _, words in
             guard let words else { return }
             viewModel.query = words
@@ -666,7 +670,7 @@ struct SearchView: View {
                     Button { addToLibrary(result) } label: {
                         Image(systemName: "plus.circle")
                             .font(.title3)
-                            .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                            .foregroundStyle(ShaudiTheme.accentText)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }

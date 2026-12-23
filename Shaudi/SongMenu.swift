@@ -27,9 +27,12 @@ final class SongRouter {
     var sheet: Sheet?
     var isAskingToDelete = false
     private(set) var songToDelete: Track?
+    /// Kept apart, because the question is still drawn while the song is already gone.
+    private(set) var nameToDelete = ""
 
     func askToDelete(_ track: Track) {
         songToDelete = track
+        nameToDelete = track.displayTitle
         isAskingToDelete = true
     }
 }
@@ -103,7 +106,7 @@ private struct SongRoutes: ViewModifier {
                 }
             }
             .alert(
-                "Delete “\(router.songToDelete?.displayTitle ?? "")”?",
+                "Delete “\(router.nameToDelete)”?",
                 isPresented: $router.isAskingToDelete, presenting: router.songToDelete
             ) { track in
                 Button("Delete", role: .destructive) { deleteTrackFromLibrary(track, in: modelContext) }

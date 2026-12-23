@@ -52,3 +52,8 @@ func deleteTrackFromLibrary(_ track: Track, in modelContext: ModelContext) {
 
     modelContext.delete(track)
 }
+
+extension PersistentModel {
+    /// Deleted: nothing of it may be read any more.
+    var isGone: Bool { isDeleted || modelContext == nil }
+}
