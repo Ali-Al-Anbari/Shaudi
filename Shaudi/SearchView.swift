@@ -706,7 +706,7 @@ struct SearchView: View {
                 return RadioSongRef(identity: identity, videoID: result.youtubeVideoID, artworkURL: result.thumbnailURL)
             }
         } label: {
-            SongMenuDots(song: result.title)
+            SongMenuDots(song: result.cleanedTitle)
         }
         .disabled(activeActions.contains(result.youtubeVideoID))
     }

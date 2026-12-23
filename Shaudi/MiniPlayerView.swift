@@ -107,12 +107,12 @@ struct MiniPlayerView: View {
         .accessibilityAction(named: activeStation.map { "Open \($0.displayName) Radio" } ?? "Open station") {
             if let station = activeStation { onOpenStation?(station.id) }
         }
-        .accessibilityAction(named: "Previous track") {
+        .accessibilityAction(named: "Previous song") {
             if playbackManager.hasPreviousTrack {
                 playbackManager.previousTrack()
             }
         }
-        .accessibilityAction(named: "Next track") {
+        .accessibilityAction(named: "Next song") {
             if playbackManager.hasNextTrack {
                 playbackManager.nextTrack()
             }

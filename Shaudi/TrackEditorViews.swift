@@ -108,19 +108,8 @@ struct TrackEditorView: View {
                 .padding(ShaudiTheme.margin)
             }
             .shaudiTitle(title)
-            .onChange(of: youtubeURLText) {
-                metadata = nil
-                previewedURL = nil
-                errorMessage = nil
-
-                if isCreating {
-                    trackTitle = ""
-                }
-            }
             // A complete link is looked up by itself; there is nothing to decide in between.
-            .task(id: parsedYouTubeVideo?.url) {
-                if requiresMetadataFetch, parsedYouTubeVideo != nil { fetchMetadata() }
-            }
+            .task(id: parsedYouTubeVideo?.url) { await lookUp() }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -142,7 +131,7 @@ struct TrackEditorView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text(errorMessage).foregroundStyle(ShaudiTheme.dangerText)
                 if requiresMetadataFetch, parsedYouTubeVideo != nil, !hasCurrentPreview {
-                    Button("Try Again", action: fetchMetadata).buttonStyle(QuietButtonStyle())
+                    Button("Try Again") { Task { await lookUp() } }.buttonStyle(QuietButtonStyle())
                 }
             }
         } else if let metadata, hasCurrentPreview {
@@ -177,43 +166,27 @@ struct TrackEditorView: View {
         }
     }
 
-    private func fetchMetadata() {
-        guard let youtubeVideo = parsedYouTubeVideo else {
-            errorMessage = "This isn’t a link to a YouTube video."
-            return
-        }
-
-        let requestedURL = youtubeVideo.url
-        isLoadingMetadata = true
-        errorMessage = nil
+    private func lookUp() async {
         metadata = nil
         previewedURL = nil
+        errorMessage = nil
+        isLoadingMetadata = false
+        if isCreating { trackTitle = "" }
+        guard requiresMetadataFetch, let video = parsedYouTubeVideo else { return }
 
-        Task {
-            do {
-                let fetchedMetadata = try await metadataClient.metadata(for: youtubeVideo.id)
-                guard parsedYouTubeVideo?.url == requestedURL else {
-                    isLoadingMetadata = false
-                    return
-                }
-
-                metadata = fetchedMetadata
-                previewedURL = requestedURL
-
-                if isCreating {
-                    trackTitle = fetchedMetadata.title
-                }
-            } catch {
-                guard parsedYouTubeVideo?.url == requestedURL else {
-                    isLoadingMetadata = false
-                    return
-                }
-
-                errorMessage = error.localizedDescription
-            }
-
-            isLoadingMetadata = false
+        isLoadingMetadata = true
+        do {
+            let found = try await metadataClient.metadata(for: video.id)
+            // Another link was put in meanwhile; its own look-up shows the progress now.
+            guard !Task.isCancelled, parsedYouTubeVideo?.url == video.url else { return }
+            metadata = found
+            previewedURL = video.url
+            if isCreating { trackTitle = found.title }
+        } catch {
+            guard !Task.isCancelled, parsedYouTubeVideo?.url == video.url else { return }
+            errorMessage = error.localizedDescription
         }
+        isLoadingMetadata = false
     }
 }
 

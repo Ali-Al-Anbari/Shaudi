@@ -159,7 +159,7 @@ struct RadioExplanation: Equatable, Identifiable {
         "lb_radio_artist": "It comes up in ListenBrainz radio for the artist",
         "deezer_radio": "It comes up in Deezer’s radio for the artist",
         "deezer_related": "Deezer lists its artist as related",
-        "rec_graph": "It is often played right after songs like these (Shaudi’s on-device song graph)"
+        "rec_graph": "It is often played right after songs like these"
     ]
 
     static func make(

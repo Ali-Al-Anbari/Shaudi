@@ -196,7 +196,7 @@ struct PlaylistDetailView: View {
                 Button("Rename", systemImage: "pencil") { isShowingRename = true }
                 Button("Change Cover", systemImage: "photo") { isShowingPhotoPicker = true }
                 if playlist.artworkID != nil {
-                    Button("Remove Cover", systemImage: "photo.badge.minus", role: .destructive) {
+                    Button("Remove Cover", systemImage: "minus.circle", role: .destructive) {
                         removePlaylistArtwork()
                     }
                 }
@@ -478,7 +478,7 @@ struct PlaylistDetailView: View {
             withAnimation(.easeInOut(duration: 0.2)) { recommendationResult = remaining }
             if remaining.visibleRecommendations.isEmpty { loadRecommendations() }
         } catch {
-            quickAddErrorMessage = "Song was added, but recommendations could not be saved."
+            quickAddErrorMessage = "The song is in the playlist, but the suggestions couldn’t be saved."
         }
     }
 
