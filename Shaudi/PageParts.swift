@@ -172,6 +172,19 @@ struct SectionTitle: View {
     }
 }
 
+/// Stands where a song's cover will be, or where there is none.
+struct CoverPlaceholder: View {
+    var font = Font.body
+
+    var body: some View {
+        Image(systemName: "music.note")
+            .font(font)
+            .foregroundStyle(ShaudiTheme.accentText)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(ShaudiTheme.dashboardPlaceholder)
+    }
+}
+
 /// Empty, offline, not found, failed: what happened, and the one thing that helps.
 struct QuietNote: View {
     let systemImage: String
@@ -184,7 +197,7 @@ struct QuietNote: View {
         VStack(spacing: 10) {
             Image(systemName: systemImage)
                 .font(.system(size: 34, weight: .light))
-                .foregroundStyle(ShaudiTheme.lavenderText)
+                .foregroundStyle(ShaudiTheme.accentText)
                 .accessibilityHidden(true)
             Text(title)
                 .font(ShaudiTheme.bodyFont(size: 20, relativeTo: .title3).weight(.semibold))
@@ -238,7 +251,7 @@ struct QuietButtonStyle: ButtonStyle {
             .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
             .padding(.horizontal, 18)
             .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: 46)
-            .background(.white.opacity(0.09), in: Capsule())
+            .background(ShaudiTheme.quietGround, in: Capsule())
             .contentShape(Capsule())
             .opacity(isEnabled ? 1 : 0.4)
             .modifier(PressEffect(isPressed: configuration.isPressed))
@@ -294,7 +307,7 @@ struct WordSwitch<Value: Hashable & CaseIterable & RawRepresentable>: View where
                         .frame(minHeight: 44)
                         .background {
                             if value == selection {
-                                Capsule().fill(.white.opacity(0.15)).padding(.vertical, 6).padding(.horizontal, 2)
+                                Capsule().fill(ShaudiTheme.accentText.opacity(0.28)).padding(.vertical, 6).padding(.horizontal, 2)
                                     .matchedGeometryEffect(id: "thumb", in: thumb)
                             }
                         }

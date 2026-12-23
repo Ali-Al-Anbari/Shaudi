@@ -24,11 +24,7 @@ struct AlbumPrint: View {
                     request: request, customCoverID: track?.customCoverID, persistedTrack: track,
                     tier: side > 120 ? .large : .thumbnail, priority: .normal
                 ) {
-                    Image(systemName: "music.note")
-                        .font(.system(size: side * 0.26, weight: .light))
-                        .foregroundStyle(ShaudiTheme.lavenderText)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(ShaudiTheme.dashboardCard)
+                    CoverPlaceholder(font: .system(size: side * 0.26, weight: .light))
                 }
                 .overlay {
                     if let isPlaying {

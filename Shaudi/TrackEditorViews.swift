@@ -289,11 +289,7 @@ struct SongEditorView: View {
                 request: ArtworkLookupRequest(track: track), customCoverID: shouldRemoveCustomCover ? nil : track.customCoverID,
                 persistedTrack: track, tier: .large, priority: .normal
             ) {
-                Image(systemName: "music.note")
-                    .font(.largeTitle)
-                    .foregroundStyle(ShaudiTheme.lavenderText)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(ShaudiTheme.dashboardPlaceholder)
+                CoverPlaceholder(font: .largeTitle)
             }
         }
     }
@@ -362,10 +358,7 @@ struct YouTubeMetadataView: View {
             AsyncImage(url: thumbnailURL) { image in
                 image.resizable().scaledToFill()
             } placeholder: {
-                Image(systemName: "music.note")
-                    .foregroundStyle(ShaudiTheme.lavenderText)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(ShaudiTheme.dashboardPlaceholder)
+                CoverPlaceholder()
             }
             .frame(width: 72, height: 72)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))

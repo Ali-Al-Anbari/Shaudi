@@ -31,7 +31,7 @@ struct LookChoices: View {
             }
             ChoiceRow(title: "Colors") {
                 color("Main", use: "Titles, buttons", selection: $appearance.primaryColor)
-                color("Second", use: "Hearts, notes", selection: $appearance.secondaryColor)
+                color("Second", use: "Love notes", selection: $appearance.secondaryColor)
             }
             ChoiceRow(title: "Icon") { AppIconChoices() }
 

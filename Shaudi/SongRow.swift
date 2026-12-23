@@ -86,10 +86,7 @@ struct SongRowLabel: View {
             SongArtworkView(
                 request: request, customCoverID: customCoverID, persistedTrack: track, tier: .thumbnail, priority: .normal
             ) {
-                Image(systemName: "music.note")
-                    .foregroundStyle(ShaudiTheme.lavenderText)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(ShaudiTheme.dashboardPlaceholder)
+                CoverPlaceholder()
             }
             .frame(width: min(cover, 76), height: min(cover, 76))
             .overlay {

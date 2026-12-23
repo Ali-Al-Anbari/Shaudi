@@ -97,11 +97,7 @@ struct TrackDetailView: View {
                     request: ArtworkLookupRequest(track: track), customCoverID: track.customCoverID, persistedTrack: track,
                     tier: .large, priority: .high
                 ) {
-                    Image(systemName: "music.note")
-                        .font(.system(size: 60, weight: .light))
-                        .foregroundStyle(ShaudiTheme.lavenderText)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(ShaudiTheme.dashboardPlaceholder)
+                    CoverPlaceholder(font: .system(size: 60, weight: .light))
                 }
             }
             .clipped()
@@ -110,7 +106,7 @@ struct TrackDetailView: View {
     private var changes: some View {
         RowCard {
             Button { router.sheet = .edit(track) } label: {
-                CardRow(title: "Name and cover", note: "Title, artist and a picture of your own", verb: "Edit")
+                CardRow(title: "Name and cover", verb: "Edit")
             }
             Button { router.sheet = .trim(track) } label: {
                 CardRow(title: "What plays", note: whatPlays, verb: "Trim")
@@ -135,7 +131,7 @@ struct TrackDetailView: View {
         SectionTitle("Playlists").pageRow(bottom: 4)
         if playlists.isEmpty {
             QuietNote(
-                systemImage: "music.note.list", title: "No playlists yet", message: "Start one with this song.",
+                systemImage: "music.note.list", title: "No playlists yet",
                 actionTitle: "New Playlist"
             ) { router.sheet = .addToPlaylist(track) }
                 .pageRow()
@@ -161,9 +157,6 @@ struct TrackDetailView: View {
         } else {
             text += "Played \(track.playCount.counted("time", "times"))"
             text += track.lastPlayedAt.map { ", most recently \($0.howLongAgo)." } ?? "."
-        }
-        if let refreshed = track.metadataLastRefreshed {
-            text += " Its details came from YouTube on \(refreshed.formatted(date: .long, time: .shortened))."
         }
         return text
     }

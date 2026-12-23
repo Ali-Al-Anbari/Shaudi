@@ -180,8 +180,6 @@ struct ShaudiWrappedView: View {
                 .accessibilityAddTraits(.isHeader)
             Text(summary.periodTitle)
                 .font(ShaudiTheme.bodyFont(size: 23, relativeTo: .title3).weight(.semibold))
-            Text("A little portrait of the music you made time for.")
-                .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
         }
         .multilineTextAlignment(.center)
     }
@@ -201,8 +199,6 @@ struct ShaudiWrappedView: View {
                 if let day = summary.longestDay {
                     Text("\(summary.monthSongs.isEmpty ? "A dot is a month" : "A dot is a day"), larger the more you listened. The longest day was \(day.date.formatted(.dateTime.month(.wide).day())), with \(day.duration.listeningTimeInWords).")
                 }
-                Text("Only the seconds Shaudi recorded while your music was playing are counted. Every count began with confirmed playback in Shaudi.")
-                    .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
             }
             .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
         }
@@ -591,12 +587,12 @@ private struct Flower: View {
             let head = CGPoint(x: size.width / 2, y: radius)
             let foot = CGPoint(x: size.width / 2 + lean, y: size.height)
             let bend = CGPoint(x: size.width / 2 - lean, y: size.height * 0.55)
-            let green = Color(red: 0.42, green: 0.47, blue: 0.40)
+            let stalk = colour.mix(with: ShaudiTheme.dashboardCard, by: 0.45)
 
             var stem = Path()
             stem.move(to: foot)
             stem.addQuadCurve(to: head, control: bend)
-            context.stroke(stem, with: .color(green), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+            context.stroke(stem, with: .color(stalk), style: StrokeStyle(lineWidth: 2, lineCap: .round))
 
             for (place, side) in [(0.3, 1.0), (0.52, -1.0)] {
                 guard let start = stem.trimmedPath(from: 0, to: place).currentPoint else { continue }
@@ -605,7 +601,7 @@ private struct Flower: View {
                 leaf.move(to: start)
                 leaf.addQuadCurve(to: tip, control: CGPoint(x: start.x + side * radius * 0.15, y: start.y - radius * 0.8))
                 leaf.addQuadCurve(to: start, control: CGPoint(x: start.x + side * radius * 0.9, y: start.y - radius * 0.05))
-                context.fill(leaf, with: .color(green.opacity(0.75)))
+                context.fill(leaf, with: .color(stalk.opacity(0.75)))
             }
 
             for ring in 0..<2 {
@@ -621,7 +617,7 @@ private struct Flower: View {
             let core = radius * 0.2
             context.fill(
                 Path(ellipseIn: CGRect(x: head.x - core, y: head.y - core, width: core * 2, height: core * 2)),
-                with: .color(Color(red: 0.93, green: 0.80, blue: 0.55))
+                with: .color(colour.mix(with: .white, by: 0.6))
             )
         }
     }

@@ -134,10 +134,6 @@ struct YouTubePlaylistImportView: View {
                 Button("Look Up Playlist", action: startFetch)
                     .buttonStyle(MainButtonStyle())
                     .disabled(!canStartFetch)
-
-                Text("Links from YouTube and YouTube Music work, also the link of a single video that was opened from a playlist.")
-                    .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
-                    .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
             }
             .padding(ShaudiTheme.margin)
         }
@@ -301,10 +297,7 @@ struct YouTubePlaylistImportView: View {
             AsyncImage(url: item.thumbnailURL) { image in
                 image.resizable().scaledToFill()
             } placeholder: {
-                Image(systemName: "music.note")
-                    .foregroundStyle(ShaudiTheme.lavenderText)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(ShaudiTheme.dashboardPlaceholder)
+                CoverPlaceholder()
             }
             .frame(width: 46, height: 46)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))

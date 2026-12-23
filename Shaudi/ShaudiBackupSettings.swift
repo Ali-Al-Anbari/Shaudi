@@ -198,7 +198,7 @@ struct ShaudiBackupExportSheet: View {
         HStack(spacing: 14) {
             Image(systemName: "music.note.house")
                 .font(.title3)
-                .foregroundStyle(ShaudiTheme.lavenderText)
+                .foregroundStyle(ShaudiTheme.accentText)
                 .frame(width: 56, height: 56)
                 .background(ShaudiTheme.dashboardCard, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .accessibilityHidden(true)

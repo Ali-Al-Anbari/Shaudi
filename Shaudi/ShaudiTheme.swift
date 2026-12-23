@@ -20,7 +20,10 @@ enum ShaudiTheme {
     /// Windows that lie over a page, one step lighter than it.
     static let sheetBackground = Color(red: 0.078, green: 0.068, blue: 0.092)
     static let dashboardCard = Color(red: 0.105, green: 0.095, blue: 0.12)
-    static let dashboardPlaceholder = Color(red: 0.075, green: 0.045, blue: 0.10)
+    /// Where a picture belongs: night with a breath of the listener's first colour.
+    static var dashboardPlaceholder: Color { AppearanceSettings.shared.placeholderColor }
+    /// The ground of a button beside the main one.
+    static var quietGround: Color { accentText.opacity(0.17) }
     static let dashboardPrimaryText = Color(white: 0.96)
     static let dashboardSecondaryText = Color(red: 0.71, green: 0.67, blue: 0.71)
     static let hairline = Color.white.opacity(0.09)
@@ -78,6 +81,12 @@ enum ShaudiTheme {
         guard let (r, g, b) = components(color) else { return .white }
         let l = luminance(r, g, b)
         return 1.05 / (l + 0.05) >= (l + 0.05) / 0.05 ? .white : .black
+    }
+
+    /// Nearly black in the hue of `color`, so white, grey and coloured text all read on it.
+    static func placeholder(_ color: Color) -> Color {
+        guard let (r, g, b) = components(color) else { return dashboardCard }
+        return Color(red: 0.03 + r * 0.075, green: 0.03 + g * 0.075, blue: 0.03 + b * 0.075)
     }
 
     /// A picture's colour as light for a whole page: dimmed until white and grey text stay readable on it.

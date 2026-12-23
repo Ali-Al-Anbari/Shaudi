@@ -68,7 +68,7 @@ struct NowPlayingProgress: View {
     }
 }
 
-/// The sentence every song says: it lights up from the first word to the last while the song plays.
+/// The sentence every song says: it fills with the listener's colour from the first word to the last while the song plays.
 struct LoveLine: View {
     let progress: Double
 
@@ -78,10 +78,10 @@ struct LoveLine: View {
             // At very large text the sentence is wider than the phone; at its full width it pushed the whole deck aside.
             .minimumScaleFactor(0.5)
         words
-            .foregroundStyle(ShaudiTheme.lavenderText.opacity(0.85))
+            .foregroundStyle(.white.opacity(0.5))
             .overlay {
                 words
-                    .foregroundStyle(ShaudiTheme.lavenderText.mix(with: .white, by: 0.55))
+                    .foregroundStyle(ShaudiTheme.accentText)
                     .mask {
                         LinearGradient(
                             stops: [.init(color: .black, location: progress - 0.04), .init(color: .clear, location: progress + 0.04)],

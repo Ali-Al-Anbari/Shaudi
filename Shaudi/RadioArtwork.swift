@@ -225,13 +225,10 @@ struct RadioArtwork: View {
             .modifier(SquareIfNeeded(isSquare: isSquare))
             .overlay {
                 ZStack {
-                    ShaudiTheme.dashboardPlaceholder
                     if let displayedImage {
                         Image(uiImage: displayedImage).resizable().scaledToFill().transition(.opacity)
                     } else {
-                        Image(systemName: "music.note")
-                            .font(.system(size: 26, weight: .light))
-                            .foregroundStyle(ShaudiTheme.accentText.opacity(0.7))
+                        CoverPlaceholder(font: .system(size: 26, weight: .light))
                     }
                 }
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: displayedImage != nil)

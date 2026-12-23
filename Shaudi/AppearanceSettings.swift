@@ -97,6 +97,7 @@ final class AppearanceSettings: ObservableObject {
             save(primaryColor, forKey: Keys.primaryColor)
             primaryTextColor = ShaudiTheme.legible(primaryColor)
             onPrimaryColor = ShaudiTheme.contrasting(primaryColor)
+            placeholderColor = ShaudiTheme.placeholder(primaryColor)
         }
     }
 
@@ -110,6 +111,7 @@ final class AppearanceSettings: ObservableObject {
     /// The two colours as readable text, and the text that reads on the first one. Worked out once per change.
     private(set) var primaryTextColor: Color
     private(set) var onPrimaryColor: Color
+    private(set) var placeholderColor: Color
     private(set) var secondaryTextColor: Color
 
     var loveLettersEnabled: Bool {
@@ -152,6 +154,7 @@ final class AppearanceSettings: ObservableObject {
         secondaryColor = secondary
         primaryTextColor = ShaudiTheme.legible(primary)
         onPrimaryColor = ShaudiTheme.contrasting(primary)
+        placeholderColor = ShaudiTheme.placeholder(primary)
         secondaryTextColor = ShaudiTheme.legible(secondary)
         loveLettersEnabled = defaults.object(forKey: Keys.loveLettersEnabled) as? Bool ?? true
         shuffleEnabled = defaults.object(forKey: Keys.shuffleEnabled) as? Bool ?? false

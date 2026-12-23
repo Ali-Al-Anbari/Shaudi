@@ -177,7 +177,7 @@ struct LyricsPanel: View {
             showsTiming = true
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: "slider.horizontal.3").font(.footnote.weight(.semibold))
+                Image(systemName: "slider.horizontal.3").font(.footnote.weight(.semibold)).foregroundStyle(ShaudiTheme.accentText)
                 Text("Timing").font(ShaudiTheme.bodyFont(size: 15, relativeTo: .footnote).weight(.semibold))
                 if needsAttention || payload.timing.hasUserManualOffset {
                     Circle().fill(ShaudiTheme.accentText).frame(width: 7, height: 7)
@@ -755,7 +755,7 @@ struct LyricsTimingSheet: View {
             controller.nudgeManualOffset(by: delta, forVideoID: videoID)
         } label: {
             VStack(spacing: 4) {
-                Image(systemName: symbol).font(.title2.weight(.semibold)).frame(height: 24)
+                Image(systemName: symbol).font(.title2.weight(.semibold)).frame(height: 24).foregroundStyle(ShaudiTheme.accentText)
                 Text(title).font(ShaudiTheme.bodyFont(size: 17, relativeTo: .body).weight(.semibold))
                 Text(hint)
                     .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote))

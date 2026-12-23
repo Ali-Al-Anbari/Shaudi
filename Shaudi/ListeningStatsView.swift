@@ -113,15 +113,10 @@ struct ListeningStatsView: View {
                     }
                 }
                 .frame(width: 124, height: 108)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Shaudi Wrapped")
-                        .font(ShaudiTheme.scriptFont(size: 30, relativeTo: .title2))
-                        .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
-                    Text("Your listening story, made from real Shaudi history.")
-                        .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .subheadline))
-                        .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-                }
-                .multilineTextAlignment(.leading)
+                Text("Shaudi Wrapped")
+                    .font(ShaudiTheme.scriptFont(size: 30, relativeTo: .title2))
+                    .foregroundStyle(ShaudiTheme.accentText)
+                    .multilineTextAlignment(.leading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 16)
@@ -165,7 +160,7 @@ struct ListeningStatsView: View {
                 SongArtworkView(
                     request: ArtworkLookupRequest(track: first), customCoverID: first.customCoverID, persistedTrack: first,
                     tier: .large, priority: .high
-                ) { ShaudiTheme.dashboardPlaceholder }
+                ) { CoverPlaceholder(font: .largeTitle) }
             } details: {
                 VStack(alignment: .leading, spacing: 2) {
                     if let artist = first.displayArtist, !artist.isEmpty { Text(artist).lineLimit(2) }
