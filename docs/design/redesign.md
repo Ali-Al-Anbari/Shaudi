@@ -8,7 +8,7 @@ December 2026. Base: `0aa695a`. The pictures in `screens/` show the old app on t
 
 1. **The picture is the lamp.** Every page takes its light from its own cover: a playlist, a station, a song, the player.
 2. **Script is for names and titles only**, and then large. Everything else is set in the text font the listener chose.
-3. **Rose answers, lavender speaks.** Rose is for titles, for what can be pressed and for what is playing. Lavender is for love notes, album headings and hearts. Both colours stay the listener's choice.
+3. **Rose answers, lavender speaks.** Rose is for titles, for symbols, for what can be pressed and for what is playing. Lavender is for love notes, hints and album headings. Both colours stay the listener's choice.
 4. **One dark world.** The app stays night when the phone is in light mode.
 5. **Songs are lines, settings and letters lie on cards.** Before, everything was a rounded card of the same weight.
 6. **One quiet voice.** Sentence case for headings, Title Case for commands, "song" instead of "track", "link" instead of "URL". Errors say what happened and what helps.
@@ -32,17 +32,16 @@ The old shelf was a plain list inside a card. The old page squeezed the cover an
 
 ### Library, Collection and search
 
-The Library opens with the banner and its line of the day, continues with the playlist played last, and lists what is played most. It ends signed, with all six love lines. The Collection says in one sentence what is shown and in which order; that sentence opens the choices. One search answers with songs, artists, playlists and stations. The Search tab shows your own songs above YouTube's.
+The Library opens with the picture, which runs on behind the clock, continues with the playlist played last, and lists what is played most. A tap on the title "My Collection" opens all songs. The page ends signed: "Made with love" and a heart. The Collection says in one sentence what is shown and in which order; that sentence opens the choices. One search, in its own tab, answers with your songs, artists, playlists and stations above YouTube's results.
 
 ![Library](screens/library.jpg)
 ![The end of the Library](screens/library-end.jpg)
 ![Collection](screens/collection.jpg)
-![Search in the Library](screens/library-search.jpg)
 ![Search](screens/search.jpg)
 
 ### Player, tray, lyrics and queue
 
-The song that is playing and the five tabs share one tray; the line between them is the song's progress. The player is the cover, its light and three rows of controls. "Hey Shaudi, I LOVE YOU!!" lights up word by word as each song plays. Lyrics keep word timing and now set Arabic on the right. The queue marks the current song and shows its grips.
+The song that is playing and the five tabs share one tray; the line between them is the song's progress. The player is the cover, its light and three rows of controls. "Hey Shaudi, I LOVE YOU!!" fills with the main colour from the first word to the last as each song plays. Lyrics keep word timing and now set Arabic on the right. The queue marks the current song and shows its grips.
 
 ![Player](screens/player.jpg)
 ![Tray](screens/tray.jpg)
@@ -114,7 +113,7 @@ A song has a page of its own. Trimming happens on a strip of tape that shows bot
 
 ## Kept on purpose
 
-- All settings keys and the backup format, the six Library lines, the twelve love letters and their timing, "Hey Shaudi, I LOVE YOU!!", "made with all my love, for you." and Wrapped's personality texts.
+- All settings keys and the backup format, the twelve love letters and their timing, "Hey Shaudi, I LOVE YOU!!", "made with all my love, for you." and Wrapped's personality texts.
 - Fonts, both colours, picture and GIF covers, banner, app icons.
 - The rules from Phases 1 to 4: the player redraws only its progress while a song plays, lyrics only the sung word, long lists are lazy and use small covers, cover downloads wait while a song starts, YouTube is asked once after a pause in typing.
 
@@ -127,13 +126,28 @@ A song has a page of its own. Trimming happens on a strip of tape that shows bot
 - **Library:** a tap on a song queues the rest in the order chosen in My Collection, there also as filtered. Before, it was always newest first. A to Z goes by the title on screen.
 - **Playlist suggestions:** "Find More" adds up to five songs below the ones shown. Before, the button never appeared.
 - **Listening stats:** the totals include what Radio and Search played.
-- **The heart line:** "♡" is drawn as three loose hearts, so it is not taken for a Like button.
+- **Library:** the search button, the line of the day and the love lines at the end are gone. The Search tab finds everything the Library's own search found.
 - **History and Wrapped:** a tap on a song plays it.
 - **Settings:** the two resets for suggestions are one, and an export starts at once.
 
+## The refinement pass
+
+Less to read, clear pictures, and the listener's colours everywhere.
+
+- **Words:** a page no longer explains what its title, symbol or button already says. Gone are, among others, the lines under My Collection, under the Radio station played last, in the empty Search, under the sliders in Fine tuning (VoiceOver still speaks them) and on Wrapped's cover. Song counts, lengths, seeds, errors, warnings and instructions that cannot be guessed stay. Settings are as they were.
+- **Pictures:** nothing darkens the top of the Library picture or of a large cover any more; the fades below stay. From iOS 26 on, the clock and the round glass buttons turn dark on a bright picture and light on a dark one. Before iOS 26 only the two upper corners are shaded.
+- **Colours:** Main now colours every symbol: the search glass, the notes in empty covers, empty pages, the timing controls. Quiet buttons, switches and empty covers carry a breath of it. The pressed flowers in Wrapped are drawn from the two colours alone. Neutral on purpose: song titles, artists, the skip buttons, and shuffle and repeat while they are off. Red and orange still mean danger and warning.
+
+![A bright and a dark picture](screens/polish-pictures.jpg)
+![A bright and a dark cover](screens/polish-covers.jpg)
+![Three pairs of colours](screens/polish-colors.jpg)
+![Radio, a station and the player in orange and teal](screens/polish-orange.jpg)
+![Search in green](screens/polish-green.jpg)
+
 ## Checked
 
-- 878 automatic tests pass (one of them after its expected wording was updated), 13 are skipped because they need the internet, a phone or picture rendering.
+- After the refinement pass, the 193 tests of the parts it touched ran: 178 pass, 15 are skipped, none fails. The Release build succeeds.
+- At the redesign itself, 878 automatic tests passed (one of them after its expected wording was updated), 13 were skipped because they need the internet, a phone or picture rendering.
 - Every page was opened and used in the Simulator: iPhone 16 Plus upright and partly in landscape, iPhone SE (3rd generation), very large text, light mode, Reduce Motion, an empty Library, Arabic names and lyrics.
 - Two independent reviews of the finished app (design, code) and one check of every old function against the new app. What they found and what held up was corrected.
 
