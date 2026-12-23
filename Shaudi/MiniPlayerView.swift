@@ -37,6 +37,8 @@ struct MiniPlayerView: View {
         self.onOpen = onOpen
         self.onOpenStation = onOpenStation
     }
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var dragAxis: DragAxis?
     @State private var horizontalOffset: CGFloat = 0
     @State private var isGestureSettling = false
@@ -184,6 +186,8 @@ struct MiniPlayerView: View {
                 title(content.title)
                     .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
                     .lineLimit(1)
+                    // With very large text little of a name would be left; there it may shrink a bit first.
+                    .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 0.6 : 1)
 
                 if showsFailure {
                     Text("Couldn’t play this song")
