@@ -680,12 +680,15 @@ struct SearchView: View {
 
             Divider()
 
-            RadioSongMenuItems {
-                let query = viewModel.trimmedQuery
-                let identity = await RadioLauncher.identity(for: result, query: query)
-                guard !identity.artist.isEmpty, !identity.title.isEmpty else { return nil }
-                return RadioSongRef(identity: identity, videoID: result.youtubeVideoID, artworkURL: result.thumbnailURL)
-            }
+            RadioSongMenuItems(
+                resolve: {
+                    let query = viewModel.trimmedQuery
+                    let identity = await RadioLauncher.identity(for: result, query: query)
+                    guard !identity.artist.isEmpty, !identity.title.isEmpty else { return nil }
+                    return RadioSongRef(identity: identity, videoID: result.youtubeVideoID, artworkURL: result.thumbnailURL)
+                },
+                identity: { SongIdentity(artist: result.cleanedArtist, title: result.cleanedTitle) }
+            )
         } label: {
             SongMenuDots(song: result.cleanedTitle)
         }

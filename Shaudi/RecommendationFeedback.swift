@@ -55,8 +55,25 @@ struct RecommendationFeedbackSnapshot: Codable, Equatable {
         moreLikeSongs.isEmpty && lessLikeSongs.isEmpty && excludedArtists.isEmpty
     }
 
+    /// Also true when an excluded artist shares the credit: "Lead feat. Guest" is by both.
     func isArtistExcluded(_ artist: String) -> Bool {
-        excludedArtists[artistKey(artist)] != nil
+        !excludedKeys(in: artist).isEmpty
+    }
+
+    private func excludedKeys(in credit: String) -> [String] {
+        guard !excludedArtists.isEmpty else { return [] }
+        let parsed = RecommendationEngine.parseArtistCredit(credit)
+        // "and" and "with" are left alone: they are part of too many names.
+        let isList = credit.contains { "&,،".contains($0) }
+        return Set(([credit] + parsed.explicitArtists + (isList ? parsed.fallbackArtists : [])).map(artistKey))
+            .filter { excludedArtists[$0] != nil }
+    }
+
+    /// Who is meant when a song's artist is excluded: the first of several, but a band's whole name.
+    static func artistToExclude(from credit: String) -> String {
+        let parsed = RecommendationEngine.parseArtistCredit(credit)
+        if parsed.isExplicitCollaboration { return parsed.explicitArtists[0] }
+        return credit.contains("&") ? credit : RecommendationEngine.leadArtist(credit)
     }
 
     func allowsAutomaticRecommendation(_ identity: SongIdentity) -> Bool {
@@ -100,7 +117,9 @@ struct RecommendationFeedbackSnapshot: Codable, Equatable {
     }
 
     mutating func removeExcludedArtist(_ artist: String) {
-        excludedArtists.removeValue(forKey: artistKey(artist))
+        if excludedArtists.removeValue(forKey: artistKey(artist)) == nil {
+            for key in excludedKeys(in: artist) { excludedArtists.removeValue(forKey: key) }
+        }
     }
 
     mutating func clearExcludedArtists() {
@@ -177,7 +196,12 @@ final class RecommendationFeedbackStore: ObservableObject {
     }
 
     func record(_ action: RecommendationFeedbackAction, identity: SongIdentity) {
-        snapshot.record(action, identity: identity)
+        if action == .dontRecommendArtist {
+            let artist = RecommendationFeedbackSnapshot.artistToExclude(from: identity.artist)
+            snapshot.record(action, identity: SongIdentity(artist: artist, title: identity.title))
+        } else {
+            snapshot.record(action, identity: identity)
+        }
         persist()
     }
 

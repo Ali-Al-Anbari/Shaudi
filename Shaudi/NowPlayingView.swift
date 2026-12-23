@@ -286,6 +286,7 @@ struct NowPlayingView: View {
                     }
                     RadioSongMenuItems(
                         resolve: { playbackManager.radioSong(for: playable, source: playbackManager.currentTrack) },
+                        identity: { playbackManager.radioSong(for: playable, source: playbackManager.currentTrack)?.identity },
                         includesExclusions: true
                     )
 

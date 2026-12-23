@@ -177,12 +177,15 @@ private struct SuggestionRow: View {
                 QueueMenuItems { TrackPersistence.transientTrack(for: item) }
                 Button("Add to Playlist", systemImage: "text.badge.plus", action: onAddToPlaylist)
                 Divider()
-                RadioSongMenuItems {
-                    RadioSongRef(
-                        identity: item.songIdentity, videoID: item.youtubeResult.youtubeVideoID,
-                        artworkURL: item.youtubeResult.thumbnailURL
-                    )
-                }
+                RadioSongMenuItems(
+                    resolve: {
+                        RadioSongRef(
+                            identity: item.songIdentity, videoID: item.youtubeResult.youtubeVideoID,
+                            artworkURL: item.youtubeResult.thumbnailURL
+                        )
+                    },
+                    identity: { item.songIdentity }
+                )
                 Divider()
                 Button("Not for This Playlist", systemImage: "hand.thumbsdown", role: .destructive, action: onReject)
             } label: {

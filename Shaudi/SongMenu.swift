@@ -53,7 +53,7 @@ struct SongMenuItems: View {
 
         Divider()
 
-        RadioSongMenuItems { RadioSongRef(track: track) }
+        RadioSongMenuItems(track: track)
 
         Divider()
 

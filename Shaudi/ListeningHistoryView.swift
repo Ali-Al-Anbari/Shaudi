@@ -128,12 +128,15 @@ struct HistorySongRow: View {
                     if let track {
                         SongMenuItems(track: track, router: router)
                     } else {
-                        RadioSongMenuItems {
-                            RadioSongRef(
-                                identity: ListeningHistoryStats.identity(for: entry), videoID: entry.youtubeVideoID,
-                                artworkURL: entry.artworkURL
-                            )
-                        }
+                        RadioSongMenuItems(
+                            resolve: {
+                                RadioSongRef(
+                                    identity: ListeningHistoryStats.identity(for: entry), videoID: entry.youtubeVideoID,
+                                    artworkURL: entry.artworkURL
+                                )
+                            },
+                            identity: { ListeningHistoryStats.identity(for: entry) }
+                        )
                     }
                 } label: {
                     SongMenuDots(song: entry.canonicalTitle)

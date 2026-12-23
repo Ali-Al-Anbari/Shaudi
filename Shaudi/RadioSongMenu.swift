@@ -12,6 +12,8 @@ import SwiftUI
 /// to build and a search result can look its identity up first.
 struct RadioSongMenuItems: View {
     let resolve: () async -> RadioSongRef?
+    /// Who sings it, as far as is known without looking anything up.
+    let identity: () -> SongIdentity?
     /// Offered where a song is already part of what a station is playing (Now Playing, Queue).
     var includesExclusions = false
 
@@ -62,6 +64,8 @@ struct RadioSongMenuItems: View {
                 }
             }
         }
+
+        NeverShowArtistButton(identity: identity)
     }
 
     private func run(_ action: @escaping @MainActor (RadioSongRef) -> Void) {
@@ -71,6 +75,37 @@ struct RadioSongMenuItems: View {
                 return
             }
             action(song)
+        }
+    }
+}
+
+extension RadioSongMenuItems {
+    /// For a saved song.
+    init(track: Track) {
+        self.init(resolve: { RadioSongRef(track: track) }, identity: { RadioSongRef(track: track)?.identity })
+    }
+}
+
+/// Keeps an artist out of everything Shaudi picks by itself: the automatic queue, every station, playlist suggestions.
+/// The listener's own songs, searches and queue stay. Settings lists these artists under Suggestions.
+private struct NeverShowArtistButton: View {
+    let identity: () -> SongIdentity?
+    @EnvironmentObject private var playbackManager: PlaybackManager
+    @ObservedObject private var feedback = RecommendationFeedbackStore.shared
+
+    var body: some View {
+        if let identity = identity(), !identity.artist.isEmpty {
+            if feedback.snapshot.isArtistExcluded(identity.artist) {
+                Button("Allow This Artist Again", systemImage: "person.crop.circle.badge.checkmark") {
+                    feedback.removeExcludedArtist(identity.artist)
+                    RadioStationStore.shared.notice = "\(RecommendationFeedbackSnapshot.artistToExclude(from: identity.artist)) may be suggested again"
+                }
+            } else {
+                Button("Never Show This Artist", systemImage: "person.crop.circle.badge.xmark", role: .destructive) {
+                    playbackManager.recordRecommendationFeedback(.dontRecommendArtist, for: identity)
+                    RadioStationStore.shared.notice = "\(RecommendationFeedbackSnapshot.artistToExclude(from: identity.artist)) won’t be suggested any more"
+                }
+            }
         }
     }
 }

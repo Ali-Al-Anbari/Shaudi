@@ -117,7 +117,7 @@ struct QueueView: View {
             }
             if let song {
                 Divider()
-                RadioSongMenuItems(resolve: { song }, includesExclusions: true)
+                RadioSongMenuItems(resolve: { song }, identity: { song.identity }, includesExclusions: true)
             }
             if let remove {
                 Divider()
@@ -161,12 +161,6 @@ struct RecommendationFeedbackButtons: View {
             action(.lessLikeThis)
         } label: {
             Label("Less Like This", systemImage: "hand.thumbsdown")
-        }
-
-        Button(role: .destructive) {
-            action(.dontRecommendArtist)
-        } label: {
-            Label("Don’t Recommend This Artist", systemImage: "person.crop.circle.badge.xmark")
         }
     }
 }

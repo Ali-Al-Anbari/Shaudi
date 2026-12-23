@@ -62,6 +62,52 @@ final class RecommendationFeedbackTests: XCTestCase {
         XCTAssertTrue(reloaded.snapshot.isArtistExcluded("LANA DEL REY"))
     }
 
+    func testBlockedArtistIsRecognisedInSharedCredits() {
+        let store = makeStore()
+        store.record(.dontRecommendArtist, identity: SongIdentity(artist: "Drake feat. Rihanna", title: "Too Good"))
+        XCTAssertEqual(store.snapshot.excludedArtistNames, ["Drake"])
+
+        let reloaded = makeStore()
+        for credit in ["Drake", "Drake feat. 21 Savage", "Rihanna ft. Drake", "Future & Drake", "Lil Wayne, Drake"] {
+            XCTAssertFalse(reloaded.snapshot.allowsAutomaticRecommendation(SongIdentity(artist: credit, title: "Song")), credit)
+        }
+        for credit in ["Rihanna", "Nick Drake", "Drake Bell"] {
+            XCTAssertTrue(reloaded.snapshot.allowsAutomaticRecommendation(SongIdentity(artist: credit, title: "Song")), credit)
+        }
+
+        reloaded.removeExcludedArtist("Rihanna ft. Drake")
+        XCTAssertTrue(makeStore().snapshot.isEmpty)
+    }
+
+    func testBlockingABandKeepsItsWholeName() {
+        let store = makeStore()
+        for name in ["Simon & Garfunkel", "Earth, Wind & Fire", "Tyler, The Creator", "Iron and Wine"] {
+            store.record(.dontRecommendArtist, identity: SongIdentity(artist: name, title: "Song"))
+            XCTAssertTrue(store.snapshot.excludedArtistNames.contains(name), name)
+            XCTAssertTrue(store.snapshot.isArtistExcluded(name), name)
+        }
+        XCTAssertFalse(store.snapshot.isArtistExcluded("Paul Simon"))
+    }
+
+    func testBlockedArtistLeavesTheAutomaticQueueAsAGuestToo() {
+        let current = makeTrack(id: "current", artist: "Current Artist")
+        let guest = makeTrack(id: "guest", artist: "Someone")
+        let other = makeTrack(id: "other", artist: "Other Artist")
+        let manager = PlaybackManager()
+        manager.seedRecommendationQueueForTesting(
+            tracks: [current, guest, other], currentIndex: 0, manualQueueCount: 0,
+            identitiesByVideoID: [
+                "guest": SongIdentity(artist: "Someone feat. Blocked Artist", title: "Guest Song"),
+                "other": SongIdentity(artist: "Other Artist", title: "Other Song")
+            ]
+        )
+
+        // Chosen from any song's menu, also one that is not in the queue.
+        manager.recordRecommendationFeedback(.dontRecommendArtist, for: SongIdentity(artist: "Blocked Artist", title: "Library Song"))
+
+        XCTAssertEqual(manager.upcomingQueueTracks.map(\.youtubeVideoID), ["other"])
+    }
+
     func testBlockedArtistIsRejectedBeforeYouTubeResolution() async throws {
         let store = makeStore()
         let identity = SongIdentity(artist: "Blocked Artist", title: "Song")

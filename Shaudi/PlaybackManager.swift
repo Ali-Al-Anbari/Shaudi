@@ -1779,9 +1779,8 @@ final class PlaybackManager: ObservableObject {
             removeUpcomingAutomaticRecommendations { $0 == identity }
         case .dontRecommendArtist:
             learnTaste(.lessLikeThis, for: identity)
-            removeUpcomingAutomaticRecommendations {
-                SongNormalization.text($0.artist) == SongNormalization.text(identity.artist)
-            }
+            let feedback = recommendationFeedbackStore.snapshot
+            removeUpcomingAutomaticRecommendations { feedback.isArtistExcluded($0.artist) }
         }
     }
 

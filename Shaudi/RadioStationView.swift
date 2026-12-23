@@ -194,7 +194,7 @@ struct RadioStationView: View {
                 ) {
                     play(station, resume: false, from: reference)
                 } menu: {
-                    RadioSongMenuItems(resolve: { reference }, includesExclusions: true)
+                    RadioSongMenuItems(resolve: { reference }, identity: { reference.identity }, includesExclusions: true)
                 }
                 .pageRow()
             }

@@ -75,7 +75,7 @@ struct TrackDetailView: View {
 
                 Divider()
 
-                RadioSongMenuItems { RadioSongRef(track: track) }
+                RadioSongMenuItems(track: track)
 
                 if isCurrent {
                     Divider()

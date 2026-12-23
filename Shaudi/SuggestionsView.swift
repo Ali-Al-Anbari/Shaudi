@@ -114,7 +114,7 @@ struct SuggestionsView: View {
         SectionTitle("Artists to leave out")
             .padding(.top, 34)
         if artists.isEmpty {
-            Text("None. When Shaudi queues a song by someone you don’t want to hear, its menu has “Don’t Recommend This Artist”.")
+            Text("None. “Never Show This Artist” in a song’s menu keeps an artist out of suggestions, stations and what plays next.")
                 .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
                 .padding(.top, 4)
         } else {
