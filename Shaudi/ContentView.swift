@@ -127,7 +127,9 @@ struct ContentView: View {
             .tabViewStyle(.page(indexDisplayMode: .never))
             .environment(navigator)
             // Pages run on behind the clock, the notch and the bars instead of being cut off beside them.
-            .ignoresSafeArea(.container)
+            // The keyboard too: each page makes room for it itself. If this did as well, the pages would slide up under
+            // the Dynamic Island.
+            .ignoresSafeArea()
 
             bars
 
