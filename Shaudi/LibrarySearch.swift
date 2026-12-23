@@ -177,7 +177,6 @@ struct SearchField: View {
     @Binding var text: String
     let prompt: String
     var startsFocused = false
-    var onFocus: () -> Void = {}
     var onSubmit: () -> Void = {}
     @FocusState private var focused: Bool
     @State private var hasAppeared = false
@@ -186,7 +185,7 @@ struct SearchField: View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
                 .font(.body.weight(.semibold))
-                .foregroundStyle(focused || !text.isEmpty ? ShaudiTheme.accentText : ShaudiTheme.dashboardSecondaryText)
+                .foregroundStyle(ShaudiTheme.accentText)
                 .accessibilityHidden(true)
             TextField(prompt, text: $text, prompt: Text(prompt).foregroundStyle(ShaudiTheme.dashboardSecondaryText))
                 .font(ShaudiTheme.bodyFont(size: 17, relativeTo: .body))
@@ -214,7 +213,6 @@ struct SearchField: View {
             hasAppeared = true
         }
         .animation(.easeOut(duration: 0.15), value: focused)
-        .onChange(of: focused) { _, isFocused in if isFocused { onFocus() } }
     }
 }
 
@@ -222,82 +220,43 @@ struct SearchField: View {
 struct LibrarySearchField: View {
     @ObservedObject var model: LocalSearchModel
     var prompt = "Songs, artists, playlists, stations"
-    var startsFocused = false
-    var onFocus: () -> Void = {}
 
     var body: some View {
-        SearchField(text: $model.query, prompt: prompt, startsFocused: startsFocused, onFocus: onFocus)
+        SearchField(text: $model.query, prompt: prompt)
             .onChange(of: model.query) { model.run() }
     }
 }
 
+/// The best few of what the listener already has, above YouTube's answers; the rest unfolds.
 struct LibrarySearchResults: View {
     @ObservedObject var model: LocalSearchModel
     let tracks: [Track]
     let playlists: [Playlist]
-    /// Only the best few, under one heading: how they appear above YouTube's answers.
-    var isSummary = false
-    @Environment(AppNavigator.self) private var navigator: AppNavigator?
     @EnvironmentObject private var playbackManager: PlaybackManager
     @ObservedObject private var radio = RadioStationStore.shared
     @State private var router = SongRouter()
-    @State private var expanded: Set<String> = []
-
-    private var orderedKinds: [SearchRef.Kind] {
-        SearchRef.Kind.allCases
-            .filter { !(model.results[$0] ?? []).isEmpty }
-            .sorted { (model.results[$0]?.first?.score ?? 0, -$0.rawValue) > (model.results[$1]?.first?.score ?? 0, -$1.rawValue) }
-    }
+    @State private var isExpanded = false
+    private let preview = 3
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 26) {
-            if isSummary {
-                let best = orderedKinds.flatMap { model.results[$0] ?? [] }.sorted { $0.score > $1.score }
-                if !best.isEmpty { section("In your Library", best, preview: 3) }
-            } else {
-                if model.isEmpty, model.resultsQuery == model.trimmed {
-                    QuietNote(
-                        systemImage: "magnifyingglass",
-                        title: "“\(model.trimmed)” isn’t in your Library",
-                        message: "You can look for it on YouTube and save it from there.",
-                        actionTitle: navigator == nil ? nil : "Search YouTube"
-                    ) { navigator?.searchYouTube(for: model.trimmed) }
+        let hits = SearchRef.Kind.allCases.flatMap { model.results[$0] ?? [] }.sorted { $0.score > $1.score }
+        VStack(alignment: .leading, spacing: 0) {
+            if !hits.isEmpty {
+                HStack {
+                    SectionTitle("In your Library")
+                    Spacer()
+                    if hits.count > preview {
+                        Button(isExpanded ? "Show less" : "Show all \(hits.count)") {
+                            withAnimation(.easeOut(duration: 0.2)) { isExpanded.toggle() }
+                        }
+                        .buttonStyle(HeadingButtonStyle())
+                    }
                 }
-                ForEach(orderedKinds, id: \.rawValue) { kind in
-                    section(Self.title(kind), model.results[kind] ?? [], preview: 4)
-                }
+                ForEach(isExpanded ? hits : Array(hits.prefix(preview)), id: \.ref) { row($0) }
             }
         }
         .animation(.easeOut(duration: 0.18), value: model.resultsQuery)
         .songRoutes(router, origin: .library) { tracks }
-    }
-
-    private func section(_ title: String, _ hits: [SearchHit], preview: Int) -> some View {
-        let isExpanded = expanded.contains(title)
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                SectionTitle(title)
-                Spacer()
-                if hits.count > preview {
-                    Button(isExpanded ? "Show less" : "Show all \(hits.count)") {
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            if isExpanded { expanded.remove(title) } else { expanded.insert(title) }
-                        }
-                    }
-                    .buttonStyle(HeadingButtonStyle())
-                }
-            }
-            ForEach(isExpanded ? hits : Array(hits.prefix(preview)), id: \.ref) { row($0) }
-        }
-    }
-
-    static func title(_ kind: SearchRef.Kind) -> String {
-        switch kind {
-        case .artist: "Artists"
-        case .song: "Songs"
-        case .playlist: "Playlists"
-        case .station: "Radio"
-        }
     }
 
     @ViewBuilder
@@ -385,7 +344,7 @@ struct LibrarySearchResults: View {
 
     private var placeholder: some View {
         Image(systemName: "person.fill")
-            .foregroundStyle(ShaudiTheme.lavenderText)
+            .foregroundStyle(ShaudiTheme.accentText)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(ShaudiTheme.dashboardPlaceholder)
     }

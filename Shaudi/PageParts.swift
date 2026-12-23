@@ -33,13 +33,15 @@ extension View {
         scrollContentBackground(.hidden).modifier(PageRoom(light: light, drawsLight: true))
     }
 
-    /// The same for a page that brings its own light.
-    func clockFade() -> some View { modifier(PageRoom(light: nil, drawsLight: false)) }
+    /// The same for a page that brings its own light. Its picture passes clear behind the clock for the first `picture`
+    /// points; the fade comes with the songs.
+    func clockFade(after picture: CGFloat, light: Color) -> some View {
+        modifier(PageRoom(light: light, drawsLight: false, picture: picture))
+    }
 
     /// Ends a page above the tray instead of behind it, keeps it beside the notch in landscape, lets it know when it is
     /// out of sight, and answers a second tap on the open tab. Every page inside a tab needs this or one of the two above.
-    /// `goBack` is for a first page that has something of its own to close.
-    func clearsTray(goBack: (() -> Void)? = nil) -> some View { modifier(TrayClearance(goBack: goBack)) }
+    func clearsTray() -> some View { modifier(TrayClearance()) }
 }
 
 /// Stands in for a page whose playlist or song has been deleted, and closes it once its tab is in sight: closing it
@@ -58,7 +60,6 @@ struct GonePage: View {
 }
 
 private struct TrayClearance: ViewModifier {
-    let goBack: (() -> Void)?
     @Environment(AppNavigator.self) private var navigator: AppNavigator?
     @Environment(\.rootTab) private var tab
     @Environment(\.isPresented) private var isAboveAnother
@@ -80,8 +81,6 @@ private struct TrayClearance: ViewModifier {
                     guard tab == navigator?.tab else { return }
                     if isAboveAnother {
                         dismiss()
-                    } else if !isCovered, let goBack {
-                        goBack()
                     } else if !isCovered {
                         withAnimation(reduceMotion ? nil : .default) { page.scrollTo(PageTop.id, anchor: .top) }
                     }
@@ -95,6 +94,7 @@ private struct TrayClearance: ViewModifier {
 private struct PageRoom: ViewModifier {
     let light: Color?
     let drawsLight: Bool
+    var picture: CGFloat = 0
     /// The first stretch of scrolling, in coarse steps: the light goes down with the title, and the fade behind the clock
     /// comes up. Further on nothing here changes any more.
     @State private var offset: CGFloat = 0
@@ -102,13 +102,19 @@ private struct PageRoom: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onScrollGeometryChange(for: CGFloat.self) {
-                (min(max($0.contentOffset.y + $0.contentInsets.top, 0), 160) / 8).rounded() * 8
+                (min(max($0.contentOffset.y + $0.contentInsets.top, 0), picture + 160) / 8).rounded() * 8
             } action: { _, value in offset = value }
             .clearsTray()
             .background {
                 if drawsLight { PageBackground(light: light, strength: 1 - offset / 160) }
             }
-            .overlay(alignment: .top) { TopFade(strength: min(1, offset / 24)) }
+            .overlay(alignment: .top) {
+                let past = offset - picture
+                ZStack(alignment: .top) {
+                    if #unavailable(iOS 26), picture > 0, let light { CornerShade(color: light).opacity(past < 0 ? 1 : 0) }
+                    TopFade(strength: min(1, max(0, past / 24)))
+                }
+            }
     }
 }
 

@@ -54,6 +54,7 @@ struct CoverPage<Cover: View, Details: View, Controls: View, BarButton: View, Ro
             if scroll.isPastName != isPastName { scroll.isPastName = isPastName }
         }
         .clearsTray()
+        .modifier(ClearUpperEdge())
         .ignoresSafeArea(.container, edges: .top)
         .onGeometryChange(for: CGSize.self) { proxy in
             CGSize(
@@ -65,11 +66,18 @@ struct CoverPage<Cover: View, Details: View, Controls: View, BarButton: View, Ro
             CoverLight(color: light, height: isLandscape ? 360 : max(coverHeight * 2, size.height * 0.6), scroll: scroll)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.5), value: light)
         }
-        .overlay(alignment: .top) { TopFade(strength: scroll.isPastName ? 1 : 0.5) }
+        .overlay(alignment: .top) {
+            let showsPicture = hasCover && !isLandscape && !scroll.isPastName
+            ZStack(alignment: .top) {
+                TopFade(strength: scroll.isPastName ? 1 : 0.5).opacity(showsPicture ? 0 : 1)
+                // From iOS 26 on, the clock and the buttons turn dark or light by themselves, as the picture behind them asks.
+                if #unavailable(iOS 26) { CornerShade(color: light, reach: 2.8).opacity(showsPicture ? 1 : 0) }
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: showsPicture)
+        }
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Text(name)
@@ -135,18 +143,30 @@ struct CoverPage<Cover: View, Details: View, Controls: View, BarButton: View, Ro
                 let pull = max(0, proxy.frame(in: .scrollView).minY)
                 return content.scaleEffect(1 + pull / max(1, proxy.size.height), anchor: .bottom)
             }
-            // Night reaches down over the top, so a white cover does not glare behind the clock and the buttons.
-            .overlay {
-                LinearGradient(
-                    stops: [
-                        .init(color: ShaudiTheme.dashboardBackground.opacity(0.6), location: 0),
-                        .init(color: ShaudiTheme.dashboardBackground.opacity(0.2), location: 0.45)
-                    ],
-                    startPoint: .top, endPoint: .bottom
-                )
-            }
             .padding(.horizontal, -ShaudiTheme.margin)
             .accessibilityHidden(true)
+    }
+}
+
+/// The system blurs whatever scrolls under the bar, which would veil the top of every picture.
+struct ClearUpperEdge: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) { content.scrollEdgeEffectHidden(true, for: .top) } else { content }
+    }
+}
+
+/// For a page with a picture at the top and no buttons above it. From iOS 26 on, a bar that is there but empty takes no room
+/// and lets the clock turn dark or light as the picture behind it asks.
+struct EmptyBarOverPicture: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content
+                .modifier(ClearUpperEdge())
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+        } else {
+            content.toolbarVisibility(.hidden, for: .navigationBar)
+        }
     }
 }
 
@@ -192,6 +212,41 @@ private struct CoverLight: View {
             }
             .clipped()
             .ignoresSafeArea()
+    }
+}
+
+/// Before iOS 26 the clock is always white. It and the battery stand on a picture's two upper corners; only these darken, as
+/// in an old photograph and in the page's own colour.
+struct CornerShade: View {
+    let color: Color
+    /// How far down it goes, in heights of the clock's strip.
+    var reach = 1.7
+
+    var body: some View {
+        GeometryReader { proxy in
+            HStack(spacing: 0) {
+                corner(.topLeading)
+                Spacer(minLength: 0)
+                corner(.topTrailing)
+            }
+            .frame(height: proxy.safeAreaInsets.top * reach)
+            .ignoresSafeArea(edges: .top)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func corner(_ corner: UnitPoint) -> some View {
+        // Darker than the page, so it cannot be seen at all on a dark picture.
+        let shade = color.mix(with: .black, by: 0.65)
+        return EllipticalGradient(
+            stops: [
+                .init(color: shade.opacity(0.62), location: 0), .init(color: shade.opacity(0.5), location: 0.4),
+                .init(color: shade.opacity(0.14), location: 0.75), .init(color: shade.opacity(0), location: 1)
+            ],
+            center: corner, startRadiusFraction: 0, endRadiusFraction: 1
+        )
+        .frame(width: 176)
     }
 }
 

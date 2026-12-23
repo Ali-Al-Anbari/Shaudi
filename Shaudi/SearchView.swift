@@ -427,7 +427,6 @@ final class SearchViewModel: ObservableObject {
 /// One search for everything: what the listener already has answers with the first letter, YouTube follows.
 struct SearchView: View {
     @Environment(\.modelContext) private var modelContext
-    @Environment(AppNavigator.self) private var navigator: AppNavigator?
     @EnvironmentObject private var playbackManager: PlaybackManager
     @EnvironmentObject private var appearanceSettings: AppearanceSettings
 
@@ -471,12 +470,11 @@ struct SearchView: View {
                     if viewModel.trimmedQuery.isEmpty {
                         QuietNote(
                             systemImage: "music.note",
-                            title: "What would you like to hear?",
-                            message: "A song, an artist, or a line you remember. What you save waits in your Library."
+                            title: "What would you like to hear?"
                         )
                         .padding(.top, 40)
                     } else {
-                        LibrarySearchResults(model: ownSearch, tracks: libraryTracks, playlists: playlists, isSummary: true)
+                        LibrarySearchResults(model: ownSearch, tracks: libraryTracks, playlists: playlists)
                             .padding(.top, 20)
                         VStack(alignment: .leading, spacing: 0) { youTubeSection }
                             .padding(.top, ownSearch.isEmpty ? 0 : 26)
@@ -510,11 +508,6 @@ struct SearchView: View {
             if !results.isEmpty { previousResults = Array(viewModel.visibleResults) }
         }
         .onChange(of: [libraryTracks.count, playlists.count]) { if ownSearch.isActive { updateOwnSearch() } }
-        .onChange(of: navigator?.youTubeQuery, initial: true) { _, words in
-            guard let words else { return }
-            viewModel.query = words
-            navigator?.youTubeQuery = nil
-        }
         .onAppear { viewport.attach(playbackManager) }
         .onDisappear { viewport.reset() }
         .alert(

@@ -93,18 +93,11 @@ final class AppNavigator {
     var sideInset: CGFloat = 0
     /// The system's text size, which pages already open would not hear of either.
     var textSize: DynamicTypeSize?
-    /// Words the Library could not find, to be looked for on YouTube. Search takes them over and clears them.
-    var youTubeQuery: String?
     /// Counts taps on the tab that is already open: its pages close, and the first one goes back to its top.
     private(set) var returns = 0
 
     func select(_ chosen: RootTab) {
         if chosen == tab { returns += 1 } else { tab = chosen }
-    }
-
-    func searchYouTube(for words: String) {
-        youTubeQuery = words
-        tab = .search
     }
 }
 

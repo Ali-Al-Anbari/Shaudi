@@ -66,16 +66,6 @@ struct LookPreview: View {
                 )
                 .allowsHitTesting(false)
             }
-            .overlay(alignment: .bottomLeading) {
-                Text(LibraryView.loveMessages[0])
-                    .font(ShaudiTheme.scriptFont(size: 32, relativeTo: .title))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .padding(.horizontal, 16)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
             .overlay(alignment: .topTrailing) {
                 Menu {
                     Button("Choose a Picture or GIF", systemImage: "photo", action: onChoosePicture)
