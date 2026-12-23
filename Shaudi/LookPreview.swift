@@ -49,6 +49,9 @@ struct LookPreview: View {
         .background(LinearGradient(colors: [room, ShaudiTheme.dashboardPlaceholder], startPoint: .center, endPoint: .bottom))
         .clipShape(shape)
         .overlay { shape.strokeBorder(ShaudiTheme.hairline) }
+        // On a phone lying on its side it stays a miniature.
+        .frame(maxWidth: 440)
+        .frame(maxWidth: .infinity)
     }
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 24, style: .continuous) }

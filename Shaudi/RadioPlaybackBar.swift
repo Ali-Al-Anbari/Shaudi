@@ -44,6 +44,7 @@ struct RadioNoticeToast: View {
     @ObservedObject var store: RadioStationStore = .shared
     /// False for the copy under the player, so a confirmation is shown and spoken only once.
     var isActive = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown: String?
 
     var body: some View {
@@ -56,7 +57,7 @@ struct RadioNoticeToast: View {
                     .padding(.horizontal, 16).padding(.vertical, 11)
                     .shaudiGlassSurface(in: Capsule(), tint: ShaudiTheme.accent.opacity(0.25))
                     .padding(.horizontal, 24)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                     .accessibilityAddTraits(.updatesFrequently)
             }
         }

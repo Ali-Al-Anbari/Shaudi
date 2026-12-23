@@ -9,6 +9,7 @@ import SwiftUI
 struct LookChoices: View {
     @Bindable private var appearance = AppearanceSettings.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isAskingToReset = false
 
     var body: some View {
@@ -57,14 +58,16 @@ struct LookChoices: View {
                 Text(sample)
                     .font(font)
                     .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
+                    .lineLimit(1)
                 Text(name)
                     .font(ShaudiTheme.bodyFont(size: 13, relativeTo: .caption))
                     .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                    .multilineTextAlignment(.center)
             }
-            .lineLimit(1)
             .minimumScaleFactor(0.7)
             .padding(.horizontal, 6)
-            .frame(maxWidth: .infinity, minHeight: 66)
+            .frame(maxWidth: .infinity, minHeight: 66, maxHeight: .infinity)
             .modifier(ChoiceTile(isChosen: isChosen))
         }
         .buttonStyle(RadioPressStyle())
@@ -86,7 +89,7 @@ struct LookChoices: View {
         }
         .padding(.leading, 14)
         .padding(.trailing, 10)
-        .frame(maxWidth: .infinity, minHeight: 62)
+        .frame(maxWidth: .infinity, minHeight: 62, maxHeight: .infinity)
         .modifier(ChoiceTile(isChosen: false))
     }
 }
@@ -106,7 +109,8 @@ private struct ChoiceRow<Choices: View>: View {
                 .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .subheadline))
                 .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
                 .frame(width: isLarge ? nil : titleWidth, alignment: .leading)
-            HStack(spacing: 10) { choices }
+            // All of them are as high as the highest.
+            HStack(spacing: 10) { choices }.fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
