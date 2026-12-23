@@ -69,6 +69,7 @@ struct CoverPage<Cover: View, Details: View, Controls: View, BarButton: View, Ro
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Text(name)
@@ -100,7 +101,7 @@ struct CoverPage<Cover: View, Details: View, Controls: View, BarButton: View, Ro
                 .padding(.top, 80)
             } else {
                 title
-                    .background { if hasCover { scrim(light) } }
+                    .background { if hasCover { NameScrim(color: light).padding(.horizontal, -ShaudiTheme.margin) } }
                     .frame(maxWidth: .infinity, minHeight: coverHeight, alignment: .bottom)
                     .background { if hasCover { picture } }
             }
@@ -134,22 +135,39 @@ struct CoverPage<Cover: View, Details: View, Controls: View, BarButton: View, Ro
                 let pull = max(0, proxy.frame(in: .scrollView).minY)
                 return content.scaleEffect(1 + pull / max(1, proxy.size.height), anchor: .bottom)
             }
+            // Night reaches down over the top, so a white cover does not glare behind the clock and the buttons.
+            .overlay {
+                LinearGradient(
+                    stops: [
+                        .init(color: ShaudiTheme.dashboardBackground.opacity(0.6), location: 0),
+                        .init(color: ShaudiTheme.dashboardBackground.opacity(0.2), location: 0.45)
+                    ],
+                    startPoint: .top, endPoint: .bottom
+                )
+            }
             .padding(.horizontal, -ShaudiTheme.margin)
             .accessibilityHidden(true)
     }
+}
 
-    /// Belongs to the name, so it reaches as high as the name needs and white letters stay readable even on a white cover.
-    /// It ends in the page's own colour. A plain gradient, not a mask, so a moving cover stays cheap to draw.
-    private func scrim(_ light: Color) -> some View {
-        LinearGradient(
-            stops: [
-                .init(color: light.opacity(0), location: 0), .init(color: light.opacity(0.62), location: 0.42),
-                .init(color: light.opacity(0.9), location: 0.72), .init(color: light, location: 0.96)
-            ],
-            startPoint: .top, endPoint: .bottom
-        )
-        .padding(.top, -110)
-        .padding(.horizontal, -ShaudiTheme.margin)
+/// Lies behind a name written on a picture and belongs to the name, so it reaches as high as the name needs. Dense enough
+/// that lettering in the picture does not run through the name, short enough to leave the rest of the picture clear. Plain
+/// gradients, not a mask, so a moving cover stays cheap to draw.
+struct NameScrim: View {
+    /// The page's own colour, in which the picture ends.
+    let color: Color
+    private let rise: CGFloat = 84
+
+    var body: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [color.opacity(0), color.opacity(0.8)], startPoint: .top, endPoint: .bottom)
+                .frame(height: rise)
+            LinearGradient(
+                stops: [.init(color: color.opacity(0.8), location: 0), .init(color: color, location: 0.7)],
+                startPoint: .top, endPoint: .bottom
+            )
+        }
+        .padding(.top, -rise)
     }
 }
 
@@ -187,7 +205,7 @@ struct TopFade: View {
             LinearGradient(
                 stops: [
                     .init(color: ShaudiTheme.dashboardBackground.opacity(strength), location: 0),
-                    .init(color: ShaudiTheme.dashboardBackground.opacity(strength * 0.85), location: 0.6),
+                    .init(color: ShaudiTheme.dashboardBackground.opacity(strength * 0.96), location: 0.72),
                     .init(color: ShaudiTheme.dashboardBackground.opacity(0), location: 1)
                 ],
                 startPoint: .top, endPoint: .bottom

@@ -75,8 +75,10 @@ struct LoveLine: View {
     var body: some View {
         let words = Text("Hey Shaudi, I LOVE YOU!!")
             .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .footnote).italic())
+            // At very large text the sentence is wider than the phone; at its full width it pushed the whole deck aside.
+            .minimumScaleFactor(0.5)
         words
-            .foregroundStyle(ShaudiTheme.lavenderText.opacity(0.62))
+            .foregroundStyle(ShaudiTheme.lavenderText.opacity(0.85))
             .overlay {
                 words
                     .foregroundStyle(ShaudiTheme.lavenderText.mix(with: .white, by: 0.55))
@@ -88,7 +90,7 @@ struct LoveLine: View {
                     }
                     .accessibilityHidden(true)
             }
-            .fixedSize()
+            .lineLimit(1)
     }
 }
 
@@ -102,6 +104,8 @@ private struct SongPositionLine: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var width: CGFloat = 1
     @State private var startTime: TimeInterval = 0
+    /// Falls back by itself, also when iOS takes the touch away and the gesture never hears of its end.
+    @GestureState private var isDragging = false
 
     private static let accessibilityStep: TimeInterval = 10
 
@@ -129,6 +133,7 @@ private struct SongPositionLine: View {
             .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.7), value: isScrubbing)
             .gesture(
                 DragGesture(minimumDistance: 1)
+                    .updating($isDragging) { _, state, _ in state = true }
                     .onChanged { value in
                         guard length > 0 else { return }
                         if !isScrubbing {
@@ -137,12 +142,12 @@ private struct SongPositionLine: View {
                         }
                         time = min(length, max(0, startTime + value.translation.width / width * length))
                     }
-                    .onEnded { _ in
-                        guard isScrubbing else { return }
-                        isScrubbing = false
-                        onRelease()
-                    }
             )
+            .onChange(of: isDragging) { _, isDragging in
+                guard !isDragging, isScrubbing else { return }
+                isScrubbing = false
+                onRelease()
+            }
             .accessibilityElement()
             .accessibilityLabel("Song position")
             .accessibilityValue(length > 0 ? "\(Self.spoken(time)) of \(Self.spoken(length))" : "Unknown")

@@ -247,7 +247,7 @@ struct NowPlayingView: View {
             }
 
             playbackControls
-                .padding(.top, 12)
+                .padding(.top, 18)
             companions
                 .padding(.top, 14)
         }
@@ -382,7 +382,7 @@ struct NowPlayingView: View {
                 .accessibilityHidden(true)
 
             if showsCaptions {
-                ZStack {
+                ZStack(alignment: .top) {
                     // Room for two lines of a name and one of an artist, so the line below stays put from song to song.
                     SongCaption(title: "A\nA", artist: "A").hidden()
                     SongCaption(title: content.title, artist: artist ?? content.artist)

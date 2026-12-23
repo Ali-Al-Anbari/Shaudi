@@ -166,8 +166,8 @@ private struct SuggestionRow: View {
             .buttonStyle(.plain)
 
             Button(action: onAdd) {
-                Image(systemName: "plus.circle.fill")
-                    .font(.system(size: 26))
+                Image(systemName: "plus.circle")
+                    .font(.title3)
                     .foregroundStyle(ShaudiTheme.accentText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())

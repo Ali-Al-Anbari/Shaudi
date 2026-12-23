@@ -76,7 +76,6 @@ private struct OpenPlaylistSleeve: View {
     var body: some View {
         Button(action: open) {
             VStack(alignment: .leading, spacing: 2) {
-                Spacer(minLength: 120)
                 Text(playlist.name)
                     .font(ShaudiTheme.scriptFont(size: playlist.name.count > 20 ? 36 : 46, relativeTo: .largeTitle, for: playlist.name))
                     .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
@@ -89,18 +88,12 @@ private struct OpenPlaylistSleeve: View {
             .padding(.leading, 18)
             .padding(.trailing, 86)
             .padding(.bottom, 18)
-            .frame(maxWidth: .infinity, minHeight: 300, alignment: .bottomLeading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background { NameScrim(color: light) }
+            .padding(.top, 120)
+            .frame(maxWidth: .infinity, minHeight: 300, alignment: .bottom)
             .background {
                 PlaylistArtworkView(playlist: playlist)
-                    .overlay {
-                        LinearGradient(
-                            stops: [
-                                .init(color: light.opacity(0), location: 0.3), .init(color: light.opacity(0.72), location: 0.68),
-                                .init(color: light, location: 1)
-                            ],
-                            startPoint: .top, endPoint: .bottom
-                        )
-                    }
                     .accessibilityHidden(true)
             }
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
@@ -147,7 +140,7 @@ private struct PlaylistSpine: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .background {
-            shape.fill(LinearGradient(colors: [light, light.opacity(0)], startPoint: .leading, endPoint: .trailing))
+            shape.fill(LinearGradient(colors: [light, light.opacity(0.45)], startPoint: .leading, endPoint: .trailing))
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
