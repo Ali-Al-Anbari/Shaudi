@@ -6,352 +6,223 @@
 import SwiftData
 import SwiftUI
 
+/// Everything about one saved song: its cover and light, what can be changed about it, and the playlists it is on.
 struct TrackDetailView: View {
-    @EnvironmentObject private var playbackManager: PlaybackManager
-
     let track: Track
     let queue: [Track]
     let playbackOrigin: PlaybackOrigin
 
-    @Query(sort: \Playlist.dateCreated, order: .reverse)
-    private var playlists: [Playlist]
+    @EnvironmentObject private var playbackManager: PlaybackManager
+    @Environment(\.modelContext) private var modelContext
+    @Query(sort: \Playlist.dateCreated, order: .reverse) private var playlists: [Playlist]
+    @State private var router = SongRouter()
+    @State private var isChangingLink = false
+    @State private var light: Color?
 
-    @Query(sort: \Track.dateAdded, order: .reverse)
-    private var libraryTracks: [Track]
-
-    @State private var isShowingEdit = false
-    @State private var isShowingTrimEditor = false
+    private var isCurrent: Bool { playbackManager.isCurrent(track) }
 
     var body: some View {
-        Form {
-            if track.thumbnailURL != nil || track.displayArtist != nil || track.duration != nil {
-                Section("YouTube Metadata") {
-                    YouTubeMetadataView(
-                        title: track.title,
-                        channelTitle: track.displayArtist,
-                        thumbnailURL: track.thumbnailURL,
-                        duration: track.duration
-                    )
-
-                    if let metadataLastRefreshed = track.metadataLastRefreshed {
-                        LabeledContent(
-                            "Last Refreshed",
-                            value: metadataLastRefreshed.formatted(date: .abbreviated, time: .shortened)
-                        )
-                    }
+        let title = MusicMetadataText.nameAndDetail(track.displayTitle)
+        CoverPage(name: title.name, light: light) {
+            cover
+        } details: {
+            VStack(alignment: .leading, spacing: 1) {
+                if let artist = track.displayArtist {
+                    Text(artist).font(ShaudiTheme.bodyFont(size: 19, relativeTo: .headline))
+                }
+                if let detail = title.detail {
+                    Text(detail).font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
                 }
             }
-
-            Section("Track") {
-                Text(track.displayTitle)
-                    .font(ShaudiTheme.scriptFont(size: 28, relativeTo: .title2))
-                    .foregroundStyle(ShaudiTheme.accentText)
-                    .lineLimit(2)
-
-                LabeledContent("YouTube URL", value: track.youtubeURL.absoluteString)
-                LabeledContent(
-                    "Date Added",
-                    value: track.dateAdded.formatted(date: .abbreviated, time: .shortened)
-                )
-            }
-
-            Section("Playback") {
-                if let currentTrack = playbackManager.currentTrack {
-                    LabeledContent("Current Track", value: currentTrack.displayTitle)
-                }
-
-                playbackControls
-
-                if
-                    playbackManager.currentTrack != nil,
-                    let metrics = playbackManager.startupMetrics
-                {
-                    startupTiming(metrics)
-                }
-            }
-
-            Section("Playlists") {
-                if playlists.isEmpty {
-                    Text("No playlists available.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(playlists) { playlist in
-                        Button {
-                            toggleMembership(in: playlist)
-                        } label: {
-                            HStack {
-                                Text(playlist.name)
-                                    .foregroundStyle(.primary)
-
-                                Spacer()
-
-                                if isInPlaylist(playlist) {
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            .foregroundStyle(ShaudiTheme.dashboardPrimaryText.opacity(0.8))
+        } controls: {
+            SongControls(track: track, start: play)
+        } barButton: {
+            RoundPlayButton(name: title.name, isActive: isCurrent, size: 36, start: play)
+        } rows: {
+            changes.pageRow(top: 8, bottom: 26)
+            playlistRows
+            Text(story)
+                .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
+                .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                .pageRow(top: 24, bottom: 8)
         }
-        .scrollContentBackground(.hidden)
-        .background(ShaudiTheme.dashboardBackground)
+        .tint(ShaudiTheme.accentText)
+        .songRoutes(router, origin: playbackOrigin) { queue }
+        .sheet(isPresented: $isChangingLink) {
+            TrackEditorView(
+                title: "Change the link", actionTitle: "Save", initialTrackTitle: track.title, initialYouTubeURL: track.youtubeURL,
+                onSave: changeLink
+            )
+        }
+        .task(id: [track.customCoverID?.uuidString, track.officialArtworkURL?.absoluteString]) {
+            light = await RadioPalette.shared.color(for: track)
+        }
         .onAppear { playbackManager.preResolve([track.youtubeVideoID], owner: "trackDetail", context: .trackDetail, priority: .immediate) }
         .onDisappear { playbackManager.cancelPreResolution(owner: "trackDetail") }
-        .tint(ShaudiTheme.accentText)
-        .navigationTitle(track.displayTitle)
         .toolbar {
             Menu {
-                Button {
-                    isShowingEdit = true
-                } label: {
-                    Label("Edit Track", systemImage: "pencil")
-                }
-
-                Button {
-                    isShowingTrimEditor = true
-                } label: {
-                    Label("Trim Song", systemImage: "scissors")
-                }
+                Button("Edit Song", systemImage: "pencil") { router.sheet = .edit(track) }
+                Button("Trim Song", systemImage: "scissors") { router.sheet = .trim(track) }
+                Button("Change YouTube Link", systemImage: "link") { isChangingLink = true }
 
                 Divider()
 
                 RadioSongMenuItems { RadioSongRef(track: track) }
+
+                if isCurrent {
+                    Divider()
+                    Button("Stop Playing", systemImage: "stop") { playbackManager.stop() }
+                }
             } label: {
-                Label("Track Actions", systemImage: "ellipsis.circle")
+                Label("Song Actions", systemImage: "ellipsis")
+            }
+            // Untinted, the symbol turns dark by itself when the cover behind it is bright.
+            .tint(.primary)
+        }
+    }
+
+    private var cover: some View {
+        // The page asks for a picture that is not quite square; a cover is, so its edges are cut.
+        Color.clear
+            .overlay {
+                SongArtworkView(
+                    request: ArtworkLookupRequest(track: track), customCoverID: track.customCoverID, persistedTrack: track,
+                    tier: .large, priority: .high
+                ) {
+                    Image(systemName: "music.note")
+                        .font(.system(size: 60, weight: .light))
+                        .foregroundStyle(ShaudiTheme.lavenderText)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(ShaudiTheme.dashboardPlaceholder)
+                }
+            }
+            .clipped()
+    }
+
+    private var changes: some View {
+        RowCard {
+            Button { router.sheet = .edit(track) } label: {
+                CardRow(title: "Name and cover", note: "Title, artist and a picture of your own", verb: "Edit")
+            }
+            Button { router.sheet = .trim(track) } label: {
+                CardRow(title: "What plays", note: whatPlays, verb: "Trim")
+            }
+            Button { isChangingLink = true } label: {
+                CardRow(title: "YouTube link", note: track.youtubeURL.absoluteString.replacing(/^https?:\/\/(www\.)?/, with: ""), verb: "Change")
             }
         }
-        .sheet(isPresented: $isShowingEdit) {
-            TrackEditorView(
-                title: "Edit Track",
-                actionTitle: "Save",
-                initialTrackTitle: track.title,
-                initialYouTubeURL: track.youtubeURL
-            ) { request in
-                let isChangingVideo = request.youtubeVideo.id != track.youtubeVideoID
+        .buttonStyle(.plain)
+    }
 
-                if isChangingVideo,
-                   libraryTracks.contains(where: {
-                       $0 !== track && $0.youtubeVideoID == request.youtubeVideo.id
-                   }) {
-                    return "This YouTube video is already represented by another Library track."
-                }
-
-                if track.youtubeURL != request.youtubeVideo.url {
-                    guard let metadata = request.metadata else {
-                        return "Fetch the YouTube metadata before changing this URL."
-                    }
-
-                    track.youtubeURL = request.youtubeVideo.url
-                    track.youtubeVideoID = request.youtubeVideo.id
-                    track.channelTitle = metadata.channelTitle
-                    track.thumbnailURL = metadata.thumbnailURL
-                    track.duration = metadata.duration
-                    track.metadataLastRefreshed = .now
-                    track.playbackStartTime = nil
-                    track.playbackEndTime = nil
-                    track.authoritativeRecommendationTitle = nil
-                    track.authoritativeRecommendationArtist = nil
-                    track.clearResolvedOfficialArtwork()
-                }
-
-                if track.title != request.title {
-                    track.clearResolvedOfficialArtwork()
-                }
-                track.title = request.title
-                if isChangingVideo { track.refreshNormalizedMetadata() }
-                return nil
-            }
+    private var whatPlays: String {
+        guard let duration = track.duration, duration.isFinite, duration > 0 else { return "Its length isn’t known yet" }
+        if track.playbackStartTime == nil, track.playbackEndTime == nil {
+            return "The whole song, \(YouTubeDuration.formatted(duration))"
         }
-        .sheet(isPresented: $isShowingTrimEditor) {
-            TrackTrimEditorView(track: track)
-        }
+        return "From \(YouTubeDuration.formatted(track.playbackStartTime ?? 0)) to \(YouTubeDuration.formatted(track.playbackEndTime ?? duration))"
     }
 
     @ViewBuilder
-    private var playbackControls: some View {
-        if playbackManager.isCurrentTrack(track) {
-            switch playbackManager.state {
-            case .idle:
-                playButton("Play Track")
+    private var playlistRows: some View {
+        SectionTitle("Playlists").pageRow(bottom: 4)
+        if playlists.isEmpty {
+            QuietNote(
+                systemImage: "music.note.list", title: "No playlists yet", message: "Start one with this song.",
+                actionTitle: "New Playlist"
+            ) { router.sheet = .addToPlaylist(track) }
+                .pageRow()
+        }
+        ForEach(playlists) { playlist in
+            let isOn = track.playlists.contains { $0 === playlist }
+            Button {
+                if isOn { track.playlists.removeAll { $0 === playlist } } else { track.playlists.append(playlist) }
+            } label: {
+                PlaylistChoice(playlist: playlist, isChosen: isOn)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(isOn ? "Takes the song out" : "Adds the song")
+            .sensoryFeedback(.selection, trigger: isOn)
+            .pageRow(top: 6, bottom: 6)
+        }
+    }
 
-            case .resolving:
-                HStack {
-                    ProgressView()
-                    Text("Resolving audio stream…")
-                }
-                stopButton
+    private var story: String {
+        var text = "In your Library since \(track.dateAdded.formatted(date: .long, time: .omitted)). "
+        if track.playCount == 0 {
+            text += "Not played yet."
+        } else {
+            text += "Played \(track.playCount.counted("time", "times"))"
+            text += track.lastPlayedAt.map { ", most recently \($0.howLongAgo)." } ?? "."
+        }
+        if let refreshed = track.metadataLastRefreshed {
+            text += " Its details came from YouTube on \(refreshed.formatted(date: .long, time: .shortened))."
+        }
+        return text
+    }
 
-            case .loading:
-                HStack {
-                    ProgressView()
-                    Text("Preparing player…")
-                }
-                stopButton
+    private func play() { playbackManager.play(track, in: queue, origin: playbackOrigin) }
 
-            case .playing:
-                Label("Playing", systemImage: "speaker.wave.2.fill")
-                stopButton
+    /// Returns what is wrong, or nil once the song uses the new link.
+    private func changeLink(_ request: TrackEditorView.SaveRequest) -> String? {
+        let newID = request.youtubeVideo.id
+        let isChangingVideo = newID != track.youtubeVideoID
+        let sameVideo = FetchDescriptor<Track>(predicate: #Predicate { $0.youtubeVideoID == newID })
+        if isChangingVideo, let count = try? modelContext.fetchCount(sameVideo), count > 0 {
+            return "This video is already in your Library."
+        }
+        guard track.youtubeURL != request.youtubeVideo.url else { return nil }
+        guard let metadata = request.metadata else { return "The video hasn’t been looked up yet. Please try again." }
 
-            case .paused:
-                Label("Paused", systemImage: "pause.fill")
-                stopButton
+        track.youtubeURL = request.youtubeVideo.url
+        track.youtubeVideoID = newID
+        track.channelTitle = metadata.channelTitle
+        track.thumbnailURL = metadata.thumbnailURL
+        track.duration = metadata.duration
+        track.metadataLastRefreshed = .now
+        track.playbackStartTime = nil
+        track.playbackEndTime = nil
+        track.authoritativeRecommendationTitle = nil
+        track.authoritativeRecommendationArtist = nil
+        track.clearResolvedOfficialArtwork()
+        if isChangingVideo { track.refreshNormalizedMetadata() }
+        return nil
+    }
+}
 
-            case .failed(let message):
+/// Play or pause the song, or put it behind the one that is playing. Only this part watches the player.
+private struct SongControls: View {
+    let track: Track
+    let start: () -> Void
+    @EnvironmentObject private var playbackManager: PlaybackManager
+
+    var body: some View {
+        let isCurrent = playbackManager.isCurrent(track)
+        let control = isCurrent ? playbackManager.state.primaryControl : (systemImage: "play.fill", label: "Play")
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                if isCurrent { playbackManager.togglePlayback() } else { start() }
+            } label: {
+                Label(control.label, systemImage: control.systemImage)
+            }
+            .buttonStyle(MainButtonStyle())
+
+            if isCurrent, case .failed(let message) = playbackManager.state {
                 Text(message)
-                    .foregroundStyle(.red)
-                // Retries in place: rebuilding from this screen's list would replace the queue.
-                Button("Retry") {
-                    playbackManager.togglePlayback()
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(ShaudiTheme.accentText)
-                stopButton
+                    .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .subheadline))
+                    .foregroundStyle(ShaudiTheme.lavenderText)
             }
-        } else {
-            playButton(playbackManager.currentTrack == nil ? "Play Track" : "Play This Track")
 
-            if let currentTrack = playbackManager.currentTrack {
-                Text("Playback continues for \(currentTrack.displayTitle).")
-                    .foregroundStyle(.secondary)
-            }
-        }
-
-        if playbackManager.currentTrack != nil {
-            queueControls
-
-            HStack(spacing: 12) {
-                Button {
-                    playbackManager.playNext(track)
-                } label: {
-                    Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward")
-                }
-                .buttonStyle(.bordered)
-                .tint(ShaudiTheme.accentText)
-
-                Button {
-                    playbackManager.addToQueue(track)
-                } label: {
-                    Label("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward")
-                }
-                .buttonStyle(.bordered)
-                .tint(ShaudiTheme.accentText)
+            if playbackManager.currentPlayableTrack != nil {
+                HStack(spacing: 10) { QueueMenuItems { track } }
+                    .labelStyle(.titleOnly)
+                    .buttonStyle(QuietButtonStyle(fillsWidth: true))
             }
         }
     }
+}
 
-    private func playButton(_ title: String) -> some View {
-        Button(title) {
-            playbackManager.play(track, in: queue, origin: playbackOrigin)
-        }
-        .buttonStyle(.borderedProminent)
-        .tint(ShaudiTheme.accentText)
-    }
-
-    private var queueControls: some View {
-        HStack {
-            Button {
-                playbackManager.previousTrack()
-            } label: {
-                Label("Previous", systemImage: "backward.fill")
-                    .labelStyle(.iconOnly)
-            }
-            .disabled(!playbackManager.hasPreviousTrack)
-            .font(.headline)
-            .foregroundStyle(ShaudiTheme.accentText)
-            .frame(width: 44, height: 44)
-            .background(ShaudiTheme.accent.opacity(0.12), in: Circle())
-
-            Spacer()
-
-            switch playbackManager.state {
-            case .playing:
-                Button {
-                    playbackManager.pause()
-                } label: {
-                    Label("Pause", systemImage: "pause.fill")
-                        .labelStyle(.iconOnly)
-                }
-                .font(.title3)
-                .foregroundStyle(ShaudiTheme.accentText)
-                .frame(width: 50, height: 50)
-                .background(ShaudiTheme.accent.opacity(0.18), in: Circle())
-
-            case .paused:
-                Button {
-                    playbackManager.resume()
-                } label: {
-                    Label("Play", systemImage: "play.fill")
-                        .labelStyle(.iconOnly)
-                }
-                .font(.title3)
-                .foregroundStyle(ShaudiTheme.accentText)
-                .frame(width: 50, height: 50)
-                .background(ShaudiTheme.accent.opacity(0.18), in: Circle())
-
-            case .idle, .resolving, .loading, .failed:
-                Image(systemName: "play.fill")
-                    .foregroundStyle(.tertiary)
-                    .accessibilityLabel("Play unavailable")
-                    .frame(width: 50, height: 50)
-            }
-
-            Spacer()
-
-            Button {
-                playbackManager.nextTrack()
-            } label: {
-                Label("Next", systemImage: "forward.fill")
-                    .labelStyle(.iconOnly)
-            }
-            .disabled(!playbackManager.hasNextTrack)
-            .font(.headline)
-            .foregroundStyle(ShaudiTheme.accentText)
-            .frame(width: 44, height: 44)
-            .background(ShaudiTheme.accent.opacity(0.12), in: Circle())
-        }
-        .buttonStyle(.borderless)
-    }
-
-    private var stopButton: some View {
-        Button("Stop", role: .destructive) {
-            playbackManager.stop()
-        }
-    }
-
-    private func startupTiming(_ metrics: PlaybackManager.StartupMetrics) -> some View {
-        DisclosureGroup("Startup Timing (Temporary)") {
-            LabeledContent("Stream Source", value: metrics.streamSource)
-            LabeledContent(
-                "Stream Resolution",
-                value: streamResolutionValue(metrics)
-            )
-            LabeledContent("Player Start", value: metrics.playerStartTime.map(formatTime) ?? "—")
-            LabeledContent("Total Start", value: metrics.totalStartTime.map(formatTime) ?? "—")
-        }
-    }
-
-    private func formatTime(_ time: TimeInterval) -> String {
-        String(format: "%.3f s", time)
-    }
-
-    private func streamResolutionValue(_ metrics: PlaybackManager.StartupMetrics) -> String {
-        if let time = metrics.streamResolutionTime {
-            return formatTime(time)
-        }
-
-        return metrics.streamSource == "In-memory cache" ? "Cache hit" : "—"
-    }
-
-    private func isInPlaylist(_ playlist: Playlist) -> Bool {
-        track.playlists.contains { $0 === playlist }
-    }
-
-    private func toggleMembership(in playlist: Playlist) {
-        if let index = track.playlists.firstIndex(where: { $0 === playlist }) {
-            track.playlists.remove(at: index)
-        } else {
-            track.playlists.append(playlist)
-        }
-    }
+extension PlaybackManager {
+    /// Whether this song is the one in the player, from the Library or from Radio.
+    func isCurrent(_ track: Track) -> Bool { isCurrentTrack(track) || isCurrentPlayable(track.youtubeVideoID) }
 }

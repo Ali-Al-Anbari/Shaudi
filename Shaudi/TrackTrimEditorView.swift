@@ -1,419 +1,171 @@
+//
+//  TrackTrimEditorView.swift
+//  Shaudi
+//
+
 import SwiftUI
 
+/// Chooses the part of a song that Shaudi plays, and lets it be heard before it is kept.
 struct TrackTrimEditorView: View {
-    private enum TimelineControl: Equatable {
-        case start
-        case playhead
-        case end
-    }
-
-    @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var playbackManager: PlaybackManager
-
     let track: Track
 
-    @State private var proposedStartTime: TimeInterval
-    @State private var proposedEndTime: TimeInterval
-    @State private var currentPreviewTime: TimeInterval
-    @State private var activeControl: TimelineControl?
-    @State private var dragStartTime: TimeInterval?
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @EnvironmentObject private var playbackManager: PlaybackManager
+    @State private var start: TimeInterval
+    @State private var end: TimeInterval
+    @State private var needle: TimeInterval
+    @State private var isMovingNeedle = false
 
-    private let minimumTrimDuration: TimeInterval = 1
+    private let minimumLength: TimeInterval = 1
 
     init(track: Track) {
         self.track = track
 
         let duration = track.duration?.isFinite == true ? max(0, track.duration ?? 0) : 0
-        let startTime = track.playbackStartTime ?? 0
-        let endTime = track.playbackEndTime ?? duration
-        let isValidRange = startTime >= 0
-            && startTime < endTime
-            && endTime <= duration
-        let initialStart = isValidRange ? startTime : 0
-        let initialEnd = isValidRange ? endTime : duration
-
-        _proposedStartTime = State(initialValue: initialStart)
-        _proposedEndTime = State(initialValue: initialEnd)
-        _currentPreviewTime = State(initialValue: initialStart)
+        let start = track.playbackStartTime ?? 0
+        let end = track.playbackEndTime ?? duration
+        let isValid = start >= 0 && start < end && end <= duration
+        _start = State(initialValue: isValid ? start : 0)
+        _end = State(initialValue: isValid ? end : duration)
+        _needle = State(initialValue: isValid ? start : 0)
     }
 
-    private var authoritativeDuration: TimeInterval? {
-        guard let duration = track.duration, duration.isFinite, duration > minimumTrimDuration else {
-            return nil
-        }
-
+    private var duration: TimeInterval? {
+        guard let duration = track.duration, duration.isFinite, duration > minimumLength else { return nil }
         return duration
-    }
-
-    private var isPreviewPlaying: Bool {
-        guard playbackManager.isTrimPreviewing(track) else {
-            return false
-        }
-
-        if case .playing = playbackManager.state {
-            return true
-        }
-
-        return false
     }
 
     var body: some View {
         NavigationStack {
-            Group {
-                if let authoritativeDuration {
-                    editor(for: authoritativeDuration)
-                } else {
-                    ContentUnavailableView(
-                        "Duration Unavailable",
-                        systemImage: "clock.badge.exclamationmark",
-                        description: Text("Refresh this track's metadata before trimming it.")
-                    )
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    SongRowLabel(track: track)
+                    if let duration {
+                        editor(for: duration)
+                    } else {
+                        QuietNote(systemImage: "clock", title: "Its length isn’t known yet", message: "Play the song once, then trim it.")
+                    }
                 }
+                .padding(.horizontal, ShaudiTheme.margin)
+                .padding(.vertical, 8)
             }
-            .background(ShaudiTheme.dashboardBackground)
-            .tint(ShaudiTheme.accentText)
-            .navigationTitle("Trim Song")
-            .navigationBarTitleDisplayMode(.inline)
+            .scrollBounceBehavior(.basedOnSize)
+            .bottomAction {
+                Button(duration == nil ? "Done" : "Save", action: save).buttonStyle(MainButtonStyle())
+            }
+            .shaudiTitle("Trim song")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        playbackManager.endTrimPreview(for: track)
-                        dismiss()
-                    }
-                }
-
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        saveTrim()
-                    }
-                    .disabled(authoritativeDuration == nil)
+                    Button("Cancel") { dismiss() }
                 }
             }
+            .shaudiSheet()
         }
-        .onDisappear {
-            playbackManager.endTrimPreview(for: track)
-        }
-        .onReceive(playbackManager.$trimPreviewTime) { playbackTime in
-            guard
-                activeControl != .playhead,
-                playbackManager.isTrimPreviewing(track),
-                let playbackTime
-            else {
-                return
-            }
-
-            currentPreviewTime = clamped(
-                playbackTime,
-                lowerBound: proposedStartTime,
-                upperBound: proposedEndTime
-            )
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(590), .large])
+        .onDisappear { playbackManager.endTrimPreview(for: track) }
+        .onReceive(playbackManager.$trimPreviewTime) { time in
+            guard !isMovingNeedle, playbackManager.isTrimPreviewing(track), let time else { return }
+            needle = min(max(time, start), end)
         }
     }
 
+    @ViewBuilder
     private func editor(for duration: TimeInterval) -> some View {
-        VStack(alignment: .leading, spacing: 24) {
-            Text(track.displayTitle)
-                .font(ShaudiTheme.scriptFont(size: 30, relativeTo: .title))
-                .foregroundStyle(ShaudiTheme.accentText)
-                .lineLimit(2)
-
-            Text("Choose the part of the song that Shaudi should play.")
-                .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .body))
-                .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-
-            timestampLabels
-
-            timeline(for: duration)
-
-            HStack(spacing: 12) {
-                Button {
-                    resetTrim(for: duration)
-                } label: {
-                    Label("Reset Trim", systemImage: "arrow.counterclockwise")
-                }
-                .buttonStyle(.bordered)
-
-                Spacer()
-
-                Button {
-                    togglePreview()
-                } label: {
-                    Label(
-                        isPreviewPlaying ? "Pause Preview" : "Play Preview",
-                        systemImage: isPreviewPlaying ? "pause.fill" : "play.fill"
-                    )
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(ShaudiTheme.accentText)
-            }
-
-            Text("Drag the purple handles to choose the start and end. Drag the circle to preview a point in the selected range.")
-                .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote))
-                .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-
-            Spacer()
+        let isTrimmed = start > 0.001 || end < duration - 0.001
+        TrimTape(duration: duration, start: start, end: end, needle: needle) { mark, time, isDone in
+            move(mark, to: time, isDone: isDone, duration: duration)
         }
-        .padding(20)
-    }
-
-    private var timestampLabels: some View {
         HStack {
-            timestampLabel("Start", time: proposedStartTime, alignment: .leading)
+            time("Start", start, alignment: .leading)
             Spacer()
-            timestampLabel("Playhead", time: currentPreviewTime, alignment: .center)
-            Spacer()
-            timestampLabel("End", time: proposedEndTime, alignment: .trailing)
+            time("End", end, alignment: .trailing)
         }
+        // The handles are read out with their times already.
+        .accessibilityHidden(true)
+
+        preview(isTrimmed: isTrimmed, duration: duration)
+
+        Text(isTrimmed ? "Shaudi plays \(YouTubeDuration.formatted(end - start)) of \(YouTubeDuration.formatted(duration))." : "Shaudi plays the whole song.")
+        Text("Drag the two handles to set the start and the end. Touch the tape to listen from there.")
+            .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
+            .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
     }
 
-    private func timestampLabel(
-        _ title: String,
-        time: TimeInterval,
-        alignment: HorizontalAlignment
-    ) -> some View {
-        VStack(alignment: alignment, spacing: 3) {
-            Text(title.uppercased())
-                .font(ShaudiTheme.bodyFont(size: 12, relativeTo: .caption).weight(.semibold))
+    private func time(_ title: String, _ value: TimeInterval, alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 0) {
+            Text(title)
+                .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
                 .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-            Text(YouTubeDuration.formatted(time))
-                .font(ShaudiTheme.bodyFont(size: 17, relativeTo: .headline).monospacedDigit())
-                .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
+            Text(YouTubeDuration.formatted(value))
+                .font(ShaudiTheme.bodyFont(size: 24, relativeTo: .title2).monospacedDigit())
         }
     }
 
-    private func timeline(for duration: TimeInterval) -> some View {
-        GeometryReader { geometry in
-            let horizontalInset: CGFloat = 22
-            let timelineWidth = max(1, geometry.size.width - (horizontalInset * 2))
-            let trackY: CGFloat = 64
-            let playheadY: CGFloat = 22
-            let trimHandleY: CGFloat = 72
-            let startX = horizontalInset + position(
-                for: proposedStartTime,
-                width: timelineWidth,
-                duration: duration
-            )
-            let endX = horizontalInset + position(
-                for: proposedEndTime,
-                width: timelineWidth,
-                duration: duration
-            )
-            let playheadX = horizontalInset + position(
-                for: currentPreviewTime,
-                width: timelineWidth,
-                duration: duration
-            )
-
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(ShaudiTheme.dashboardPlaceholder)
-                    .frame(width: timelineWidth, height: 12)
-                    .position(x: horizontalInset + (timelineWidth / 2), y: trackY)
-                    .allowsHitTesting(false)
-
-                Capsule()
-                    .fill(ShaudiTheme.accent.opacity(0.78))
-                    .frame(width: max(0, endX - startX), height: 12)
-                    .position(x: (startX + endX) / 2, y: trackY)
-                    .allowsHitTesting(false)
-
-                Rectangle()
-                    .fill(.black.opacity(0.33))
-                    .frame(width: max(0, startX - horizontalInset), height: 12)
-                    .position(x: (horizontalInset + startX) / 2, y: trackY)
-                    .allowsHitTesting(false)
-
-                Rectangle()
-                    .fill(.black.opacity(0.33))
-                    .frame(
-                        width: max(0, (horizontalInset + timelineWidth) - endX),
-                        height: 12
-                    )
-                    .position(x: (endX + horizontalInset + timelineWidth) / 2, y: trackY)
-                    .allowsHitTesting(false)
-
-                trimHandle(color: ShaudiTheme.lavender)
-                    .frame(width: 44, height: 48)
-                    .contentShape(Rectangle())
-                    .position(x: startX, y: trimHandleY)
-                    .gesture(handleDrag(.start, width: timelineWidth, duration: duration))
-                    .accessibilityLabel("Trim start")
-                    .accessibilityValue(YouTubeDuration.formatted(proposedStartTime))
-                    .zIndex(1)
-
-                playheadHandle(trackY: trackY, playheadY: playheadY)
-                    .frame(width: 44, height: 40)
-                    .contentShape(Rectangle())
-                    .position(x: playheadX, y: playheadY)
-                    .gesture(handleDrag(.playhead, width: timelineWidth, duration: duration))
-                    .accessibilityLabel("Preview playhead")
-                    .accessibilityValue(YouTubeDuration.formatted(currentPreviewTime))
-                    .zIndex(2)
-
-                trimHandle(color: ShaudiTheme.lavender)
-                    .frame(width: 44, height: 48)
-                    .contentShape(Rectangle())
-                    .position(x: endX, y: trimHandleY)
-                    .gesture(handleDrag(.end, width: timelineWidth, duration: duration))
-                    .accessibilityLabel("Trim end")
-                    .accessibilityValue(YouTubeDuration.formatted(proposedEndTime))
-                    .zIndex(1)
+    @ViewBuilder
+    private func preview(isTrimmed: Bool, duration: TimeInterval) -> some View {
+        let isPreviewing = playbackManager.isTrimPreviewing(track)
+        let state = isPreviewing ? playbackManager.state : .idle
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        layout {
+            Button(action: togglePreview) {
+                Label(
+                    state.isStarting ? "Starting…" : state.hasFailed ? "Try Again" : state == .playing ? "Pause" : "Listen",
+                    systemImage: state.hasFailed ? "arrow.clockwise" : state == .playing ? "pause.fill" : "play.fill"
+                )
             }
+            .disabled(state.isStarting)
+            Button("Whole Song", systemImage: "arrow.counterclockwise") {
+                start = 0
+                end = duration
+                needle = 0
+                playbackManager.updateTrimPreviewRange(for: track, startTime: start, endTime: end)
+            }
+            .disabled(!isTrimmed)
         }
-        .frame(height: 96)
-        .background(
-            ShaudiTheme.dashboardCard,
-            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-        )
-    }
-
-    private func trimHandle(color: Color) -> some View {
-        Capsule()
-            .fill(color)
-            .frame(width: 12, height: 42)
-            .overlay {
-                Capsule()
-                    .stroke(.white.opacity(0.65), lineWidth: 1)
-            }
-            .shadow(color: color.opacity(0.45), radius: 4)
-    }
-
-    private func playheadHandle(trackY: CGFloat, playheadY: CGFloat) -> some View {
-        ZStack {
-            Rectangle()
-                .fill(ShaudiTheme.accent)
-                .frame(width: 2, height: max(0, trackY - playheadY))
-                .offset(y: (trackY - playheadY) / 2)
-
-            Circle()
-                .fill(ShaudiTheme.accent)
-                .frame(width: 20, height: 20)
-                .overlay {
-                    Circle()
-                        .stroke(.white.opacity(0.85), lineWidth: 2)
-                }
-                .shadow(color: ShaudiTheme.accent.opacity(0.5), radius: 4)
-                .offset(y: -10)
+        .buttonStyle(QuietButtonStyle(fillsWidth: true))
+        if case .failed(let message) = state {
+            Text(message).foregroundStyle(ShaudiTheme.lavenderText)
         }
     }
 
-    private func handleDrag(
-        _ control: TimelineControl,
-        width: CGFloat,
-        duration: TimeInterval
-    ) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                activeControl = control
-                if dragStartTime == nil {
-                    dragStartTime = time(for: control)
-                }
-
-                let time = (dragStartTime ?? 0)
-                    + (duration * TimeInterval(value.translation.width / width))
-
-                switch control {
-                case .start:
-                    proposedStartTime = max(
-                        0,
-                        min(time, proposedEndTime - minimumTrimDuration)
-                    )
-                    currentPreviewTime = max(currentPreviewTime, proposedStartTime)
-                case .playhead:
-                    currentPreviewTime = clamped(
-                        time,
-                        lowerBound: proposedStartTime,
-                        upperBound: proposedEndTime
-                    )
-                case .end:
-                    proposedEndTime = min(
-                        duration,
-                        max(time, proposedStartTime + minimumTrimDuration)
-                    )
-                    currentPreviewTime = min(currentPreviewTime, proposedEndTime)
-                }
-            }
-            .onEnded { _ in
-                activeControl = nil
-                dragStartTime = nil
-
-                switch control {
-                case .playhead:
-                    playbackManager.seekTrimPreview(
-                        for: track,
-                        to: currentPreviewTime
-                    )
-                case .start, .end:
-                    playbackManager.updateTrimPreviewRange(
-                        for: track,
-                        startTime: proposedStartTime,
-                        endTime: proposedEndTime
-                    )
-                }
-            }
+    private func move(_ mark: TrimTape.Mark, to time: TimeInterval, isDone: Bool, duration: TimeInterval) {
+        switch mark {
+        case .start:
+            start = max(0, min(time, end - minimumLength))
+            needle = max(needle, start)
+        case .needle:
+            needle = min(max(time, start), end)
+            isMovingNeedle = !isDone
+        case .end:
+            end = min(duration, max(time, start + minimumLength))
+            needle = min(needle, end)
+        }
+        guard isDone else { return }
+        if mark == .needle {
+            playbackManager.seekTrimPreview(for: track, to: needle)
+        } else {
+            playbackManager.updateTrimPreviewRange(for: track, startTime: start, endTime: end)
+        }
     }
 
     private func togglePreview() {
-        if isPreviewPlaying {
-            playbackManager.pauseTrimPreview(for: track)
-        } else if playbackManager.isTrimPreviewing(track) {
-            playbackManager.resumeTrimPreview(for: track)
-        } else {
-            playbackManager.beginTrimPreview(
-                track,
-                startTime: proposedStartTime,
-                endTime: proposedEndTime,
-                previewTime: currentPreviewTime
-            )
+        if playbackManager.isTrimPreviewing(track) {
+            if playbackManager.state == .playing { return playbackManager.pauseTrimPreview(for: track) }
+            guard playbackManager.state.hasFailed else { return playbackManager.resumeTrimPreview(for: track) }
+            // A preview that failed cannot be resumed, only begun again.
+            playbackManager.endTrimPreview(for: track)
         }
+        playbackManager.beginTrimPreview(track, startTime: start, endTime: end, previewTime: needle)
     }
 
-    private func resetTrim(for duration: TimeInterval) {
-        proposedStartTime = 0
-        proposedEndTime = duration
-        currentPreviewTime = 0
-        playbackManager.updateTrimPreviewRange(
-            for: track,
-            startTime: proposedStartTime,
-            endTime: proposedEndTime
-        )
-    }
-
-    private func saveTrim() {
-        guard let duration = authoritativeDuration else {
-            return
+    private func save() {
+        if let duration {
+            track.playbackStartTime = start <= 0.001 ? nil : start
+            track.playbackEndTime = abs(end - duration) <= 0.001 ? nil : end
         }
-
-        track.playbackStartTime = proposedStartTime <= 0.001 ? nil : proposedStartTime
-        track.playbackEndTime = abs(proposedEndTime - duration) <= 0.001 ? nil : proposedEndTime
         playbackManager.endTrimPreview(for: track)
         dismiss()
-    }
-
-    private func position(for time: TimeInterval, width: CGFloat, duration: TimeInterval) -> CGFloat {
-        guard duration > 0 else {
-            return 0
-        }
-
-        return width * CGFloat(time / duration)
-    }
-
-    private func time(for control: TimelineControl) -> TimeInterval {
-        switch control {
-        case .start:
-            proposedStartTime
-        case .playhead:
-            currentPreviewTime
-        case .end:
-            proposedEndTime
-        }
-    }
-
-    private func clamped(
-        _ value: TimeInterval,
-        lowerBound: TimeInterval,
-        upperBound: TimeInterval
-    ) -> TimeInterval {
-        min(max(value, lowerBound), upperBound)
     }
 }

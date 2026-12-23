@@ -24,13 +24,13 @@ struct QueueView: View {
                     .frame(maxHeight: .infinity)
                 }
             }
-            .shaudiSheet()
             .shaudiTitle("Up next")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
             }
+            .shaudiSheet()
         }
         .tint(ShaudiTheme.accentText)
         .sheet(item: $explanation) { RadioWhyView(explanation: $0) }

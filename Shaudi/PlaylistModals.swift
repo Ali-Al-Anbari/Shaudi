@@ -66,17 +66,15 @@ struct NameSheet: View {
             }
             .padding(.horizontal, ShaudiTheme.margin)
             .padding(.top, 20)
-            .background(ShaudiTheme.sheetBackground)
             .shaudiTitle(title)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
             }
+            .shaudiSheet()
         }
-        .tint(ShaudiTheme.accentText)
         .presentationDetents([.height(280), .large])
-        .presentationBackground(ShaudiTheme.sheetBackground)
         .onAppear { isFocused = true }
     }
 
@@ -84,6 +82,40 @@ struct NameSheet: View {
         guard canSave else { return }
         onSave(trimmedName)
         dismiss()
+    }
+}
+
+/// A playlist in a list to choose from: its cover, its name, and a mark that says whether it is chosen.
+struct PlaylistChoice: View {
+    let playlist: Playlist
+    let isChosen: Bool
+    /// The mark while it is not chosen: a plus where a tap adds a song.
+    var symbol = "plus.circle"
+
+    var body: some View {
+        HStack(spacing: 14) {
+            PlaylistArtworkView(playlist: playlist)
+                .frame(width: 56, height: 56)
+                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(playlist.name)
+                    .font(ShaudiTheme.scriptFont(size: 24, relativeTo: .title3, for: playlist.name))
+                    .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
+                    .lineLimit(3)
+                    // Beyond this a long word would no longer fit its line.
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                PlaylistLength(playlist: playlist)
+                    .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+            }
+            Spacer(minLength: 8)
+            Image(systemName: isChosen ? "checkmark.circle.fill" : symbol)
+                .font(.title2)
+                .foregroundStyle(isChosen ? ShaudiTheme.accentText : ShaudiTheme.dashboardSecondaryText)
+                .accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 }
 
@@ -124,50 +156,25 @@ struct AddToPlaylistSheet: View {
 
                 ForEach(playlists) { playlist in
                     let isIn = contains(playlist)
-                    Button { toggle(playlist) } label: {
-                        HStack(spacing: 14) {
-                            PlaylistArtworkView(playlist: playlist)
-                                .frame(width: 56, height: 56)
-                                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(playlist.name)
-                                    .font(ShaudiTheme.scriptFont(size: 24, relativeTo: .title3, for: playlist.name))
-                                    .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
-                                    .lineLimit(2)
-                                PlaylistLength(playlist: playlist)
-                                    .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-                            }
-                            Spacer(minLength: 8)
-                            Image(systemName: isIn ? "checkmark.circle.fill" : "plus.circle")
-                                .font(.title2)
-                                .foregroundStyle(isIn ? ShaudiTheme.accentText : ShaudiTheme.dashboardSecondaryText)
-                                .accessibilityHidden(true)
-                        }
-                        .contentShape(Rectangle())
-                        .accessibilityElement(children: .combine)
-                        .accessibilityAddTraits(isIn ? .isSelected : [])
+                    Button { toggle(playlist) } label: { PlaylistChoice(playlist: playlist, isChosen: isIn) }
+                        .buttonStyle(.plain)
                         .accessibilityHint(isIn ? "Takes the song out" : "Adds the song")
-                    }
-                    .buttonStyle(.plain)
-                .pageRow(top: 6, bottom: 6)
+                        .pageRow(top: 6, bottom: 6)
                 }
             }
             .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .background(ShaudiTheme.sheetBackground)
             .shaudiTitle("Add to playlist")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
             }
+            .shaudiSheet()
         }
-        .tint(ShaudiTheme.accentText)
         .presentationDetents([.medium, .large])
-        .presentationBackground(ShaudiTheme.sheetBackground)
         .sensoryFeedback(.selection, trigger: changes)
         .sheet(isPresented: $isNamingPlaylist) {
-            NameSheet(title: "New playlist", actionTitle: "Create and add") { name in
+            NameSheet(title: "New playlist", actionTitle: "Create and Add") { name in
                 let playlist = Playlist(name: name)
                 modelContext.insert(playlist)
                 if add(to: playlist) { dismiss() } else { modelContext.delete(playlist) }

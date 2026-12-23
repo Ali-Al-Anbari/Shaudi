@@ -23,6 +23,16 @@ final class PresentationTests: XCTestCase {
         }
     }
 
+    func testTapeMarksNeverRunIntoEachOther() {
+        for duration in [1.5, 45, 200, 360, 3_600, 36_000] as [TimeInterval] {
+            let (step, labelled) = TrimTape.scale(duration: duration, width: 346)
+            XCTAssertGreaterThanOrEqual(step * 346 / duration, 7, "\(duration)")
+            XCTAssertGreaterThanOrEqual(labelled * 346 / duration, 50, "\(duration)")
+            XCTAssertEqual(labelled.truncatingRemainder(dividingBy: step), 0, "\(duration)")
+        }
+        XCTAssertEqual(TrimTape.scale(duration: 360, width: 346).labelled, 60)
+    }
+
     func testPlaylistLengthIsLeftOutWhileASongsLengthIsUnknown() {
         XCTAssertEqual(PlaylistLength.text(durations: []), "No songs yet")
         XCTAssertEqual(PlaylistLength.text(durations: [30]), "1 song, 1 minute")

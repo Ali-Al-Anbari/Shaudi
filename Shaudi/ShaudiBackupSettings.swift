@@ -172,57 +172,51 @@ struct ShaudiBackupExportSheet: View {
 
     private var choices: some View {
         List {
-            row("My whole Library", note: "All playlists, and the songs that are in none.", isChosen: isWholeLibrary) {
+            Button {
                 isWholeLibrary = true
                 selectedIDs = []
-            } cover: {
-                Image(systemName: "music.note.house")
-                    .font(.title3)
-                    .foregroundStyle(ShaudiTheme.lavenderText)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(ShaudiTheme.dashboardPlaceholder)
-            }
+            } label: { wholeLibrary }
+                .buttonStyle(.plain)
+                .pageRow(top: 6, bottom: 6)
             ForEach(playlists) { playlist in
                 let id = ObjectIdentifier(playlist)
-                row(playlist.name, note: playlist.tracks.count.counted("song", "songs"), isChosen: selectedIDs.contains(id)) {
+                Button {
                     selectedIDs.formSymmetricDifference([id])
                     isWholeLibrary = selectedIDs.isEmpty
-                } cover: {
-                    PlaylistArtworkView(playlist: playlist)
+                } label: {
+                    PlaylistChoice(playlist: playlist, isChosen: selectedIDs.contains(id), symbol: "circle")
                 }
+                .buttonStyle(.plain)
+                .pageRow(top: 6, bottom: 6)
             }
         }
         .listStyle(.plain)
         .sensoryFeedback(.selection, trigger: selectedIDs)
     }
 
-    private func row(
-        _ title: String, note: String, isChosen: Bool, choose: @escaping () -> Void, @ViewBuilder cover: () -> some View
-    ) -> some View {
-        Button(action: choose) {
-            HStack(spacing: 14) {
-                cover()
-                    .frame(width: 50, height: 50)
-                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                    Text(note)
-                        .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
-                        .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: isChosen ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(isChosen ? ShaudiTheme.accentText : ShaudiTheme.dashboardSecondaryText)
-                    .accessibilityHidden(true)
+    private var wholeLibrary: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "music.note.house")
+                .font(.title3)
+                .foregroundStyle(ShaudiTheme.lavenderText)
+                .frame(width: 56, height: 56)
+                .background(ShaudiTheme.dashboardCard, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("My whole Library")
+                Text("All playlists, and the songs that are in none.")
+                    .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
+                    .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
             }
-            .padding(.vertical, 7)
-            .contentShape(Rectangle())
+            Spacer(minLength: 8)
+            Image(systemName: isWholeLibrary ? "checkmark.circle.fill" : "circle")
+                .font(.title2)
+                .foregroundStyle(isWholeLibrary ? ShaudiTheme.accentText : ShaudiTheme.dashboardSecondaryText)
+                .accessibilityHidden(true)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isChosen ? .isSelected : [])
-        .pageRow()
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isWholeLibrary ? .isSelected : [])
     }
 
     private func warning(_ result: ShaudiBackupExportResult) -> some View {

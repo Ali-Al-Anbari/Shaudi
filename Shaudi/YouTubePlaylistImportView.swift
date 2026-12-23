@@ -65,9 +65,9 @@ struct YouTubePlaylistImportView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .shaudiSheet()
             .shaudiTitle(step == .result ? "All here" : "From YouTube")
             .toolbar { toolbarContent }
+            .shaudiSheet()
             .alert(
                 "Couldn’t Import",
                 isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })

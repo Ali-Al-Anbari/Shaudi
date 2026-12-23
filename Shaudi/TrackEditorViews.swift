@@ -84,11 +84,6 @@ struct TrackEditorView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    if !isCreating {
-                        TextField("Title", text: $trackTitle, axis: .vertical)
-                            .sheetField()
-                    }
-
                     HStack(spacing: 10) {
                         TextField("YouTube link", text: $youtubeURLText)
                             .keyboardType(.URL)
@@ -111,7 +106,6 @@ struct TrackEditorView: View {
                 }
                 .padding(ShaudiTheme.margin)
             }
-            .shaudiSheet()
             .shaudiTitle(title)
             .onChange(of: youtubeURLText) {
                 metadata = nil
@@ -131,6 +125,7 @@ struct TrackEditorView: View {
                     Button("Cancel") { dismiss() }
                 }
             }
+            .shaudiSheet()
         }
         .presentationDetents([.medium, .large])
     }
@@ -236,7 +231,7 @@ struct SongEditorView: View {
 
     init(track: Track) {
         self.track = track
-        _title = State(initialValue: track.title)
+        _title = State(initialValue: track.displayTitle)
         _artist = State(initialValue: track.displayArtist ?? "")
     }
 
@@ -296,7 +291,6 @@ struct SongEditorView: View {
                 }
                 .padding(ShaudiTheme.margin)
             }
-            .shaudiSheet()
             .shaudiTitle("Edit song")
             .onChange(of: selectedCover) { _, selection in
                 loadSelectedCover(selection)
@@ -306,6 +300,7 @@ struct SongEditorView: View {
                     Button("Cancel") { dismiss() }
                 }
             }
+            .shaudiSheet()
         }
     }
 
@@ -361,12 +356,15 @@ struct SongEditorView: View {
                 track.customCoverID = coverID
             }
 
-            let newArtist = trimmedArtist.isEmpty ? nil : trimmedArtist
-            if track.title != trimmedTitle || track.userArtistOverride != newArtist {
+            // Only what was changed is written: an untouched name keeps YouTube's original underneath.
+            if trimmedTitle != track.displayTitle {
+                track.title = trimmedTitle
                 track.clearResolvedOfficialArtwork()
             }
-            track.title = trimmedTitle
-            track.userArtistOverride = newArtist
+            if trimmedArtist != track.displayArtist ?? "" {
+                track.userArtistOverride = trimmedArtist.isEmpty ? nil : trimmedArtist
+                track.clearResolvedOfficialArtwork()
+            }
             dismiss()
         } catch {
             errorMessage = "The cover couldn’t be saved. Please try again."

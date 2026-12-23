@@ -24,9 +24,7 @@ struct SongRow: View {
 
     @EnvironmentObject private var playbackManager: PlaybackManager
 
-    private var isCurrent: Bool {
-        playbackManager.isCurrentTrack(track) || playbackManager.isCurrentPlayable(track.youtubeVideoID)
-    }
+    private var isCurrent: Bool { playbackManager.isCurrent(track) }
 
     private var isSelected: Bool { selection?.wrappedValue.contains(track.persistentModelID) == true }
 
@@ -107,7 +105,7 @@ struct SongRowLabel: View {
                 Text(title)
                     .font(ShaudiTheme.bodyFont(size: 17, relativeTo: .headline).weight(isPlaying == nil ? .regular : .semibold))
                     .foregroundStyle(isPlaying == nil ? ShaudiTheme.dashboardPrimaryText : ShaudiTheme.accentText)
-                    .lineLimit(2)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
                 if let artist, !artist.isEmpty {
                     Text(artist)
                         .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))

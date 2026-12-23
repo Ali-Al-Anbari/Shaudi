@@ -382,7 +382,7 @@ extension PlaybackManager.PlaybackState {
         switch self {
         case .playing: ("pause.fill", "Pause")
         case .resolving, .loading: ("stop.fill", "Stop")
-        case .failed: ("arrow.clockwise", "Retry")
+        case .failed: ("arrow.clockwise", "Try Again")
         case .idle, .paused: ("play.fill", "Play")
         }
     }

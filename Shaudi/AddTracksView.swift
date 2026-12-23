@@ -87,13 +87,13 @@ struct AddTracksView: View {
                 .disabled(selection.isEmpty)
             }
             .sensoryFeedback(.selection, trigger: selection)
-            .shaudiSheet()
             .shaudiTitle("Add songs")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
             }
+            .shaudiSheet()
             .onAppear {
                 LocalSearchIndexCache.shared.update(
                     tracks: libraryTracks, playlists: playlists, stations: RadioStationStore.shared.stations
