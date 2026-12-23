@@ -37,8 +37,10 @@ final class CatalogSongResolver {
     private let cache: ArtistCatalogCache
     private let known: any YouTubeResolutionCaching
     private let aliases: (String) async -> [String]
+    private let details: (CatalogSong) async -> CatalogSong
     private var running: [UUID: Task<Video, Error>] = [:]
     private var withoutMatch = Set<UUID>()
+    private var dead = Set<String>()
 
     /// Both searches go through the breaker that Radio and Search obey: when YouTube asks for less, all of them stop.
     init() {
@@ -55,17 +57,25 @@ final class CatalogSongResolver {
         cache = ArtistCatalogCache(folder: .cachesDirectory.appending(path: "CatalogVideos", directoryHint: .isDirectory), maximumFiles: 1_000)
         known = PersistentYouTubeResolutionCache.shared
         aliases = { name in await RecommendationBundleManager.shared.activeBundle()?.aliases(forNames: [name])[name] ?? [] }
+        details = { song in (try? await ArtistCatalog.shared.detailed([song], isUrgent: true))?.first ?? song }
     }
 
     init(
         searchSongs: @escaping Search, searchVideos: @escaping Search, cache: ArtistCatalogCache, known: any YouTubeResolutionCaching,
-        aliases: @escaping (String) async -> [String] = { _ in [] }
+        aliases: @escaping (String) async -> [String] = { _ in [] }, details: @escaping (CatalogSong) async -> CatalogSong = { $0 }
     ) {
         self.searchSongs = searchSongs
         self.searchVideos = searchVideos
         self.cache = cache
         self.known = known
         self.aliases = aliases
+        self.details = details
+    }
+
+    /// YouTube no longer plays this video; next time another upload of the recording is looked for.
+    func forget(_ videoID: String, of song: CatalogSong) {
+        dead.insert(videoID)
+        cache.remove("video \(song.id)")
     }
 
     /// The player, its preparation of the next song and a save may all ask for the same song; YouTube is asked once.
@@ -87,18 +97,20 @@ final class CatalogSongResolver {
     }
 
     private func find(_ song: CatalogSong) async throws -> Video {
-        if let heard = await known.peek(for: song.identity, now: .now), CatalogSongMatch.score(heard, for: song) != nil { return Video(heard) }
+        // The songs of the offline catalog have no length, and without one a longer cut could pass for the song.
+        let song = song.length == nil ? await details(song) : song
+        if let heard = await known.peek(for: song.identity, now: .now), !dead.contains(heard.youtubeVideoID), CatalogSongMatch.score(heard, for: song) != nil { return Video(heard) }
         let names = await aliases(song.leadArtist)
         let query = CatalogSongMatch.query(for: song)
         for (search, isVideo) in [(searchSongs, false), (searchVideos, true)] {
             guard case .results(let results) = try await search(query) else { throw Failure.unavailable }
-            let best = results.enumerated().compactMap { place, result in
+            let best = results.enumerated().filter { !dead.contains($0.element.youtubeVideoID) }.compactMap { place, result in
                 CatalogSongMatch.score(result, for: song, aliases: names, isVideo: isVideo).map { (result, $0 - place) }
             }.max { $0.1 < $1.1 }
             if let best { return Video(best.0) }
         }
         // MusicBrainz' editors have linked the recording themselves.
-        if let id = song.videoIDs?.first { return Video(id: id, title: song.title, channel: song.artistLine, duration: song.length, thumbnailURL: nil) }
+        if let id = song.videoIDs?.first(where: { !dead.contains($0) }) { return Video(id: id, title: song.title, channel: song.artistLine, duration: song.length, thumbnailURL: nil) }
         throw Failure.noMatch
     }
 }
@@ -146,8 +158,9 @@ nonisolated enum CatalogSongMatch {
 
         // The same artist: named by the channel, or in front of the title.
         let credited = Set(ArtworkIdentityMatcher.primaryArtistParts(found.artist) + [found.artistKey, SongNormalization.text(result.channelTitle)])
-        let words = " \(found.artistKey) "
-        let isLead = !credited.isDisjoint(with: leads) || leads.contains { $0.count > 2 && words.contains(" \($0) ") }
+        // "Official Arctic Monkeys" is the band; "Queen Tribute Band" is somebody else.
+        let own = found.artistKey.split(separator: " ").filter { !["official", "music", "channel", "tv"].contains($0) }.joined(separator: " ")
+        let isLead = !credited.union([own]).isDisjoint(with: leads)
         let isGuest = song.artists.dropFirst().contains { credited.contains(SongNormalization.text($0.name)) }
         guard isLead || (isGuest && (offBy ?? 99) <= 3) else { return nil }
         // Anyone may upload a video. Without a length to compare, only the artist's own channel counts.

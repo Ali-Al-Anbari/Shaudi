@@ -174,6 +174,11 @@ struct TrackDetailView: View {
         guard track.youtubeURL != request.youtubeVideo.url else { return nil }
         guard let metadata = request.metadata else { return "The video hasn’t been looked up yet. Please try again." }
 
+        // In a saved album the song keeps its place.
+        for playlist in track.playlists where isChangingVideo && !playlist.songOrder.isEmpty {
+            playlist.songOrder = playlist.songOrder.split(separator: "|").map { $0 == track.youtubeVideoID ? newID : String($0) }.joined(separator: "|")
+        }
+        if isChangingVideo { track.catalogSong = nil }
         track.youtubeURL = request.youtubeVideo.url
         track.youtubeVideoID = newID
         track.channelTitle = metadata.channelTitle

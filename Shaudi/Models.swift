@@ -167,6 +167,8 @@ final class Playlist {
     /// The video IDs of a saved album in the album's order, divided by "|". Empty for every other playlist, whose newest
     /// songs come first.
     var songOrder: String = ""
+    /// The album (release group) it was saved from.
+    var albumID: UUID? = nil
 
     @Relationship(inverse: \Track.playlists)
     var tracks: [Track]

@@ -591,6 +591,7 @@ final class ShaudiBackupService {
                 artworkAsset: nil,
                 trackVideoIDs: orderedVideoIDs,
                 keepsOrder: playlist.songOrder.isEmpty ? nil : true,
+                albumID: playlist.albumID,
                 rejectedKeys: rejections
             )
             rawPlaylists.append(RawPlaylistSnapshotInput(record: record, artwork: candidate))
@@ -755,6 +756,7 @@ final class ShaudiBackupService {
                 artworkAsset: artRef,
                 trackVideoIDs: r.trackVideoIDs,
                 keepsOrder: r.keepsOrder,
+                albumID: r.albumID,
                 rejectedKeys: r.rejectedKeys
             )
         }
@@ -1141,14 +1143,18 @@ final class ShaudiBackupService {
             let existingPlaylists = mode == .replace ? [] : (try modelContext.fetch(FetchDescriptor<Playlist>()))
             var playlistByBackupID: [UUID: Playlist] = [:]
             var playlistByName: [String: Playlist] = [:]
+            // An album is not the listener's own playlist of the same name, nor another album of that name.
+            func key(_ name: String, _ isAlbum: Bool, _ albumID: UUID?) -> String { isAlbum ? "\(name)\u{1F}\(albumID?.uuidString ?? "")" : name }
             for p in existingPlaylists {
                 if let bid = p.backupID { playlistByBackupID[bid] = p }
-                if playlistByName[p.name] == nil { playlistByName[p.name] = p }
+                let key = key(p.name, !p.songOrder.isEmpty, p.albumID)
+                if playlistByName[key] == nil { playlistByName[key] = p }
             }
 
             for rec in snapshot.playlists {
                 let targetPlaylist: Playlist
-                if let existing = playlistByBackupID[rec.backupID] ?? playlistByName[rec.name] {
+                let recKey = key(rec.name, rec.keepsOrder == true, rec.albumID)
+                if let existing = playlistByBackupID[rec.backupID] ?? playlistByName[recKey] {
                     targetPlaylist = existing
                     playlistsReused += 1
                     if existing.backupID == nil { existing.backupID = rec.backupID }
@@ -1183,9 +1189,10 @@ final class ShaudiBackupService {
                         backupID: rec.backupID
                     )
                     if rec.keepsOrder == true { created.songOrder = rec.trackVideoIDs.joined(separator: "|") }
+                    created.albumID = rec.albumID
                     modelContext.insert(created)
                     playlistByBackupID[rec.backupID] = created
-                    if playlistByName[rec.name] == nil { playlistByName[rec.name] = created }
+                    if playlistByName[recKey] == nil { playlistByName[recKey] = created }
                     targetPlaylist = created
                     playlistsImported += 1
                 }

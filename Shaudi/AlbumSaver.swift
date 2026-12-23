@@ -22,7 +22,7 @@ final class AlbumSaver {
         tasks[album.id] = Task {
             var notice: String?
             do {
-                let saved = try await CatalogActions.saveAlbum(album.title, songs: songs, own: own, in: context) {
+                let saved = try await CatalogActions.saveAlbum(album, songs: songs, own: own, in: context) {
                     progress[album.id] = Double($0) / Double(songs.count)
                 }
                 notice = switch saved.missing.count {

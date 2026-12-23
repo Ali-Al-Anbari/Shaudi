@@ -31,7 +31,7 @@ struct AlbumView: View {
     private var edition: CatalogEdition? { editions.first { $0.id == chosen } ?? editions.first }
     private var songs: [CatalogSong] { edition?.songs ?? [] }
     private var artists: [ArtistCredit] { album.artists.map { ArtistCredit($0.ref) } }
-    private var savedPlaylist: Playlist? { CatalogActions.savedAlbum(album.title, by: album.artists.first?.ref, among: playlists) }
+    private var savedPlaylist: Playlist? { CatalogActions.saved(album, among: playlists) }
 
     var body: some View {
         CoverPage(name: album.title, light: light) {

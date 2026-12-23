@@ -104,16 +104,18 @@ enum CatalogActions {
     }
 
     /// The playlist this album was saved as.
-    static func savedAlbum(_ title: String, by artist: ArtistRef?, among playlists: [Playlist]) -> Playlist? {
-        playlists.first { playlist in
-            playlist.name == title && !playlist.songOrder.isEmpty && artist.map { !ownSongs(of: $0, in: playlist.tracks).isEmpty } != false
-        }
+    static func saved(_ album: CatalogAlbum, among playlists: [Playlist]) -> Playlist? { playlists.first { $0.albumID == album.id } }
+
+    /// The song for a station. One waiting from an artist's page has no video yet, and a station needs one.
+    static func radioSong(_ song: RadioSongRef?, of track: Track?) async -> RadioSongRef? {
+        guard song?.videoID.isEmpty != false, let waiting = track?.catalogSong else { return song }
+        return (try? await found(waiting)).flatMap(RadioSongRef.init(track:))
     }
 
     /// Saves an album as a playlist in its own order. Songs the listener already has are used as they are; nothing about them
     /// changes, not even when they were added. Either everything is saved or nothing.
     static func saveAlbum(
-        _ title: String, songs: [CatalogSong], own: [Track], in context: ModelContext, progress: (Int) -> Void,
+        _ album: CatalogAlbum, songs: [CatalogSong], own: [Track], in context: ModelContext, progress: (Int) -> Void,
         video: (CatalogSong) async throws -> CatalogSongResolver.Video = { try await CatalogSongResolver.shared.video(for: $0) }
     ) async throws -> (playlist: Playlist, missing: [CatalogSong]) {
         let copies = ownCopies(of: songs, among: own)
@@ -134,6 +136,9 @@ enum CatalogActions {
             progress(index + 1)
         }
         try Task.checkCancellation()
+        // The search took a while; a song deleted meanwhile must not be read again.
+        let deleted = Set(copies.values.filter(\.isGone).map(ObjectIdentifier.init))
+        picked.removeAll { deleted.contains(ObjectIdentifier($0)) }
         guard !picked.isEmpty else { throw CatalogSongResolver.Failure.noMatch }
 
         let saved = Dictionary(try context.fetch(FetchDescriptor<Track>()).map { ($0.youtubeVideoID, $0) }, uniquingKeysWith: { first, _ in first })
@@ -150,8 +155,9 @@ enum CatalogActions {
                 members.append(track)
             }
         }
-        let playlist = Playlist(name: title, tracks: members)
+        let playlist = Playlist(name: album.title, tracks: members)
         playlist.songOrder = members.map(\.youtubeVideoID).joined(separator: "|")
+        playlist.albumID = album.id
         context.insert(playlist)
         do {
             try TrackPersistence.saveOverride?(context)

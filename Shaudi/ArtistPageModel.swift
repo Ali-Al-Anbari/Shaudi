@@ -21,6 +21,7 @@ final class ArtistPageModel {
     private(set) var appearances: [CatalogSong] = []
     private(set) var similar: [ArtistRef] = []
     private(set) var similarPhotos: [UUID: ArtistPhoto] = [:]
+    private var missingCovers = Set<URL>()
     private var detailed = 0
     private var hasAskedForAppearances = false
 
@@ -46,7 +47,14 @@ final class ArtistPageModel {
     }
 
     /// Without a photograph the best-known album stands for the artist.
-    var cover: URL? { photo?.url ?? (isPhotoKnown ? popular.lazy.compactMap(\.coverURL).first ?? albums.first?.coverURL : nil) }
+    var cover: URL? {
+        guard isPhotoKnown else { return nil }
+        let covers = [photo?.url] + popular.prefix(2).map(\.coverURL) + albums.prefix(2).map(\.coverURL)
+        return covers.compactMap(\.self).first { !missingCovers.contains($0) }
+    }
+
+    /// Not every release has a picture in the Cover Art Archive.
+    func skipCover(_ url: URL) { missingCovers.insert(url) }
 
     func albums(_ kind: CatalogKind) -> [CatalogAlbum] { albums.filter { $0.kind == kind } }
 

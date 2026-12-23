@@ -44,6 +44,61 @@ final class ArtistCatalogTests: XCTestCase {
         }
         XCTAssertNil(CatalogSongMatch.score(result("Blinding Lights", "The Weeknd", 262), for: studio), "the film version is longer")
         XCTAssertNil(CatalogSongMatch.score(result("Blinding Lights", "Some Cover Band"), for: studio))
+        let queen = song("Bohemian Rhapsody", length: 354, artist: "Queen")
+        XCTAssertNil(CatalogSongMatch.score(result("Bohemian Rhapsody", "Queen Tribute Band", 354), for: queen))
+        XCTAssertNil(CatalogSongMatch.score(result("Queen Tribute Band - Bohemian Rhapsody", "archive", 354), for: queen))
+        XCTAssertNotNil(CatalogSongMatch.score(result("Bohemian Rhapsody (Official Video)", "Queen Official", 354), for: queen, isVideo: true))
+    }
+
+    func testASongWithoutALengthIsMeasuredFirst() async throws {
+        var measured = song("Blinding Lights")
+        measured.length = 200
+        let long = result("Blinding Lights", "The Weeknd", 262, id: "long0000000"), right = result("Blinding Lights", "The Weeknd", 201, id: "right000000")
+        let resolver = CatalogSongResolver(
+            searchSongs: { _ in .results([long, right]) }, searchVideos: { _ in .results([]) }, cache: ArtistCatalogCache(folder: folder),
+            known: PersistentYouTubeResolutionCache(fileURL: folder.appending(path: "known.json")), details: { [measured] _ in measured }
+        )
+        let bare = CatalogSong(id: measured.id, title: measured.title, artists: measured.artists)
+        let first = try await resolver.video(for: bare)
+        XCTAssertEqual(first.id, "right000000")
+        resolver.forget("right000000", of: bare)
+        do { _ = try await resolver.video(for: bare); XCTFail("the only upload is gone") } catch { XCTAssertEqual(error as? CatalogSongResolver.Failure, .noMatch) }
+    }
+
+    func testSongsOfALiveRecordAreLiveWhereverTheyAreFound() async throws {
+        let id = UUID().uuidString, other = UUID().uuidString
+        let credit = #""artist-credit":[{"name":"The Weeknd","joinphrase":"","artist":{"id":"\#(artist.id.uuidString)","name":"The Weeknd"}}]"#
+        let group = #""release-group":{"id":"\#(id)","title":"Wembley","primary-type":"Album","secondary-types":["Live"]}"#
+        let catalog = catalog { request in
+            request.url!.path.hasSuffix("recording")
+                ? (200, #"{"recordings":[{"id":"\#(other)","title":"Faith","length":200000,"first-release-date":"2025-01-01",\#(credit),"releases":[{\#(group)}]}]}"#)
+                : (200, #"{"release-count":1,"releases":[{"id":"\#(other)","title":"Wembley",\#(group),"media":[{"format":"CD","tracks":[{"title":"Faith","length":200000,"recording":{"id":"\#(other)","title":"Faith",\#(credit)}}]}]}]}"#)
+        }
+        let guests = try await catalog.recentSongs(of: artist)
+        XCTAssertEqual(guests.first?.isLive, true)
+        let album = CatalogAlbum(id: UUID(uuidString: id)!, title: "Wembley", artists: [], kind: .albums, type: nil, date: nil)
+        let editions = try await catalog.editions(of: album).editions
+        XCTAssertEqual(editions.first?.songs.first?.isLive, true)
+    }
+
+    // MARK: Browsing
+
+    func testBrowsingAsksYouTubeNothing() async throws {
+        let hosts = Hosts()
+        let page = ArtistPageModel(artist: artist, catalog: catalog { request in
+            hosts.add(request.url!.host()!)
+            return (200, #"{"release-groups":[{"id":"\#(UUID().uuidString)","title":"After Hours","primary-type":"Album","first-release-date":"2020-03-20"}],"release-group-count":1,"recordings":[],"releases":[],"release-count":0,"results":{"bindings":[]}}"#)
+        })
+        await page.load()
+        await page.loadDetails(first: 50)
+        await page.loadAppearances()
+        await page.loadSimilarPhotos()
+        XCTAssertEqual(page.albums.map(\.title), ["After Hours"])
+        XCTAssertNotNil(page.cover)
+        page.skipCover(page.cover!)
+        XCTAssertNil(page.cover, "a picture that does not exist leaves no empty frame")
+        XCTAssertFalse(hosts.all.isEmpty)
+        XCTAssertTrue(hosts.all.isSubset(of: ["musicbrainz.org", "api.listenbrainz.org", "query.wikidata.org", "commons.wikimedia.org"]), "\(hosts.all)")
     }
 
     func testLiveAndRemixedSongsAreNotReplacedByTheStudioVersion() {
@@ -160,7 +215,9 @@ final class ArtistCatalogTests: XCTestCase {
         context.insert(old)
         let songs = ["One", "Two", "Three", "Four"].map { song($0) }
         var steps: [Int] = []
-        let saved = try await CatalogActions.saveAlbum("After Hours", songs: songs, own: [old], in: context, progress: { steps.append($0) }) { song in
+        let album = CatalogAlbum(id: UUID(), title: "After Hours", artists: [], kind: .albums, type: nil, date: nil)
+        let single = CatalogAlbum(id: UUID(), title: "After Hours", artists: [], kind: .singles, type: nil, date: nil)
+        let saved = try await CatalogActions.saveAlbum(album, songs: songs, own: [old], in: context, progress: { steps.append($0) }) { song in
             if song.title == "Three" { throw CatalogSongResolver.Failure.noMatch }
             return .init(id: "v" + song.title, title: song.title, channel: "The Weeknd", duration: 200, thumbnailURL: nil)
         }
@@ -169,6 +226,8 @@ final class ArtistCatalogTests: XCTestCase {
         XCTAssertEqual(saved.missing.map(\.title), ["Three"])
         XCTAssertEqual(old.dateAdded, added)
         XCTAssertEqual(steps, [1, 2, 3, 4])
+        XCTAssertTrue(CatalogActions.saved(album, among: [saved.playlist]) === saved.playlist)
+        XCTAssertNil(CatalogActions.saved(single, among: [saved.playlist]), "the single of that name can be saved too")
 
         let extra = Track(title: "Extra", youtubeURL: old.youtubeURL, youtubeVideoID: "extra")
         saved.playlist.tracks.append(extra)
@@ -176,6 +235,21 @@ final class ArtistCatalogTests: XCTestCase {
         context.delete(saved.playlist)
         try context.save()
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<Track>()), 4, "the songs stay in the Library")
+    }
+
+    func testASongDeletedWhileTheAlbumIsSavedStaysDeleted() async throws {
+        let container = try ModelContainer(for: Track.self, Playlist.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = container.mainContext
+        let old = Track(title: "One", youtubeURL: URL(string: "https://www.youtube.com/watch?v=own")!, youtubeVideoID: "own", channelTitle: "The Weeknd", duration: 200)
+        context.insert(old)
+        try context.save()
+        let album = CatalogAlbum(id: UUID(), title: "After Hours", artists: [], kind: .albums, type: nil, date: nil)
+        let saved = try await CatalogActions.saveAlbum(album, songs: [song("One"), song("Two")], own: [old], in: context, progress: { _ in }) { song in
+            context.delete(old)
+            try context.save()
+            return .init(id: "v" + song.title, title: song.title, channel: "The Weeknd", duration: 200, thumbnailURL: nil)
+        }
+        XCTAssertEqual(saved.playlist.tracksInPlaybackOrder.map(\.title), ["Two"])
     }
 
     // MARK: Playing
@@ -254,6 +328,13 @@ final class ArtistCatalogTests: XCTestCase {
         XCTAssertEqual(CatalogActions.ownSongs(of: artist, in: [own]).count, 1)
         XCTAssertEqual(CatalogActions.ownSongs(of: ArtistRef(id: UUID(), name: "Weeknd"), in: [own]).count, 0)
     }
+}
+
+private final class Hosts: @unchecked Sendable {
+    private let lock = NSLock()
+    private var hosts = Set<String>()
+    func add(_ host: String) { lock.withLock { _ = hosts.insert(host) } }
+    var all: Set<String> { lock.withLock { hosts } }
 }
 
 private final class Counter: @unchecked Sendable {

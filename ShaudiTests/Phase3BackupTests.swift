@@ -198,6 +198,7 @@ final class Phase3BackupTests: XCTestCase {
         // An album keeps its own order, whatever was added last.
         let album = Playlist(name: "Pablo Honey", tracks: [t1, t2])
         album.songOrder = "XFkzRNyygfk|YQHsXMglC9A"
+        album.albumID = UUID()
         source.context.insert(album)
         try source.context.save()
         source.rejectionStore.reject(

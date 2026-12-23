@@ -2709,7 +2709,19 @@ final class PlaybackManager: ObservableObject {
     /// A song from an artist's page has no video until it is heard. Once found it starts like any other.
     private func findVideo(of song: CatalogSong, for track: Track, requestID: UUID, requestStartedAt: TimeInterval, resumeAt: TimeInterval?) {
         state = .resolving
+#if os(iOS)
+        // Nothing sounds while it is looked for, and a locked iPhone would put the app to sleep.
+        var background = UIBackgroundTaskIdentifier.invalid
+        func endBackground() {
+            UIApplication.shared.endBackgroundTask(background)
+            background = .invalid
+        }
+        background = UIApplication.shared.beginBackgroundTask(withName: "FindSong") { endBackground() }
+#endif
         playbackTask = Task { [weak self] in
+#if os(iOS)
+            defer { endBackground() }
+#endif
             do {
                 let video = try await self?.catalogVideo(song)
                 guard let self, let video, isActive(requestID), !Task.isCancelled else { return }
@@ -2723,6 +2735,9 @@ final class PlaybackManager: ObservableObject {
                 let hasNoVideo = error as? CatalogSongResolver.Failure == .noMatch
                 if hasNoVideo, skipUnplayableUnattendedTrack(requestID: requestID, videoID: "none") { return }
                 state = .failed((error as? CatalogSongResolver.Failure ?? .unavailable).localizedDescription)
+#if os(iOS)
+                synchronizeNowPlayingPlaybackState()
+#endif
             }
         }
     }
@@ -2904,6 +2919,7 @@ final class PlaybackManager: ObservableObject {
     }
 
     private func invalidateVideoResolutionIfNeeded(videoID: String) {
+        if let song = currentTrack?.catalogSong, currentTrack?.youtubeVideoID == videoID { CatalogSongResolver.shared.forget(videoID, of: song) }
         guard let identity = cachedSongIdentity(for: videoID) else {
             return
         }

@@ -298,7 +298,10 @@ struct NowPlayingView: View {
                         Button { radioExplanation = why } label: { Label("Why This Song?", systemImage: "questionmark.circle") }
                     }
                     RadioSongMenuItems(
-                        resolve: { playbackManager.radioSong(for: playable, source: playbackManager.currentTrack) },
+                        resolve: {
+                            let track = playbackManager.currentTrack
+                            return await CatalogActions.radioSong(playbackManager.radioSong(for: playable, source: track), of: track)
+                        },
                         identity: { playbackManager.radioSong(for: playable, source: playbackManager.currentTrack)?.identity },
                         includesExclusions: true, artists: { currentArtists }
                     )
@@ -524,6 +527,8 @@ struct NowPlayingView: View {
                 isShowingPlaylistPicker = true
             }
             .accessibilityLabel(isCurrentTrackInAPlaylist ? "Manage playlists" : "Add to playlist")
+            // A song from an artist's page can be kept once its video is found.
+            .disabled(playbackManager.currentPlayableTrack?.youtubeVideoID.isEmpty == true)
         }
         .disabled(playbackManager.currentPlayableTrack == nil)
         // Like the tabs: three names share one line, and holding one shows it large.

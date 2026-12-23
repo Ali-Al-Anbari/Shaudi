@@ -123,11 +123,7 @@ struct QueueView: View {
             if let song {
                 Divider()
                 RadioSongMenuItems(
-                    resolve: {
-                        // A song waiting from an artist's page has no video yet; a station needs one.
-                        guard song.videoID.isEmpty, let waiting = track?.catalogSong else { return song }
-                        return (try? await CatalogActions.found(waiting)).flatMap(RadioSongRef.init(track:))
-                    },
+                    resolve: { await CatalogActions.radioSong(song, of: track) },
                     identity: { song.identity }, includesExclusions: true, artists: track.map { track in { ArtistCredit.all(of: track) } }
                 )
             }

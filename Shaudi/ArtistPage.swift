@@ -282,7 +282,10 @@ struct ArtistPage: View {
         guard let url = model.cover else { return }
         let request = ArtworkLookupRequest(picture: url)
         // The page's own picture gives the light; a second copy need not be loaded.
-        guard await OfficialArtworkService.shared.resolveImage(for: request, tier: .large, priority: .high) != nil else { return }
+        guard await OfficialArtworkService.shared.resolveImage(for: request, tier: .large, priority: .high) != nil else {
+            if !Task.isCancelled { model.skipCover(url) }
+            return
+        }
         light = await RadioPalette.shared.color(for: request)
     }
 }

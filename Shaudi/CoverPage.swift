@@ -50,7 +50,8 @@ struct CoverPage<Cover: View, Details: View, Controls: View, BarButton: View, Ro
         .environment(\.defaultMinListRowHeight, 1)
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
             scroll.offset = offset
-            let isPastName = offset > (isLandscape ? 120 : coverHeight - 96)
+            // A window that is still opening has no height yet; without a floor, its top would count as scrolled.
+            let isPastName = offset > (isLandscape ? 120 : max(coverHeight - 96, 60))
             if scroll.isPastName != isPastName { scroll.isPastName = isPastName }
         }
         .clearsTray()

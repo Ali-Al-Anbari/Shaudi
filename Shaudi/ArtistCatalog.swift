@@ -119,15 +119,16 @@ actor ArtistCatalog {
         return try await kept("guest \(artist.id)", days: 7) { try await client.appearances(of: artist) }
     }
 
-    /// The same songs with length, credits and album. A song nothing more is known about stays as it was.
-    func detailed(_ songs: [CatalogSong]) async throws -> [CatalogSong] {
+    /// The same songs with length, credits and album. A song nothing more is known about stays as it was. `isUrgent` when
+    /// the song that is starting waits for the answer.
+    func detailed(_ songs: [CatalogSong], isUrgent: Bool = false) async throws -> [CatalogSong] {
         let client = client, ids = songs.map(\.id)
-        let found = try await kept("songs " + ids.map(\.uuidString).joined(), days: 30) { try await client.details(of: ids) }
+        let found = try await kept("songs " + ids.map(\.uuidString).joined(), days: 30) { try await client.details(of: ids, isUrgent: isUrgent) }
         return songs.map { song in
             guard let more = found[song.id] else { return song }
             return CatalogSong(
                 id: song.id, title: song.title, artists: more.artists.isEmpty ? song.artists : more.artists, length: more.length ?? song.length,
-                albumID: more.albumID ?? song.albumID, albumTitle: more.albumTitle ?? song.albumTitle, date: song.date, videoIDs: more.videoIDs
+                albumID: more.albumID ?? song.albumID, albumTitle: more.albumTitle ?? song.albumTitle, date: song.date, isLive: more.isLive ?? song.isLive, videoIDs: more.videoIDs
             )
         }
     }
@@ -227,6 +228,8 @@ nonisolated struct ArtistCatalogCache: Sendable {
               Date.now.timeIntervalSince(written) < maximumAge, let data = try? Data(contentsOf: file) else { return nil }
         return try? JSONDecoder().decode(Value.self, from: data)
     }
+
+    func remove(_ key: String) { try? FileManager.default.removeItem(at: file(key)) }
 
     func store(_ value: some Encodable, _ key: String) {
         guard let data = try? JSONEncoder().encode(value) else { return }

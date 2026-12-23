@@ -46,12 +46,12 @@ nonisolated struct ArtistCatalogClient: Sendable {
         return try await fetch(components.url!, attempts: 5) { try await limiter?.waitForPermit() }
     }
 
-    private func fetch<Value: Decodable>(_ url: URL, attempts: Int, turn: () async throws -> Void = {}) async throws -> Value {
+    private func fetch<Value: Decodable>(_ url: URL, attempts: Int, isUrgent: Bool = false, turn: () async throws -> Void = {}) async throws -> Value {
         var request = URLRequest(url: url)
         request.setValue(RecommendationProviderUserAgent.value, forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         // A song that is starting has the connection to itself.
-        await RecommendationPlaybackActivity.waitUntilCalm(limit: .seconds(6))
+        if !isUrgent { await RecommendationPlaybackActivity.waitUntilCalm(limit: .seconds(6)) }
         for attempt in 1...attempts {
             try await turn()
             let (data, response): (Data, URLResponse)
@@ -118,7 +118,7 @@ nonisolated struct ArtistCatalogClient: Sendable {
     /// takes several; `total` says how many there are.
     func editions(of album: CatalogAlbum, offset: Int = 0) async throws -> (editions: [CatalogEdition], read: Int, total: Int) {
         let page: Wire.ReleasePage = try await musicBrainz("release", [
-            "release-group": album.id.id, "status": "official", "inc": "recordings+artist-credits+media", "limit": "25", "offset": String(offset)
+            "release-group": album.id.id, "status": "official", "inc": "recordings+artist-credits+media+release-groups", "limit": "25", "offset": String(offset)
         ])
         return (page.releases.compactMap { $0.edition(of: album) }, page.releases.count, page.count)
     }
@@ -154,11 +154,11 @@ nonisolated struct ArtistCatalogClient: Sendable {
     }
 
     /// Length, credits and album for recordings known by ID. Recordings ListenBrainz has not heard of are left out.
-    func details(of recordings: [UUID]) async throws -> [UUID: CatalogSong] {
+    func details(of recordings: [UUID], isUrgent: Bool = false) async throws -> [UUID: CatalogSong] {
         guard !recordings.isEmpty else { return [:] }
         let ids = recordings.map(\.id).joined(separator: ",")
         let found: [String: Wire.Heard] = try await fetch(
-            URL(string: "https://api.listenbrainz.org/1/metadata/recording/?inc=artist+release&recording_mbids=\(ids)")!, attempts: 5
+            URL(string: "https://api.listenbrainz.org/1/metadata/recording/?inc=artist+release&recording_mbids=\(ids)")!, attempts: 5, isUrgent: isUrgent
         )
         return Dictionary(uniqueKeysWithValues: found.compactMap { key, value in UUID(uuidString: key).map { ($0, value.song($0)) } })
     }
@@ -271,6 +271,8 @@ private nonisolated enum Wire {
             case id, title, primary = "primary-type", secondary = "secondary-types", date = "first-release-date", credits = "artist-credit"
         }
 
+        var isLive: Bool { secondary?.contains("Live") == true }
+
         var album: CatalogAlbum {
             CatalogAlbum(
                 id: id, title: title, artists: credits?.map(\.credit) ?? [], kind: CatalogKind(primary: primary, secondary: secondary ?? []),
@@ -303,6 +305,8 @@ private nonisolated enum Wire {
         let date: String?
         let country: String?
         let media: [Medium]?
+        let group: Album?
+        enum CodingKeys: String, CodingKey { case id, title, disambiguation, date, country, media, group = "release-group" }
 
         /// Films on a bonus disc are not songs.
         func edition(of album: CatalogAlbum) -> CatalogEdition? {
@@ -313,7 +317,7 @@ private nonisolated enum Wire {
                         CatalogSong(
                             id: entry.recording.id, title: entry.title, artists: (entry.credits ?? entry.recording.credits ?? []).map(\.credit),
                             length: (entry.length ?? entry.recording.length).map { $0 / 1000 }, albumID: album.id, albumTitle: album.title,
-                            date: album.date, isLive: album.kind == .live ? true : nil
+                            date: album.date, isLive: album.kind == .live || group?.isLive == true ? true : nil
                         )
                     }
                 }
@@ -355,7 +359,7 @@ private nonisolated enum Wire {
             let album = groups.first { $0.primary == "Album" && ($0.secondary ?? []).isEmpty } ?? groups.first { ($0.secondary ?? []).isEmpty } ?? groups.first
             return CatalogSong(
                 id: id, title: title, artists: credits.map(\.credit), length: length.map { $0 / 1000 }, albumID: album?.id, albumTitle: album?.title,
-                date: date.flatMap { $0.isEmpty ? nil : $0 }
+                date: date.flatMap { $0.isEmpty ? nil : $0 }, isLive: album?.isLive == true ? true : nil
             )
         }
     }
@@ -385,6 +389,7 @@ private nonisolated enum Wire {
                 id: id, title: recording?.name ?? "",
                 artists: (artist?.artists ?? []).map { CatalogArtistCredit(id: $0.artist_mbid, name: $0.name, join: $0.join_phrase ?? "") },
                 length: recording?.length.map { $0 / 1000 }, albumID: release?.release_group_mbid, albumTitle: release?.name,
+                isLive: release?.name.map { ArtworkIdentityMatcher.versionFlags(of: $0).contains(.live) } == true ? true : nil,
                 videoIDs: links.isEmpty ? nil : links
             )
         }
