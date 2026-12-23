@@ -37,6 +37,10 @@ Songs on these pages have no video. One is looked for only when the song is play
 
 A result counts only with the same title, the same artist, the same kind of take (live, remix, demo and so on) and nearly the same length. If nothing qualifies the song says "This exact recording isn't on YouTube", and a queue goes on to the next one.
 
+## Artist Radio
+
+A station starts with up to five of the artist's own popular songs; songs they are only a guest on are left out, and so are songs with a guest the listener never wants suggested. Starting it again continues the same station with its settings and exclusions.
+
 ## Saved albums
 
 A saved album is a playlist with `songOrder` and `catalogAlbumID`. Each edition is saved by itself. Songs already in the Library are used as they are, with their dates. Backups carry both values.

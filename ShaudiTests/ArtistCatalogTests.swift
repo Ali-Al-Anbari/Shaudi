@@ -447,6 +447,43 @@ final class ArtistCatalogTests: XCTestCase {
         manager.stop()
     }
 
+    func testAnArtistsStationGrowsFromTheirOwnSongsAndIsFoundAgain() async throws {
+        let store = RadioStationStore(fileURL: folder.appending(path: "stations.json"), userDefaults: UserDefaults(suiteName: UUID().uuidString)!)
+        let manager = manager(asked: { _ in })
+        var asked: [String] = []
+        func start(_ songs: [CatalogSong]) async throws {
+            try await CatalogActions.startRadio(of: artist, songs: songs, playback: manager, store: store) { song in
+                asked.append(song.title)
+                if song.title.hasPrefix("Lost") { throw CatalogSongResolver.Failure.noMatch }
+                return .init(id: "v" + song.title, title: song.title, channel: "", duration: 200, thumbnailURL: nil)
+            }
+        }
+        let songs = [song("Lost One"), song("Starboy (2016 Remaster)", guest: "Daft Punk"), song("Crew Love", artist: "Drake", guest: "The Weeknd"), song("The Hills")]
+        try await start(songs)
+        let station = try XCTUnwrap(store.stations.first)
+        XCTAssertEqual(station.displayName, "The Weeknd Radio")
+        XCTAssertEqual(station.seeds.map(\.title), ["Starboy", "The Hills"], "Drake's song speaks for Drake")
+        XCTAssertEqual(Set(station.seeds.map(\.artist)), ["The Weeknd"])
+        XCTAssertEqual(asked, ["Lost One", "Starboy (2016 Remaster)", "The Hills"])
+
+        store.exclude(artist: "Drake", from: station.id)
+        try await start([song("Something New")])
+        XCTAssertEqual(store.stations.count, 1, "the same station goes on")
+        XCTAssertEqual(asked.count, 3)
+        XCTAssertEqual(store.stations.first?.exclusions.artists, ["Drake"])
+        manager.stop()
+    }
+
+    func testNobodyKeptOutOfSuggestionsSeedsAStation() {
+        var excluded = RecommendationFeedbackSnapshot()
+        excluded.record(.dontRecommendArtist, identity: SongIdentity(artist: "Drake", title: ""))
+        let songs = [song("Live For", guest: "Drake"), song("The Hills"), song("Crew Love", artist: "Drake", guest: "The Weeknd")]
+        XCTAssertEqual(CatalogActions.radioSeeds(of: artist, in: songs, excluded: excluded).map(\.title), ["The Hills"])
+        // Asked for by name, an excluded artist still has a station.
+        excluded.record(.dontRecommendArtist, identity: SongIdentity(artist: "The Weeknd", title: ""))
+        XCTAssertEqual(CatalogActions.radioSeeds(of: artist, in: songs, excluded: excluded).map(\.title), ["The Hills"])
+    }
+
     func testASongAlreadyInTheLibraryPlaysFromThere() {
         let own = Track(title: "Blinding Lights", youtubeURL: URL(string: "https://www.youtube.com/watch?v=own")!, youtubeVideoID: "own", channelTitle: "The Weeknd", duration: 201)
         let queue = CatalogActions.queue([song("Blinding Lights"), song("Blinding Lights (remix)")], own: [own])

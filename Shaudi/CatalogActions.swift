@@ -64,17 +64,20 @@ enum CatalogActions {
     // MARK: Radio
 
     /// A station on the artist's best-known songs. It starts with the first two; the others join once music plays.
-    static func startRadio(of artist: ArtistRef, songs: [CatalogSong], playback: PlaybackManager, store: RadioStationStore = .shared) async throws {
+    static func startRadio(
+        of artist: ArtistRef, songs: [CatalogSong], playback: PlaybackManager, store: RadioStationStore = .shared,
+        video: (CatalogSong) async throws -> CatalogSongResolver.Video = { try await CatalogSongResolver.shared.video(for: $0) }
+    ) async throws {
         let name = "\(artist.name) Radio"
-        if let existing = store.stations.first(where: { $0.name == name && $0.seeds.first.map { SongNormalization.text($0.artist) } == SongNormalization.text(artist.name) }) {
+        if let existing = store.stations.first(where: { $0.name == name && $0.seeds.contains { SongNormalization.text($0.artist) == SongNormalization.text(artist.name) } }) {
             RadioLauncher.play(existing, resume: false, store: store, playback: playback)
             return
         }
         func seed(_ song: CatalogSong) async throws -> RadioSeed {
-            let video = try await CatalogSongResolver.shared.video(for: song)
-            return RadioSeed(artist: artist.name, title: song.title, videoID: video.id, artworkURL: video.thumbnailURL)
+            let video = try await video(song)
+            return RadioSeed(artist: song.leadArtist, title: CatalogSong.plain(song.title), videoID: video.id, artworkURL: video.thumbnailURL)
         }
-        var seeds: [RadioSeed] = [], rest = songs.prefix(8), failure: Error = CatalogSongResolver.Failure.noMatch
+        var seeds: [RadioSeed] = [], rest = radioSeeds(of: artist, in: songs, excluded: RecommendationFeedbackStore.shared.snapshot).prefix(8), failure: Error = CatalogSongResolver.Failure.noMatch
         while seeds.count < 2, let song = rest.popFirst() {
             do { seeds.append(try await seed(song)) } catch CatalogSongResolver.Failure.noMatch {} catch { failure = error; break }
         }
@@ -86,6 +89,15 @@ enum CatalogActions {
             guard let more = try? await seed(song) else { continue }
             _ = store.addSeed(more, to: station.id)
         }
+    }
+
+    /// The artist's own songs; those they are only a guest on speak for somebody else. Nobody the listener keeps out of
+    /// suggestions is brought in as a guest.
+    static func radioSeeds(of artist: ArtistRef, in songs: [CatalogSong], excluded: RecommendationFeedbackSnapshot) -> [CatalogSong] {
+        let name = SongNormalization.text(artist.name)
+        let allowed = songs.filter { song in !song.artists.contains { SongNormalization.text($0.name) != name && excluded.isArtistExcluded($0.name) } }
+        let own = allowed.filter { SongNormalization.text($0.leadArtist) == name }
+        return own.isEmpty ? allowed : own
     }
 
     // MARK: Keeping

@@ -91,6 +91,53 @@ final class ArtistCatalogLiveTests: XCTestCase {
         try finish("albums.txt")
     }
 
+    /// A station from an artist's page: real seeds, real playback (muted), a queue, and nobody the listener keeps out.
+    func testArtistRadio() async throws {
+        let catalog = catalog()
+        let graph = await RecommendationGraphManager.shared.activeGraph()
+        for name in ["The Weeknd", "Genesis", "Yung Bruh", "Future", "Nujabes"] {
+            guard case .found(let artist) = try await catalog.identify(ArtistCredit(name: name)) else { return XCTFail(name) }
+            let seeds = CatalogActions.radioSeeds(of: artist, in: try await catalog.popularSongs(of: artist), excluded: RecommendationFeedbackSnapshot()).prefix(5)
+            let known = seeds.count { graph?.row(artistNames: [$0.leadArtist], title: CatalogSong.plain($0.title)) != nil }
+            lines.append("\(name) seeds, \(known) of \(seeds.count) known offline: \(seeds.map { "\($0.leadArtist) - \(CatalogSong.plain($0.title))" })")
+        }
+
+        guard case .found(let artist) = try await catalog.identify(ArtistCredit(name: "Radiohead")) else { return XCTFail("Radiohead") }
+        let songs = try await catalog.popularSongs(of: artist)
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString), feedback = RecommendationFeedbackStore.shared
+        defer { feedback.clearAll() }
+        var others: [String] = []
+        for round in 1...2 {
+            let store = RadioStationStore(fileURL: folder.appending(path: "\(round).json"), userDefaults: UserDefaults(suiteName: UUID().uuidString)!)
+            let manager = PlaybackManager()
+            store.connect(to: manager)
+            let start = clock.now
+            try await CatalogActions.startRadio(of: artist, songs: songs, playback: manager, store: store)
+            let deadline = clock.now + .seconds(40)
+            var played: Int?
+            while clock.now < deadline, played == nil || manager.upcomingQueueTracks.count < 5 {
+                manager.currentPlayerForTesting?.isMuted = true
+                if played == nil, manager.currentPlayerForTesting?.timeControlStatus == .playing { played = milliseconds(clock.now - start) }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            let queued = manager.upcomingQueueTracks.map { $0.displayArtist ?? "" }
+            lines.append("round \(round): seeds \(store.stations.first?.seeds.map(\.title) ?? []), plays \(manager.currentPlayableTrack?.title ?? "-") after \(played ?? -1) ms, next \(manager.upcomingQueueTracks.map { "\($0.displayArtist ?? "") - \($0.displayTitle)" })")
+            XCTAssertNotNil(played)
+            XCTAssertGreaterThanOrEqual(queued.count, 3)
+            XCTAssertEqual(store.stations.count, 1)
+            if round == 1 {
+                others = Array(Set(queued.map { RecommendationEngine.leadArtist($0) }.filter { SongNormalization.text($0) != "radiohead" }))
+                others.forEach { feedback.record(.dontRecommendArtist, identity: SongIdentity(artist: $0, title: "")) }
+                lines.append("excluded: \(others)")
+            } else {
+                XCTAssertFalse(others.isEmpty)
+                XCTAssertTrue(queued.allSatisfy { !feedback.snapshot.isArtistExcluded($0) }, "\(queued)")
+            }
+            manager.stop()
+        }
+        try finish("radio.txt")
+    }
+
     /// Gemini's 22 songs with its expected lengths, then songs as the pages hand them to the resolver.
     func testResolverCohort() async throws {
         var songs = [
