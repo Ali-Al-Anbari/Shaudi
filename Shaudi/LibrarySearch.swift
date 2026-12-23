@@ -178,6 +178,7 @@ struct SearchField: View {
     let prompt: String
     var startsFocused = false
     var onFocus: () -> Void = {}
+    var onBlur: () -> Void = {}
     var onSubmit: () -> Void = {}
     @FocusState private var focused: Bool
     @State private var hasAppeared = false
@@ -214,7 +215,7 @@ struct SearchField: View {
             hasAppeared = true
         }
         .animation(.easeOut(duration: 0.15), value: focused)
-        .onChange(of: focused) { _, isFocused in if isFocused { onFocus() } }
+        .onChange(of: focused) { _, isFocused in isFocused ? onFocus() : onBlur() }
     }
 }
 

@@ -62,6 +62,12 @@ struct PlaylistDetailView: View {
     @State private var router = SongRouter()
     @State private var light: Color?
     @State private var isAskingToDelete = false
+    @State private var query = ""
+    @State private var search = PlaylistSearch()
+    @State private var isTyping = false
+    /// While a song is looked for, the picture and everything but the songs step aside for the keyboard.
+    private var isSearching: Bool { isTyping || !query.trimmingCharacters(in: .whitespaces).isEmpty }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var recommendationResult = PlaylistRecommendationResult(
         visibleRecommendations: [],
@@ -96,12 +102,13 @@ struct PlaylistDetailView: View {
     private var page: some View {
         // Sorting a playlist is not free, so it happens once each time the page is drawn.
         let tracks = tracks
-        return CoverPage(name: playlist.name, light: light, hasCover: playlist.artworkID != nil || !tracks.isEmpty) {
+        let shown = isSearching ? search.songs(in: tracks, matching: query) : tracks
+        return CoverPage(name: playlist.name, light: light, hasCover: !isSearching && (playlist.artworkID != nil || !tracks.isEmpty)) {
             PlaylistArtworkView(playlist: playlist)
         } details: {
-            details
+            if !isSearching { details }
         } controls: {
-            if !tracks.isEmpty {
+            if !tracks.isEmpty, !isSearching {
                 PlaylistControls(playlist: playlist, hasPlayableTrack: tracks.contains(where: Self.isPlayable))
             }
         } barButton: {
@@ -115,7 +122,16 @@ struct PlaylistDetailView: View {
                 ) { isShowingAddTracks = true }
                     .pageRow()
             } else {
-                ForEach(tracks) { track in
+                // A handful of songs is seen at a glance.
+                if tracks.count > 5 || isSearching {
+                    SearchField(text: $query, prompt: "Search this playlist", onFocus: { isTyping = true }, onBlur: { isTyping = false })
+                    .pageRow(top: 2, bottom: 8)
+                }
+                if shown.isEmpty {
+                    QuietNote(systemImage: "magnifyingglass", title: "Nothing here matches “\(query.trimmingCharacters(in: .whitespaces))”").pageRow()
+                }
+
+                ForEach(shown) { track in
                     SongRow(
                         track: track, router: router, origin: .playlist(playlist.persistentModelID), queue: { self.tracks },
                         removeFromPlaylist: { withAnimation { playlist.tracks.removeAll { $0 === track } } }
@@ -123,24 +139,28 @@ struct PlaylistDetailView: View {
                     .pageRow()
                 }
 
-                PlaylistSuggestions(
-                    result: recommendationResult,
-                    isLoading: isRecommendationsLoading,
-                    isFindingMore: isFindingMore,
-                    errorMessage: recommendationsErrorMessage,
-                    viewport: recommendationViewport,
-                    onRefresh: { fetchRecommendations(keepsShown: false) },
-                    onRetry: loadRecommendations,
-                    onFindMore: { fetchRecommendations(keepsShown: true) },
-                    onPlay: handlePlayRecommendation,
-                    onAdd: handleAddRecommendation,
-                    onAddToPlaylist: { router.sheet = .addToPlaylist(TrackPersistence.transientTrack(for: $0)) },
-                    onReject: handleRejectRecommendation
-                )
-                .pageRow()
+                if !isSearching {
+                    PlaylistSuggestions(
+                        result: recommendationResult,
+                        isLoading: isRecommendationsLoading,
+                        isFindingMore: isFindingMore,
+                        errorMessage: recommendationsErrorMessage,
+                        viewport: recommendationViewport,
+                        onRefresh: { fetchRecommendations(keepsShown: false) },
+                        onRetry: loadRecommendations,
+                        onFindMore: { fetchRecommendations(keepsShown: true) },
+                        onPlay: handlePlayRecommendation,
+                        onAdd: handleAddRecommendation,
+                        onAddToPlaylist: { router.sheet = .addToPlaylist(TrackPersistence.transientTrack(for: $0)) },
+                        onReject: handleRejectRecommendation
+                    )
+                    .pageRow()
+                }
             }
         }
         .tint(ShaudiTheme.accentText)
+        .scrollDismissesKeyboard(.immediately)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: isSearching)
         .songRoutes(router, origin: .playlist(playlist.persistentModelID)) { self.tracks }
         .task(id: PlaylistLightKey(playlist)) { light = await RadioPalette.shared.color(for: playlist) }
         .onAppear {
