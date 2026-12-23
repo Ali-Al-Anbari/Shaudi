@@ -58,9 +58,11 @@ actor ArtistCatalog {
         guard !SongNormalization.text(name).isEmpty else { return .unknown }
         let offline = await bundle()?.artists(named: name).map(\.ref) ?? []
         do {
-            return try await kept("who \(SongNormalization.text(name))\u{1F}\(SongNormalization.text(credit.song ?? ""))", days: 30) { [self] in
-                try await look(for: name, song: credit.song, offline: offline)
-            }
+            let key = "who \(SongNormalization.text(name))\u{1F}\(SongNormalization.text(credit.song ?? ""))"
+            let answer = try await kept(key, days: 30) { [self] in try await look(for: name, song: credit.song, offline: offline) }
+            // Somebody new may be listed tomorrow.
+            if answer == .unknown { cache.remove(key) }
+            return answer
         } catch {
             // Without a connection there is still what the device knows.
             guard !Task.isCancelled, let artist = offline.first else { throw error }
@@ -86,7 +88,7 @@ actor ArtistCatalog {
         for name in names {
             let all = try await client.artists(named: name)
             guard let best = all.first else { continue }
-            return all.count == 1 || best.fans >= 10 * max(all[1].fans, 1) ? .found(best.ref) : .several(all.map(\.ref))
+            return all.count == 1 || (best.fans ?? 0) >= 10 * max(all[1].fans ?? 0, 1) ? .found(best) : .several(all)
         }
         return .unknown
     }
@@ -101,7 +103,7 @@ actor ArtistCatalog {
     /// Everybody with this name, for choosing by hand.
     func namesakes(_ name: String) async throws -> [ArtistRef] {
         let client = client
-        return try await kept("names " + SongNormalization.text(name), days: 30) { try await client.artists(named: name).map(\.ref) }
+        return try await kept("names " + SongNormalization.text(name), days: 30) { try await client.artists(named: name) }
     }
 
     /// The artist with their photograph.
@@ -123,18 +125,22 @@ actor ArtistCatalog {
                 await harvest(songs)
                 return songs
             }
-            if !top.isEmpty { return Self.popular(top, of: artist) }
+            return Self.popular(top, of: artist)
         } catch {
             let songs = await offlineSongs(of: artist, limit: limit)
             if songs.isEmpty { throw error }
             return songs
         }
-        return await offlineSongs(of: artist, limit: limit)
     }
 
     private func offlineSongs(of artist: ArtistRef, limit: Int) async -> [CatalogSong] {
         var known = artist.mbid
-        if known == nil { known = await wellKnown(artist.name)?.mbid }
+        if known == nil {
+            // A little-known namesake must not be given the songs of the famous one.
+            let profile: ArtistRef? = artist.deezerID.flatMap { cache.value("artist \($0)", maximumAge: 30 * 86_400) }
+            guard (artist.fans ?? profile?.fans ?? .max) >= 1_000 else { return [] }
+            known = await wellKnown(artist.name)?.mbid
+        }
         guard let mbid = known else { return [] }
         return (await graph()?.songs(ofArtist: mbid, limit: limit) ?? []).map {
             CatalogSong(id: "mb:" + $0.mbid, title: GraphTitle.display($0.title), artists: [CatalogArtistCredit(artist)])
@@ -177,7 +183,7 @@ actor ArtistCatalog {
                 found = try await client.songs(artist: song.leadArtist, title: song.title, isUrgent: true).filter { song in song.artists.contains { SongNormalization.text($0.name) == lead } }
             }
             found = found.filter { GraphTitle.key($0.title) == key && ArtworkIdentityMatcher.versionFlags(of: $0.title).subtracting([.remaster]).isEmpty != isAltered }
-            guard let same = found.first else { return song }
+            guard let same = found.first else { throw ArtistCatalogError.missing }
             return CatalogSong(
                 id: song.id, title: same.title, artists: same.artists, length: same.length, albumID: song.albumID ?? same.albumID, albumTitle: song.albumTitle ?? same.albumTitle,
                 coverURL: song.coverURL ?? same.coverURL, date: song.date ?? same.date, isLive: same.isLive, isrc: same.isrc

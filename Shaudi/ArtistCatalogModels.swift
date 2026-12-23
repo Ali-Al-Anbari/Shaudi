@@ -14,12 +14,14 @@ nonisolated struct ArtistRef: Codable, Hashable, Identifiable, Sendable {
     /// What tells this artist from others of that name: "1.2K fans, 5 releases".
     var note: String?
     var photo: URL?
+    var fans: Int?
 
-    init(deezerID: Int, name: String, note: String? = nil, photo: URL? = nil) {
+    init(deezerID: Int, name: String, note: String? = nil, photo: URL? = nil, fans: Int? = nil) {
         id = "dz:\(deezerID)"
         self.name = name
         self.note = note
         self.photo = photo
+        self.fans = fans
     }
 
     init(mbid: UUID, name: String) {
@@ -117,7 +119,7 @@ nonisolated struct CatalogSong: Codable, Hashable, Identifiable, Sendable {
 
     /// Without words that name the pressing and not the recording: "That's All" for "That's All (Platinum Collection Version)".
     static func plain(_ title: String) -> String {
-        let pattern = #"(?i)\s*[\(\[](?:[^\)\]]*\bcollection version|(?:explicit|clean|album) version|bonus track|(?:19|20)\d{2} (?:(?:stereo |mono )?mix|master))[\)\]]"#
+        let pattern = #"(?i)\s*[\(\[](?:[^\)\]]*\bcollection version|(?:explicit|clean|album) version|bonus track|(?:music )?from [^\)\]]*|(?:19|20)\d{2} (?:(?:stereo |mono )?mix|master))[\)\]]"#
         let plain = GraphTitle.display(title.replacingOccurrences(of: pattern, with: "", options: .regularExpression))
         return plain.isEmpty ? title : plain
     }

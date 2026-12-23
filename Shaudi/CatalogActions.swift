@@ -103,10 +103,8 @@ enum CatalogActions {
         return track
     }
 
-    /// The playlist this album was saved as, in whichever edition.
-    static func saved(_ album: CatalogAlbum, among playlists: [Playlist]) -> Playlist? { playlists.first { playlist in
-        playlist.catalogAlbumID.map { id in id == album.id || album.editions.contains { $0.id == id } } == true
-    } }
+    /// The playlist this album was saved as.
+    static func saved(_ album: CatalogAlbum, among playlists: [Playlist]) -> Playlist? { playlists.first { $0.catalogAlbumID == album.id } }
 
     /// The song for a station. One waiting from an artist's page has no video yet, and a station needs one.
     static func radioSong(_ song: RadioSongRef?, of track: Track?) async -> RadioSongRef? {

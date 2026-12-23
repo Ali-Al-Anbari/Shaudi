@@ -130,7 +130,7 @@ nonisolated struct ArtistCatalogClient: Sendable {
     }
 
     /// Everybody with exactly this name, the one with most fans first. "Nirvana (UK)" is a Nirvana too.
-    func artists(named name: String) async throws -> [(ref: ArtistRef, fans: Int)] {
+    func artists(named name: String) async throws -> [ArtistRef] {
         let page: Wire.Page<Wire.Artist> = try await deezer("search/artist", ["q": name, "limit": "25"])
         let key = SongNormalization.text(name)
         return page.data.filter { artist in
@@ -138,7 +138,7 @@ nonisolated struct ArtistCatalogClient: Sendable {
             return (artist.nb_album ?? 0) > 0 && (SongNormalization.text(artist.name) == key || SongNormalization.text(plain) == key)
         }
         .sorted { ($0.nb_fan ?? 0) > ($1.nb_fan ?? 0) }
-        .map { ($0.ref, $0.nb_fan ?? 0) }
+        .map(\.ref)
     }
 
     func related(to id: Int) async throws -> [ArtistRef] {
@@ -242,7 +242,7 @@ private nonisolated enum Wire {
 
         var ref: ArtistRef {
             let facts = [nb_fan.map { "\($0.formatted(.number.notation(.compactName))) \($0 == 1 ? "fan" : "fans")" }, nb_album.map { "\($0) \($0 == 1 ? "release" : "releases")" }]
-            return ArtistRef(deezerID: id, name: name, note: facts.compactMap(\.self).joined(separator: ", "), photo: Wire.picture(picture_xl))
+            return ArtistRef(deezerID: id, name: name, note: facts.compactMap(\.self).joined(separator: ", "), photo: Wire.picture(picture_xl), fans: nb_fan)
         }
         /// As a song names it: without what belongs to the artist's own page.
         var credit: CatalogArtistCredit { CatalogArtistCredit(ArtistRef(deezerID: id, name: name)) }

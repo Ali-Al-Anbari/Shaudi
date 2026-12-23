@@ -106,7 +106,7 @@ final class ArtistCatalogTests: XCTestCase {
     }
 
     func testThePressingIsNotPartOfTheTitle() {
-        for title in ["That's All (Platinum Collection Version)", "That's All (2007 Remaster)", "That's All (Explicit Version)", "That's All (2007 Stereo Mix)"] {
+        for title in ["That's All (Platinum Collection Version)", "That's All (2007 Remaster)", "That's All (Explicit Version)", "That's All (2007 Stereo Mix)", "That's All [From GTAVI: Original Score]"] {
             XCTAssertEqual(CatalogSong.plain(title), "That's All")
             XCTAssertNotNil(CatalogSongMatch.score(result("That's All", "Genesis", 201), for: song(title, artist: "Genesis")), title)
         }
@@ -279,6 +279,37 @@ final class ArtistCatalogTests: XCTestCase {
         let other = ArtistRef(deezerID: 5, name: "Other")
         do { _ = try await offline.albums(of: other); XCTFail("there is no connection") } catch { XCTAssertEqual(error as? ArtistCatalogError, .offline) }
         XCTAssertEqual(without.all.count, 1)
+    }
+
+    func testWithoutAConnectionTheDeviceStandsIn() async throws {
+        await RecommendationBundleManager.shared.ensureBundledModel()
+        await RecommendationGraphManager.shared.ensureBundledGraph()
+        let offline = ArtistCatalog(
+            client: ArtistCatalogClient(load: { _ in throw URLError(.notConnectedToInternet) }, deezerGuard: DeezerRequestGuard(interval: 0)),
+            cache: ArtistCatalogCache(folder: folder), harvest: { _ in }, isrc: { _, _ in nil }
+        )
+        guard case .found(let known) = try await offline.identify(ArtistCredit(name: "The Weeknd")) else { return XCTFail("the device knows them") }
+        XCTAssertNotNil(known.mbid)
+        for artist in [known, artist] {
+            let page = ArtistPageModel(artist: artist, catalog: offline)
+            await page.load()
+            await page.loadSimilar()
+            XCTAssertGreaterThan(page.popular.count, 5)
+            XCTAssertGreaterThan(page.similar.count, 5)
+            XCTAssertNotNil(page.problem, "the albums say why they are missing")
+        }
+        let namesake = try? await offline.popularSongs(of: ArtistRef(deezerID: 9, name: "The Weeknd", fans: 12))
+        XCTAssertNil(namesake, "the famous one's songs are not theirs")
+    }
+
+    func testALookupThatFindsNothingIsNotKept() async throws {
+        let asked = Asked()
+        let catalog = catalog { request in asked.add(request.url!); return (200, #"{"data":[]}"#) }
+        for _ in 0..<2 {
+            let answer = try await catalog.identify(ArtistCredit(name: "Nobody"))
+            XCTAssertEqual(answer, .unknown)
+        }
+        XCTAssertEqual(asked.all.count, 2)
     }
 
     func testDeezersLimitClosesTheWayToIt() async throws {

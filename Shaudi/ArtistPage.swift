@@ -162,7 +162,8 @@ struct ArtistPage: View {
         ForEach(CatalogKind.allCases, id: \.self) { kind in
             let albums = model.albums(kind)
             if !albums.isEmpty {
-                let isWhole = model.hasAllAlbums
+                // Deezer lists albums first; what lies past the first page are singles.
+                let isWhole = kind != .singles || model.hasAllAlbums
                 heading(kind.rawValue, action: albums.count > 6 || !isWhole ? (isWhole ? "Show all \(albums.count)" : "Show all") : nil) { openKind = kind }
                     .pageRow(top: 28, bottom: 6)
                 PictureShelf(items: Array(albums.prefix(12)), width: kind == .albums ? 156 : 122) { album in
@@ -291,7 +292,7 @@ private struct LatestRelease: View {
                 .frame(width: min(side, 150), height: min(side, 150))
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
-                Text(album.title)
+                Text(CatalogSong.plain(album.title))
                     .font(ShaudiTheme.scriptFont(size: 30, relativeTo: .title, for: album.title))
                     .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
                     .lineLimit(3)

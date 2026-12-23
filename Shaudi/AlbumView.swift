@@ -30,7 +30,7 @@ struct AlbumView: View {
     private var shown: CatalogAlbum { editions.first { $0.id == chosen } ?? album }
     private var songs: [CatalogSong] { discs.flatMap(\.self) }
     private var artists: [ArtistCredit] { album.artists.map { ArtistCredit($0, song: nil) } }
-    private var savedPlaylist: Playlist? { CatalogActions.saved(album, among: playlists) }
+    private var savedPlaylist: Playlist? { CatalogActions.saved(shown, among: playlists) }
 
     var body: some View {
         CoverPage(name: album.title, light: light) {
@@ -51,14 +51,14 @@ struct AlbumView: View {
             .foregroundStyle(ShaudiTheme.dashboardPrimaryText.opacity(0.8))
         } controls: {
             HStack(spacing: 12) {
-                CatalogPlayButtons(id: album.id, isEnabled: !songs.isEmpty, play: { play(from: 0) }) {
-                    CatalogActions.shuffle(songs, own: own, origin: album.id, playback: playbackManager)
+                CatalogPlayButtons(id: shown.id, isEnabled: !songs.isEmpty, play: { play(from: 0) }) {
+                    CatalogActions.shuffle(songs, own: own, origin: shown.id, playback: playbackManager)
                 }
                 saveButton
             }
         } barButton: {
             if !songs.isEmpty {
-                RoundPlayButton(name: album.title, isActive: playbackManager.isPlayingCatalog(album.id), size: 36) { play(from: 0) }
+                RoundPlayButton(name: album.title, isActive: playbackManager.isPlayingCatalog(shown.id), size: 36) { play(from: 0) }
             }
         } rows: {
             if editions.count > 1 { editionMenu.pageRow() }
@@ -67,7 +67,7 @@ struct AlbumView: View {
         .tint(ShaudiTheme.accentText)
         .songRoutes(router, origin: .library) { own }
         .navigationDestination(item: $openPlaylist) { PlaylistDetailView(playlist: $0) }
-        .task(id: Reading(edition: chosen, attempt: attempt)) { await load() }
+        .task(id: Reading(edition: shown.id, attempt: attempt)) { await load() }
         .task(id: shown.coverURL) { await findLight() }
         .onChange(of: library.count, initial: true) { matchOwnSongs() }
         .onChange(of: discs) { matchOwnSongs() }
@@ -124,7 +124,7 @@ struct AlbumView: View {
 
     private var editionMenu: some View {
         Menu {
-            Picker("Edition", selection: $chosen) {
+            Picker("Edition", selection: Binding(get: { Optional(shown.id) }, set: { chosen = $0 })) {
                 ForEach(editions) { one in Text([name(of: one), one.year].compactMap(\.self).joined(separator: ", ")).tag(Optional(one.id)) }
             }
         } label: {
@@ -143,15 +143,15 @@ struct AlbumView: View {
 
     /// A plus; while it saves, a ring that can be stopped; afterwards the way to the playlist.
     private var saveButton: some View {
-        let progress = saver.progress[album.id]
+        let progress = saver.progress[shown.id]
         let saved = savedPlaylist
         return Button {
             if progress != nil {
-                saver.cancel(album)
+                saver.cancel(shown)
             } else if let saved {
                 openPlaylist = saved
             } else {
-                saver.save(album, songs: songs, own: own, in: modelContext)
+                saver.save(shown, songs: songs, own: own, in: modelContext)
             }
         } label: {
             RoundButtonLabel(systemImage: progress != nil ? "stop.fill" : saved != nil ? "checkmark" : "plus")
@@ -176,7 +176,7 @@ struct AlbumView: View {
     // MARK: Actions
 
     private func play(from index: Int) {
-        CatalogActions.play(songs, from: index, own: own, origin: album.id, playback: playbackManager)
+        CatalogActions.play(songs, from: index, own: own, origin: shown.id, playback: playbackManager)
     }
 
     private struct Reading: Equatable { let edition: String?, attempt: Int }
@@ -184,8 +184,6 @@ struct AlbumView: View {
     private func load() async {
         if editions.isEmpty {
             editions = await ArtistCatalog.shared.editions(of: album)
-            // Opened from a song, the page starts with the edition that song is on.
-            chosen = album.id
         }
         discs = []
         isLoading = true
