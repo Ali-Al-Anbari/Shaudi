@@ -42,7 +42,7 @@ struct YouTubePlaylistImportView: View {
     @State private var pendingItems: [PendingYouTubePlaylistItem] = []
 
     // Destination state: a playlist from YouTube becomes a playlist here, unless the listener says otherwise.
-    @State private var destinationSelection: DestinationSelection = .newPlaylist
+    @State private var destinationSelection: DestinationSelection = .libraryOnly
     @State private var newPlaylistName = ""
 
     // Result state
