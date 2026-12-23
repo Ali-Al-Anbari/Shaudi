@@ -14,7 +14,6 @@ struct RadioDial: View {
     /// Counts the starts: with each one the needle looks for the signal once.
     var starts = 0
 
-    @ObservedObject private var appearance = AppearanceSettings.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var width: CGFloat = 1

@@ -28,7 +28,7 @@ struct CoverPage<Cover: View, Details: View, Controls: View, BarButton: View, Ro
     @ViewBuilder let barButton: BarButton
     @ViewBuilder let rows: Rows
 
-    @ObservedObject private var appearance = AppearanceSettings.shared
+    private let appearance = AppearanceSettings.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scroll = CoverScroll()
     @State private var size = CGSize(width: 393, height: 852)

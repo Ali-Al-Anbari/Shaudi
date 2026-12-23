@@ -15,7 +15,7 @@ struct PlaylistShelfRow: View {
     let covers: Namespace.ID
     let open: () -> Void
 
-    @ObservedObject private var appearance = AppearanceSettings.shared
+    private let appearance = AppearanceSettings.shared
     @State private var light: Color?
 
     var body: some View {

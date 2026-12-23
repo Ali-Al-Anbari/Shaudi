@@ -11,7 +11,7 @@ struct LibraryBanner: View {
     /// The picture's own colour, for the light on the page around it.
     @Binding var light: Color?
     let onChoose: () -> Void
-    @ObservedObject private var appearance = AppearanceSettings.shared
+    private let appearance = AppearanceSettings.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var media: BannerMedia?
     @State private var isEmpty = false

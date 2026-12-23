@@ -15,7 +15,6 @@ struct AlbumPrint: View {
     var hasMounts = true
     /// nil unless this is the current song; then whether it is sounding right now.
     var isPlaying: Bool?
-    @ObservedObject private var appearance = AppearanceSettings.shared
 
     var body: some View {
         let edge = max(3, side * 0.035)

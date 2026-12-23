@@ -81,8 +81,6 @@ struct SongRowLabel: View {
     /// nil unless this is the current song; then whether it is sounding right now.
     var isPlaying: Bool?
 
-    // The fonts and colours below come from here; without it a row that is otherwise unchanged would keep the old ones.
-    @ObservedObject private var appearance = AppearanceSettings.shared
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .headline) private var cover = 50.0
 

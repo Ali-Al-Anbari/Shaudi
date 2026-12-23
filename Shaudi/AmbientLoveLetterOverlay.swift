@@ -225,7 +225,6 @@ struct AmbientLoveLetterOverlay: View {
 
 private struct LoveLetterCard: View {
     let message: String
-    @ObservedObject private var appearance = AppearanceSettings.shared
 
     private let shape = RoundedRectangle(cornerRadius: ShaudiTheme.cardRadius, style: .continuous)
 

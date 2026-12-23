@@ -12,7 +12,6 @@ import SwiftUI
 struct PageBackground: View {
     var light: Color?
     var strength = 1.0
-    @ObservedObject private var appearance = AppearanceSettings.shared
 
     var body: some View {
         ShaudiTheme.dashboardBackground

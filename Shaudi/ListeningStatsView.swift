@@ -258,7 +258,6 @@ struct ListeningStatsView: View {
 /// A genre and its part of everything heard: the whole width of the bar is all the listening.
 struct GenreShare: View {
     let genre: FavoriteGenre
-    @ObservedObject private var appearance = AppearanceSettings.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {

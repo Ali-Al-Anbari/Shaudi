@@ -207,7 +207,7 @@ private struct SyncedLyricsView: View {
     let fixedTime: TimeInterval?
 
     @StateObject private var playhead = LyricsPlayhead()
-    @ObservedObject private var appearanceSettings = AppearanceSettings.shared
+    private let appearanceSettings = AppearanceSettings.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isManual = false
     @State private var resumeTask: Task<Void, Never>?

@@ -451,7 +451,7 @@ extension WrappedSong {
 private struct AlbumPage<Content: View>: View {
     let light: Color?
     @ViewBuilder let content: (CGSize) -> Content
-    @ObservedObject private var appearance = AppearanceSettings.shared
+    private let appearance = AppearanceSettings.shared
 
     var body: some View {
         GeometryReader { page in
@@ -498,7 +498,6 @@ private struct AlbumPage<Content: View>: View {
 /// Listening time as dots, one for each day or month, larger the longer the music played.
 private struct ListeningDots: View {
     let rows: [WrappedRow]
-    @ObservedObject private var appearance = AppearanceSettings.shared
     @ScaledMetric(relativeTo: .footnote) private var labelWidth = 42.0
 
     var body: some View {
@@ -540,7 +539,6 @@ private struct PressedFlowers: View {
     let genres: [FavoriteGenre]
     let height: CGFloat
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ObservedObject private var appearance = AppearanceSettings.shared
 
     var body: some View {
         if dynamicTypeSize.isAccessibilitySize {

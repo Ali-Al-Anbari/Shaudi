@@ -263,7 +263,6 @@ private struct BottomTray: View {
     /// The heart beats once when it sends a letter.
     let letterID: UUID?
 
-    @ObservedObject private var appearance = AppearanceSettings.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Namespace private var heart

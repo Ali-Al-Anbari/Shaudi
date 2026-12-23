@@ -356,7 +356,6 @@ struct RadioStationTile: View {
     let isOnAir: Bool
     let isPlaying: Bool
     @State private var glow = Color.clear
-    @ObservedObject private var appearance = AppearanceSettings.shared
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {

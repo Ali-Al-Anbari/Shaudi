@@ -2,7 +2,9 @@ import Combine
 import SwiftUI
 import UIKit
 
-@MainActor
+/// Observable, so every view that uses one of the listener's fonts or colours through `ShaudiTheme` is redrawn when it
+/// changes, however small it is. `ObservableObject` only lets it travel as an environment object.
+@MainActor @Observable
 final class AppearanceSettings: ObservableObject {
     enum PrimaryFont: String, CaseIterable, Identifiable {
         case snellRoundhand = "Snell Roundhand"
@@ -78,19 +80,19 @@ final class AppearanceSettings: ObservableObject {
     static let defaultPrimaryColor = Color(red: 0.62, green: 0.34, blue: 0.48)
     static let defaultSecondaryColor = Color(red: 0.58, green: 0.51, blue: 0.72)
 
-    @Published var primaryFont: PrimaryFont {
+    var primaryFont: PrimaryFont {
         didSet {
             defaults.set(primaryFont.rawValue, forKey: Keys.primaryFont)
         }
     }
 
-    @Published var secondaryFont: SecondaryFont {
+    var secondaryFont: SecondaryFont {
         didSet {
             defaults.set(secondaryFont.rawValue, forKey: Keys.secondaryFont)
         }
     }
 
-    @Published var primaryColor: Color {
+    var primaryColor: Color {
         didSet {
             save(primaryColor, forKey: Keys.primaryColor)
             primaryTextColor = ShaudiTheme.legible(primaryColor)
@@ -98,7 +100,7 @@ final class AppearanceSettings: ObservableObject {
         }
     }
 
-    @Published var secondaryColor: Color {
+    var secondaryColor: Color {
         didSet {
             save(secondaryColor, forKey: Keys.secondaryColor)
             secondaryTextColor = ShaudiTheme.legible(secondaryColor)
@@ -110,23 +112,23 @@ final class AppearanceSettings: ObservableObject {
     private(set) var onPrimaryColor: Color
     private(set) var secondaryTextColor: Color
 
-    @Published var loveLettersEnabled: Bool {
+    var loveLettersEnabled: Bool {
         didSet {
             defaults.set(loveLettersEnabled, forKey: Keys.loveLettersEnabled)
         }
     }
 
-    @Published var shuffleEnabled: Bool {
+    var shuffleEnabled: Bool {
         didSet { defaults.set(shuffleEnabled, forKey: Keys.shuffleEnabled) }
     }
 
-    @Published var repeatMode = "off" {
+    var repeatMode = "off" {
         didSet { defaults.set(repeatMode, forKey: Keys.repeatMode) }
     }
 
-    @Published private(set) var bannerRevision = UUID()
+    private(set) var bannerRevision = UUID()
 
-    private let defaults: UserDefaults
+    @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -154,6 +156,17 @@ final class AppearanceSettings: ObservableObject {
         loveLettersEnabled = defaults.object(forKey: Keys.loveLettersEnabled) as? Bool ?? true
         shuffleEnabled = defaults.object(forKey: Keys.shuffleEnabled) as? Bool ?? false
         repeatMode = defaults.string(forKey: Keys.repeatMode) ?? "off"
+    }
+
+    /// Whether fonts and colours are the ones the app came with. Only the picker's rounding may differ.
+    var isOriginal: Bool {
+        primaryFont == .snellRoundhand && secondaryFont == .timesNewRoman
+            && Self.isSame(primaryColor, Self.defaultPrimaryColor) && Self.isSame(secondaryColor, Self.defaultSecondaryColor)
+    }
+
+    private static func isSame(_ first: Color, _ second: Color) -> Bool {
+        let (a, b) = (first.resolve(in: EnvironmentValues()), second.resolve(in: EnvironmentValues()))
+        return abs(a.red - b.red) < 0.004 && abs(a.green - b.green) < 0.004 && abs(a.blue - b.blue) < 0.004
     }
 
     func restoreDefaults() {
