@@ -149,7 +149,7 @@ struct RecommendationFeedbackButtons: View {
         Button(role: .destructive) {
             action(.dontRecommendArtist)
         } label: {
-            Label("Don't Recommend This Artist", systemImage: "person.crop.circle.badge.xmark")
+            Label("Don’t Recommend This Artist", systemImage: "person.crop.circle.badge.xmark")
         }
     }
 }

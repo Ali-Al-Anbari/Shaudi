@@ -167,18 +167,20 @@ struct QuietNote: View {
     }
 }
 
-/// The one main action of a page or window, filled with the listener's colour.
+/// The one main action of a page or window, filled with the listener's colour, or red when it takes something away.
 struct MainButtonStyle: ButtonStyle {
     var fillsWidth = true
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
+        let takesAway = configuration.role == .destructive
         configuration.label
             .font(ShaudiTheme.bodyFont(size: 18, relativeTo: .headline).weight(.semibold))
-            .foregroundStyle(ShaudiTheme.onAccent)
+            .foregroundStyle(takesAway ? .white : ShaudiTheme.onAccent)
+            .multilineTextAlignment(.center)
             .padding(.horizontal, 24)
             .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: 52)
-            .background(ShaudiTheme.accent, in: Capsule())
+            .background(takesAway ? ShaudiTheme.danger : ShaudiTheme.accent, in: Capsule())
             .contentShape(Capsule())
             .opacity(isEnabled ? 1 : 0.4)
             .modifier(PressEffect(isPressed: configuration.isPressed))

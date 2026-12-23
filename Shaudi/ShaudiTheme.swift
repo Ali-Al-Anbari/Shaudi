@@ -24,6 +24,8 @@ enum ShaudiTheme {
     static let dashboardPrimaryText = Color(white: 0.96)
     static let dashboardSecondaryText = Color(red: 0.71, green: 0.67, blue: 0.71)
     static let hairline = Color.white.opacity(0.09)
+    /// The ground of a button that takes something away; white reads on it.
+    static let danger = Color(red: 0.76, green: 0.16, blue: 0.21)
 
     // MARK: Measure
 
