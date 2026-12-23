@@ -4,6 +4,55 @@ import XCTest
 
 @MainActor
 final class ListeningHistoryTests: XCTestCase {
+    func testTotalsCountRadioAndSearchWithoutCountingAnythingTwice() {
+        func track(_ id: String, plays: Int, time: TimeInterval) -> Track {
+            Track(
+                title: id, youtubeURL: URL(string: "https://www.youtube.com/watch?v=\(id)")!, youtubeVideoID: id,
+                playCount: plays, totalListenedDuration: time
+            )
+        }
+        func play(_ id: String, _ source: ListeningHistoryPlaybackSource, confirmed: Bool = true) -> ListeningHistoryEntry {
+            ListeningHistoryEntry(
+                youtubeVideoID: id, canonicalArtist: "A", canonicalTitle: id, canonicalIdentityKey: id,
+                playbackSourceRawValue: source.rawValue, listenedDuration: 100, confirmedPlay: confirmed
+            )
+        }
+        let totals = ListeningHistoryStats.totals(
+            tracks: [track("older", plays: 9, time: 900), track("saved", plays: 1, time: 100), track("unplayed", plays: 0, time: 0)],
+            history: [
+                play("older", .library), play("saved", .library), play("saved", .recommendations),
+                play("radio", .recommendations), play("search", .search), play("failed", .search, confirmed: false)
+            ]
+        )
+        XCTAssertEqual(totals, .init(plays: 13, songs: 4, time: 1300))
+    }
+
+    func testLibraryPlaysOnInTheChosenOrder() {
+        func track(_ title: String, plays: Int, added: TimeInterval) -> Track {
+            Track(
+                title: title, youtubeURL: URL(string: "https://www.youtube.com/watch?v=\(title)")!, youtubeVideoID: title,
+                dateAdded: Date(timeIntervalSince1970: added), playCount: plays
+            )
+        }
+        let tracks = [track("B", plays: 1, added: 3), track("C", plays: 3, added: 1), track("A", plays: 2, added: 2)]
+        func titles(_ sort: LibrarySort) -> [String] { sort.sorted(tracks).map(\.title) }
+        XCTAssertEqual(titles(.mostPlayed), ["C", "A", "B"])
+        XCTAssertEqual(titles(.dateAdded), ["B", "A", "C"])
+        XCTAssertEqual(titles(.alphabetical), ["A", "B", "C"])
+
+        // A to Z goes by the title on screen, not by the uploader's.
+        let cleaned = track("Zed - Aa Song", plays: 0, added: 0)
+        cleaned.normalizedTitle = "Aa Song"
+        cleaned.normalizedSourceTitle = cleaned.title
+        cleaned.metadataNormalizationVersion = 1
+        XCTAssertEqual(LibrarySort.alphabetical.sorted(tracks + [cleaned]).map(\.displayTitle), ["A", "Aa Song", "B", "C"])
+
+        let key = LibrarySort.defaultsKey, before = UserDefaults.standard.string(forKey: key)
+        defer { UserDefaults.standard.set(before, forKey: key) }
+        UserDefaults.standard.set(LibrarySort.alphabetical.rawValue, forKey: key)
+        XCTAssertEqual(LibrarySort.selected, .alphabetical)
+    }
+
     func testConfirmedPlaybackCreatesExactlyOneEventAndPauseResumeKeepsItOneEvent() throws {
         let harness = try Harness()
         let requestID = UUID()

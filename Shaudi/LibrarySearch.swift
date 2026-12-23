@@ -305,7 +305,7 @@ struct LibrarySearchResults: View {
         switch hit.ref {
         case let .song(id):
             if let track = tracks.first(where: { $0.persistentModelID == id }) {
-                SongRow(track: track, router: router, origin: .library, queue: { tracks })
+                SongRow(track: track, router: router, origin: .library, queue: { LibrarySort.selected.sorted(tracks) })
             }
         case .artist:
             NavigationLink {

@@ -7,54 +7,6 @@ import SwiftData
 import SwiftUI
 
 struct CollectionView: View {
-    private enum SortOption: String, CaseIterable, Identifiable {
-        case mostPlayed = "mostPlayed"
-        case mostListened = "mostListened"
-        case recentlyPlayed = "recentlyPlayed"
-        case dateAdded = "dateAdded"
-        case alphabetical = "alphabetical"
-
-        var id: Self { self }
-
-        var displayName: String {
-            switch self {
-            case .mostPlayed: return "Most Played"
-            case .mostListened: return "Most Listened"
-            case .recentlyPlayed: return "Recently Played"
-            case .dateAdded: return "Date Added"
-            case .alphabetical: return "A–Z"
-            }
-        }
-
-        /// How the order reads after a number of songs.
-        var phrase: String {
-            switch self {
-            case .mostPlayed: "most played first"
-            case .mostListened: "most listened first"
-            case .recentlyPlayed: "last played first"
-            case .dateAdded: "newest first"
-            case .alphabetical: "from A to Z"
-            }
-        }
-
-        init?(rawValue: String) {
-            switch rawValue {
-            case "mostPlayed", "Most Played":
-                self = .mostPlayed
-            case "mostListened", "Most Listened":
-                self = .mostListened
-            case "recentlyPlayed", "Recently Played":
-                self = .recentlyPlayed
-            case "dateAdded", "Date Added":
-                self = .dateAdded
-            case "alphabetical", "A–Z":
-                self = .alphabetical
-            default:
-                self = .mostPlayed
-            }
-        }
-    }
-
     private enum FilterOption: String, CaseIterable, Identifiable {
         case allSongs = "All Songs"
         case played = "Played"
@@ -86,7 +38,7 @@ struct CollectionView: View {
     @State private var isSelecting = false
     @State private var selection: Set<PersistentIdentifier> = []
     @State private var isShowingDeleteConfirmation = false
-    @AppStorage("shaudi.collection.sortOption") private var sortOption: SortOption = .mostPlayed
+    @AppStorage(LibrarySort.defaultsKey) private var sortOption: LibrarySort = .mostPlayed
     @State private var filterOption: FilterOption = .allSongs
     /// So a search that was emptied stays empty after a visit to a song's page.
     @State private var hasAppeared = false
@@ -98,7 +50,7 @@ struct CollectionView: View {
 
     /// The collection as sorted and filtered. Searching narrows what is shown, but playback goes on through all of this.
     private var arrangedTracks: [Track] {
-        sortedTracks(tracks.filter(matchesFilter), by: sortOption)
+        sortOption.sorted(tracks.filter(matchesFilter))
     }
 
     var body: some View {
@@ -198,7 +150,7 @@ struct CollectionView: View {
     private func arrangement(count: Int) -> some View {
         Menu {
             Picker("Order", selection: $sortOption) {
-                ForEach(SortOption.allCases) { Text($0.displayName).tag($0) }
+                ForEach(LibrarySort.allCases) { Text($0.displayName).tag($0) }
             }
             Picker("Show", selection: $filterOption) {
                 ForEach(FilterOption.allCases) { Text($0.rawValue).tag($0) }
@@ -264,61 +216,6 @@ struct CollectionView: View {
             return hasListeningHistory
         case .neverPlayed:
             return !hasListeningHistory
-        }
-    }
-
-    private func sortedTracks(_ tracks: [Track], by option: SortOption) -> [Track] {
-        tracks.sorted { first, second in
-            switch option {
-            case .mostPlayed:
-                if first.playCount != second.playCount {
-                    return first.playCount > second.playCount
-                }
-                if first.totalListenedDuration != second.totalListenedDuration {
-                    return first.totalListenedDuration > second.totalListenedDuration
-                }
-                if let lastPlayedComparison = sortLastPlayedDate(first, second) {
-                    return lastPlayedComparison
-                }
-            case .mostListened:
-                if first.totalListenedDuration != second.totalListenedDuration {
-                    return first.totalListenedDuration > second.totalListenedDuration
-                }
-                if first.playCount != second.playCount {
-                    return first.playCount > second.playCount
-                }
-                if let lastPlayedComparison = sortLastPlayedDate(first, second) {
-                    return lastPlayedComparison
-                }
-            case .recentlyPlayed:
-                if let lastPlayedComparison = sortLastPlayedDate(first, second) {
-                    return lastPlayedComparison
-                }
-                if first.playCount != second.playCount {
-                    return first.playCount > second.playCount
-                }
-            case .dateAdded:
-                if first.dateAdded != second.dateAdded {
-                    return first.dateAdded > second.dateAdded
-                }
-            case .alphabetical:
-                break
-            }
-
-            return titleComesBefore(first, second)
-        }
-    }
-
-    private func sortLastPlayedDate(_ first: Track, _ second: Track) -> Bool? {
-        switch (first.lastPlayedAt, second.lastPlayedAt) {
-        case let (firstDate?, secondDate?) where firstDate != secondDate:
-            return firstDate > secondDate
-        case (.some, .none):
-            return true
-        case (.none, .some):
-            return false
-        default:
-            return nil
         }
     }
 }

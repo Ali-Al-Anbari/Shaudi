@@ -386,6 +386,32 @@ enum ListeningHistoryStats {
         SongIdentity(artist: entry.canonicalArtist, title: entry.canonicalTitle)
     }
 
+    struct Totals: Equatable {
+        var plays = 0
+        var songs = 0
+        var time: TimeInterval = 0
+    }
+
+    /// Everything that was played, from wherever. A song's own counters miss what Radio and Search played before it was
+    /// saved, and the history misses what was played before there was one, so each song counts with the larger of the two.
+    static func totals(tracks: [Track], history: [ListeningHistoryEntry]) -> Totals {
+        func key(_ videoID: String) -> String { videoID.trimmingCharacters(in: .whitespacesAndNewlines) }
+        var saved: [String: (plays: Int, time: TimeInterval)] = [:], played = saved
+        for track in tracks {
+            let sum = saved[key(track.youtubeVideoID)] ?? (0, 0)
+            saved[key(track.youtubeVideoID)] = (sum.plays + track.playCount, sum.time + track.totalListenedDuration)
+        }
+        for entry in history where entry.confirmedPlay {
+            let sum = played[key(entry.youtubeVideoID)] ?? (0, 0)
+            played[key(entry.youtubeVideoID)] = (sum.plays + 1, sum.time + entry.listenedDuration)
+        }
+        return saved.merging(played) { (max($0.plays, $1.plays), max($0.time, $1.time)) }.values.reduce(into: Totals()) {
+            $0.plays += $1.plays
+            $0.songs += $1.plays > 0 || $1.time > 0 ? 1 : 0
+            $0.time += $1.time
+        }
+    }
+
     static func topArtists(
         from entries: [ListeningHistoryEntry],
         limit: Int = 5

@@ -23,6 +23,7 @@ struct ListeningStatsView: View {
     @State private var ranking = Ranking.plays
     /// Adding up every play takes a moment, so it happens once per new play and not each time the page is drawn.
     @State private var artists: [ListeningHistoryStats.TopArtist] = []
+    @State private var totals = ListeningHistoryStats.Totals()
     @State private var light: Color?
     @State private var router = SongRouter()
     @State private var isShowingWrapped = false
@@ -30,7 +31,7 @@ struct ListeningStatsView: View {
     @State private var openArtist: String?
     @Namespace private var covers
 
-    // Library totals and song rankings use Track counters; artists and recent plays use events.
+    // Song rankings use Track counters; artists and recent plays use events; the totals use both.
     var body: some View {
         let ranked = rankedTracks
         ScrollView {
@@ -48,7 +49,7 @@ struct ListeningStatsView: View {
                         message: "Listen to a few songs, and this page fills up by itself."
                     )
                     .padding(.top, 24)
-                } else if !ranked.isEmpty {
+                } else if totals.plays > 0 {
                     Text(total)
                         .font(ShaudiTheme.bodyFont(size: 21, relativeTo: .title3))
                         .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
@@ -79,9 +80,9 @@ struct ListeningStatsView: View {
         .task(id: ranked.first?.youtubeVideoID) {
             if let first = ranked.first { light = await RadioPalette.shared.color(for: first) }
         }
-        .onChange(of: history.count, initial: true) { artists = ListeningHistoryStats.topArtists(from: history) }
+        .onChange(of: history.count, initial: true) { addUp() }
         // By then the song before has its full time.
-        .onChange(of: playbackManager.currentPlayableTrack?.id) { artists = ListeningHistoryStats.topArtists(from: history) }
+        .onChange(of: playbackManager.currentPlayableTrack?.id) { addUp() }
         .onAppear { viewport.attach(playbackManager) }
         .onDisappear { viewport.reset() }
         .fullScreenCover(isPresented: $isShowingWrapped) { ShaudiWrappedView(entries: history, tracks: tracks) }
@@ -89,11 +90,14 @@ struct ListeningStatsView: View {
 
     // MARK: Totals
 
+    private func addUp() {
+        artists = ListeningHistoryStats.topArtists(from: history)
+        totals = ListeningHistoryStats.totals(tracks: tracks, history: history)
+    }
+
     private var total: String {
-        let plays = tracks.reduce(0) { $0 + $1.playCount }
-        let songs = tracks.count { $0.playCount > 0 || $0.totalListenedDuration > 0 }
-        let time = tracks.reduce(0) { $0 + $1.totalListenedDuration }.listeningTimeInWords
-        return "Your Library has played for \(time): \(plays == 1 ? "1 play" : "\(plays.formatted()) plays") of \(songs == 1 ? "1 song" : "\(songs.formatted()) songs")."
+        let (plays, songs, time) = (totals.plays, totals.songs, totals.time.listeningTimeInWords)
+        return "You have listened for \(time): \(plays == 1 ? "1 play" : "\(plays.formatted()) plays") of \(songs == 1 ? "1 song" : "\(songs.formatted()) songs")."
     }
 
     private func wrappedEntry(photos: [Track]) -> some View {

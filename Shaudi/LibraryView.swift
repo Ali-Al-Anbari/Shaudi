@@ -62,7 +62,7 @@ struct LibraryView: View {
             }
             .navigationDestination(isPresented: $isShowingCollection) { CollectionView() }
             .navigationDestination(isPresented: $isShowingStats) { ListeningStatsView() }
-            .songRoutes(router, origin: .library) { mostPlayedTracks(from: tracks) }
+            .songRoutes(router, origin: .library) { LibrarySort.selected.sorted(tracks) }
         }
         .onAppear(perform: registerLibraryArtists)
         .onChange(of: tracks.count) {
@@ -81,7 +81,7 @@ struct LibraryView: View {
     // MARK: Home
 
     private var homePage: some View {
-        let ranked = mostPlayedTracks(from: tracks)
+        let ranked = LibrarySort.mostPlayed.sorted(tracks)
         let recent = recentPlaylists
         let light = ShaudiTheme.roomLight(bannerLight ?? appearanceSettings.primaryColor)
         return ScrollView {
@@ -229,7 +229,7 @@ struct LibraryView: View {
             .padding(.bottom, 8)
 
         ForEach(ranked.prefix(10)) { track in
-            SongRow(track: track, router: router, origin: .library, queue: { mostPlayedTracks(from: tracks) })
+            SongRow(track: track, router: router, origin: .library, queue: { LibrarySort.selected.sorted(tracks) })
         }
 
         HStack(spacing: 10) {
