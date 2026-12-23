@@ -90,7 +90,7 @@ struct LibraryView: View {
 
                 VStack(alignment: .leading, spacing: 0) {
                     if let last = recent.first {
-                        LastPlayed(name: last.name, id: last.persistentModelID, covers: covers) {
+                        PageLead(name: last.name, id: last.persistentModelID, covers: covers) {
                             openPlaylist = last
                         } cover: {
                             PlaylistArtworkView(playlist: last)

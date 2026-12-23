@@ -179,7 +179,7 @@ struct RadioView: View {
     // MARK: Stations
 
     private func lastStation(_ station: RadioStation) -> some View {
-        LastPlayed(name: station.displayName, id: station.id, covers: covers) {
+        PageLead(name: station.displayName, id: station.id, covers: covers) {
             path.append(station.id)
         } cover: {
             RadioStationArtwork(station: station, cornerRadius: 20)

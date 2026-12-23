@@ -1,13 +1,13 @@
 //
-//  LastPlayed.swift
+//  PageLead.swift
 //  Shaudi
 //
 
 import SwiftUI
 
-/// What played last, ready to go on: the picture opens it, the button plays it. The Library shows a playlist this way, Radio
-/// a station.
-struct LastPlayed<ID: Hashable, Cover: View, Details: View, PlayButton: View>: View {
+/// What a page leads with: the playlist or station that played last, the song that played most. The picture opens it, the
+/// button plays it.
+struct PageLead<ID: Hashable, Cover: View, Details: View, PlayButton: View>: View {
     let name: String
     /// What the picture grows into when it is opened.
     let id: ID

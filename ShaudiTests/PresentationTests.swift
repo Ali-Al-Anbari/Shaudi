@@ -86,4 +86,22 @@ final class PresentationTests: XCTestCase {
         func linear(_ v: CGFloat) -> Double { v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
         return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
     }
+
+    func testListeningTimeReadsWell() {
+        XCTAssertEqual(TimeInterval(0).listeningTime, "0\u{A0}min")
+        XCTAssertEqual(TimeInterval(20).listeningTime, "1\u{A0}min")
+        XCTAssertEqual(TimeInterval(5_700).listeningTime, "1\u{A0}h\u{A0}35\u{A0}min")
+        XCTAssertEqual(TimeInterval(7_200).listeningTime, "2\u{A0}h")
+        XCTAssertEqual(TimeInterval(3_660).listeningTimeInWords, "1\u{A0}hour and 1\u{A0}minute")
+        XCTAssertEqual(TimeInterval(84_780).listeningTimeInWords, "23\u{A0}hours and 33\u{A0}minutes")
+        XCTAssertEqual(TimeInterval(7_200).listeningTimeInWords, "2\u{A0}hours")
+    }
+
+    func testGenreNoteAccountsForEverythingTheBarsLeaveOut() {
+        let genre = { (name: String, percent: Int) in FavoriteGenre(name: name, listeningDuration: Double(percent), percentage: percent) }
+        let five = [genre("Indie", 19), genre("Pop", 13), genre("Soul", 9), genre("Alternative", 9), genre("Dream Pop", 9)]
+        XCTAssertTrue(GenreShare.note(for: five + [genre("Folk", 21), genre("Jazz", 20)]).hasPrefix("2 more genres make up the other 41%."))
+        XCTAssertTrue(GenreShare.note(for: five + [genre("Folk", 41)]).hasPrefix("One more genre makes up the other 41%."))
+        XCTAssertFalse(GenreShare.note(for: five).contains("more"))
+    }
 }

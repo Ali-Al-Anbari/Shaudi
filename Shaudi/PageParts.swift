@@ -216,6 +216,45 @@ struct HeadingButtonStyle: ButtonStyle {
     }
 }
 
+/// Two or three words to choose between, all of them in sight: the system's segmented control in the listener's own font.
+struct WordSwitch<Value: Hashable & CaseIterable & RawRepresentable>: View where Value.RawValue == String {
+    let title: String
+    @Binding var selection: Value
+    @Namespace private var thumb
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(Value.allCases), id: \.self) { value in
+                Button(value.rawValue) {
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.32)) { selection = value }
+                }
+                .fixedSize()
+                .foregroundStyle(value == selection ? ShaudiTheme.dashboardPrimaryText : ShaudiTheme.dashboardSecondaryText)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+                .background {
+                    if value == selection {
+                        Capsule().fill(.white.opacity(0.15)).padding(.vertical, 6).padding(.horizontal, 2)
+                            .matchedGeometryEffect(id: "thumb", in: thumb)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+        }
+        .buttonStyle(.plain)
+        .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .subheadline).weight(.semibold))
+        .background { Capsule().fill(.white.opacity(0.07)).padding(.vertical, 4) }
+        .sensoryFeedback(.selection, trigger: selection)
+        .accessibilityRepresentation {
+            Picker(title, selection: $selection) {
+                ForEach(Array(Value.allCases), id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+}
+
 /// A heading that opens what lies under it.
 struct FoldStyle: DisclosureGroupStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

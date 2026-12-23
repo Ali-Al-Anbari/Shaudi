@@ -127,8 +127,10 @@ struct CollectionView: View {
                 )
                 .pageRow()
             } else {
-                arrangement(count: arranged.count)
-                    .pageRow(bottom: 4)
+                if !(search.isActive && shown.isEmpty) {
+                    arrangement(count: search.isActive ? shown.count : arranged.count)
+                        .pageRow(bottom: 4)
+                }
 
                 if shown.isEmpty {
                     QuietNote(

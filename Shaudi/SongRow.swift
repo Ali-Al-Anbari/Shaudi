@@ -83,6 +83,7 @@ struct SongRowLabel: View {
 
     // The fonts and colours below come from here; without it a row that is otherwise unchanged would keep the old ones.
     @ObservedObject private var appearance = AppearanceSettings.shared
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .headline) private var cover = 50.0
 
     var body: some View {
@@ -113,7 +114,7 @@ struct SongRowLabel: View {
                     Text(artist)
                         .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
                         .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-                        .lineLimit(1)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                 }
                 if let note {
                     Text(note)
