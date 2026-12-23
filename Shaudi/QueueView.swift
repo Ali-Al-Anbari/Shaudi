@@ -5,7 +5,8 @@
 
 import SwiftUI
 
-/// The song that is playing and everything that follows it. A tap plays from there, the grips change the order.
+/// The song that is playing and everything that follows it. A tap plays from there, a swipe takes it out, and held for a moment
+/// it can be dragged to another place.
 struct QueueView: View {
     @ObservedObject var playbackManager: PlaybackManager
     @Environment(\.dismiss) private var dismiss
@@ -71,6 +72,8 @@ struct QueueView: View {
                     Button { jump(to: song) } label: { SongRowLabel(track: song.track) }
                         .buttonStyle(.plain)
                         .accessibilityHint("Plays from here")
+                        .accessibilityAction(named: "Move Up") { move(song, by: -1) }
+                        .accessibilityAction(named: "Move Down") { move(song, by: 1) }
                     menu(
                         title: song.track.displayTitle, videoID: song.track.youtubeVideoID, feedback: playbackManager.recommendationIdentity(for: song.track),
                         song: playbackManager.recommendationIdentity(for: song.track).map {
@@ -78,8 +81,19 @@ struct QueueView: View {
                         } ?? RadioSongRef(track: song.track),
                         remove: { remove(song) }
                     )
+                    // Where to hold it, although the whole row can be held. The list's own grips come with an edit mode in
+                    // which iOS allows no swipes.
+                    Image(systemName: "line.3.horizontal")
+                        .font(.body)
+                        .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                        .accessibilityHidden(true)
                 }
+                .contentShape(Rectangle())
                 .pageRow()
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    Button("Delete", systemImage: "trash", role: .destructive) { remove(song) }
+                        .tint(.red)
+                }
             }
             .onMove { source, destination in
                 playbackManager.moveQueue(from: source, to: destination)
@@ -87,8 +101,6 @@ struct QueueView: View {
         }
         .listStyle(.plain)
         .environment(\.defaultMinListRowHeight, 1)
-        // Shows the grips. Taking a song out is in its menu, where it is not hit by accident.
-        .environment(\.editMode, .constant(.active))
     }
 
     private func menu(
@@ -120,6 +132,12 @@ struct QueueView: View {
         guard let index = playbackManager.upcomingSongs.firstIndex(where: { $0.id == song.id }) else { return }
         playbackManager.jumpToQueueItem(upcomingIndex: index)
         dismiss()
+    }
+
+    private func move(_ song: PlaybackManager.UpcomingSong, by step: Int) {
+        let songs = playbackManager.upcomingSongs
+        guard let index = songs.firstIndex(where: { $0.id == song.id }), songs.indices.contains(index + step) else { return }
+        playbackManager.moveQueue(from: [index], to: step > 0 ? index + 2 : index - 1)
     }
 
     private func remove(_ song: PlaybackManager.UpcomingSong) {
