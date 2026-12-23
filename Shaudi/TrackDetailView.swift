@@ -210,7 +210,7 @@ private struct SongControls: View {
             if isCurrent, case .failed(let message) = playbackManager.state {
                 Text(message)
                     .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .subheadline))
-                    .foregroundStyle(ShaudiTheme.lavenderText)
+                    .foregroundStyle(ShaudiTheme.dangerText)
             }
 
             if playbackManager.currentPlayableTrack != nil {

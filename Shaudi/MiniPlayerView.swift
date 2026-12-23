@@ -188,7 +188,7 @@ struct MiniPlayerView: View {
                 if showsFailure {
                     Text("Couldn’t play this song")
                         .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .subheadline))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(ShaudiTheme.dangerText)
                         .lineLimit(1)
                 } else if let artist = miniPlayerArtist(content.artist) {
                     HStack(spacing: 6) {

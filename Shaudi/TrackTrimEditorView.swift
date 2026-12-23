@@ -126,7 +126,7 @@ struct TrackTrimEditorView: View {
         }
         .buttonStyle(QuietButtonStyle(fillsWidth: true))
         if case .failed(let message) = state {
-            Text(message).foregroundStyle(ShaudiTheme.lavenderText)
+            Text(message).foregroundStyle(ShaudiTheme.dangerText)
         }
     }
 

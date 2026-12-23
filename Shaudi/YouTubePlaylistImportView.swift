@@ -109,6 +109,7 @@ struct YouTubePlaylistImportView: View {
 
                 HStack(spacing: 6) {
                     TextField("Playlist link", text: $urlText)
+                        .accessibilityLabel("Playlist link")
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -174,6 +175,7 @@ struct YouTubePlaylistImportView: View {
                 }
                 if destinationSelection == .newPlaylist {
                     TextField("Playlist name", text: $newPlaylistName, axis: .vertical)
+                        .accessibilityLabel("Playlist name")
                         .font(ShaudiTheme.scriptFont(size: 28, relativeTo: .title2, for: newPlaylistName))
                         .frame(minHeight: 48)
                 }

@@ -86,6 +86,7 @@ struct TrackEditorView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     HStack(spacing: 10) {
                         TextField("YouTube link", text: $youtubeURLText)
+                            .accessibilityLabel("YouTube link")
                             .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -139,7 +140,7 @@ struct TrackEditorView: View {
             }
         } else if let errorMessage {
             VStack(alignment: .leading, spacing: 12) {
-                Text(errorMessage).foregroundStyle(.red)
+                Text(errorMessage).foregroundStyle(ShaudiTheme.dangerText)
                 if requiresMetadataFetch, parsedYouTubeVideo != nil, !hasCurrentPreview {
                     Button("Try Again", action: fetchMetadata).buttonStyle(QuietButtonStyle())
                 }
@@ -275,14 +276,16 @@ struct SongEditorView: View {
 
                     VStack(alignment: .leading, spacing: 12) {
                         TextField("Title", text: $title, axis: .vertical)
+                            .accessibilityLabel("Title")
                             .font(ShaudiTheme.scriptFont(size: 28, relativeTo: .title, for: title))
                             .sheetField()
                         TextField("Artist", text: $artist)
+                            .accessibilityLabel("Artist")
                             .sheetField()
                     }
 
                     if let errorMessage {
-                        Text(errorMessage).foregroundStyle(.red)
+                        Text(errorMessage).foregroundStyle(ShaudiTheme.dangerText)
                     }
 
                     Button("Save", action: save)

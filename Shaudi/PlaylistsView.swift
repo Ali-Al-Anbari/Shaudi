@@ -98,7 +98,7 @@ struct PlaylistsView: View {
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         // Not marked destructive: that role would take the row away before the question is answered.
                         Button("Delete", systemImage: "trash") { askToDelete(playlist) }
-                            .tint(.red)
+                            .tint(ShaudiTheme.danger)
                     }
                     .contextMenu {
                         Button("Delete Playlist", systemImage: "trash", role: .destructive) { askToDelete(playlist) }

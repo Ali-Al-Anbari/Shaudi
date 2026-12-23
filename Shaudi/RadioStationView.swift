@@ -364,7 +364,7 @@ private struct StationControls: View {
             if isOnAir, case .failed(let message) = playbackManager.state {
                 Text(message)
                     .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .subheadline))
-                    .foregroundStyle(ShaudiTheme.lavenderText)
+                    .foregroundStyle(ShaudiTheme.dangerText)
             }
 
             if isOnAir || station.resumePoint != nil {
@@ -410,8 +410,7 @@ private struct StationSongRow<MenuItems: View>: View {
                 SongRowLabel(title: title, artist: artist, request: request, isPlaying: isCurrent ? playbackManager.state == .playing : nil)
             }
             .buttonStyle(.plain)
-            Menu { menu } label: { SongMenuDots() }
-                .accessibilityLabel("Actions for \(title)")
+            Menu { menu } label: { SongMenuDots(song: title) }
                 .padding(.trailing, -12)
         }
     }

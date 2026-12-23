@@ -171,8 +171,7 @@ struct ListeningStatsView: View {
                     RoundPlayButton(name: first.displayTitle, isActive: playbackManager.isCurrentTrack(first), size: 52) {
                         playbackManager.play(first, in: rankedTracks, origin: .library)
                     }
-                    Menu { SongMenuItems(track: first, router: router) } label: { SongMenuDots() }
-                        .accessibilityLabel("Song actions")
+                    Menu { SongMenuItems(track: first, router: router) } label: { SongMenuDots(song: first.displayTitle) }
                 }
             }
             .preResolvesWhileVisible(first.youtubeVideoID, order: 0, in: viewport)

@@ -43,6 +43,7 @@ struct NameSheet: View {
         NavigationStack {
             VStack(spacing: 28) {
                 TextField(prompt, text: $name, axis: .vertical)
+                    .accessibilityLabel(prompt)
                     .font(ShaudiTheme.scriptFont(size: 38, relativeTo: .title, for: name))
                     .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
                     .lineLimit(1...3)

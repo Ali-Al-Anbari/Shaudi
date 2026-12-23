@@ -50,7 +50,7 @@ struct QueueView: View {
                     isPlaying: playbackManager.state == .playing
                 )
                 menu(
-                    videoID: current.youtubeVideoID, feedback: playbackManager.currentRecommendationIdentity,
+                    title: source?.displayTitle ?? current.title, videoID: current.youtubeVideoID, feedback: playbackManager.currentRecommendationIdentity,
                     song: playbackManager.radioSong(for: current, source: source)
                 )
             }
@@ -72,7 +72,7 @@ struct QueueView: View {
                         .buttonStyle(.plain)
                         .accessibilityHint("Plays from here")
                     menu(
-                        videoID: song.track.youtubeVideoID, feedback: playbackManager.recommendationIdentity(for: song.track),
+                        title: song.track.displayTitle, videoID: song.track.youtubeVideoID, feedback: playbackManager.recommendationIdentity(for: song.track),
                         song: playbackManager.recommendationIdentity(for: song.track).map {
                             RadioSongRef(identity: $0, videoID: song.track.youtubeVideoID, artworkURL: song.track.thumbnailURL)
                         } ?? RadioSongRef(track: song.track),
@@ -92,7 +92,7 @@ struct QueueView: View {
     }
 
     private func menu(
-        videoID: String, feedback: SongIdentity?, song: RadioSongRef?, remove: (() -> Void)? = nil
+        title: String, videoID: String, feedback: SongIdentity?, song: RadioSongRef?, remove: (() -> Void)? = nil
     ) -> some View {
         Menu {
             if let feedback {
@@ -112,9 +112,8 @@ struct QueueView: View {
                 Button("Remove from Queue", systemImage: "minus.circle", role: .destructive, action: remove)
             }
         } label: {
-            SongMenuDots()
+            SongMenuDots(song: title)
         }
-        .accessibilityLabel("Song actions")
     }
 
     private func jump(to song: PlaybackManager.UpcomingSong) {

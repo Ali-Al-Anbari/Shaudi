@@ -46,9 +46,8 @@ struct SongRow: View {
                 Menu {
                     SongMenuItems(track: track, router: router, removeFromPlaylist: removeFromPlaylist)
                 } label: {
-                    SongMenuDots()
+                    SongMenuDots(song: track.displayTitle)
                 }
-                .accessibilityLabel("Song actions")
                 // The dots line up with the page's edge; their touch area reaches past it.
                 .padding(.trailing, -12)
             }
@@ -139,11 +138,14 @@ extension SongRowLabel {
 
 /// The three dots that open a song's menu: quiet, and always a full touch target.
 struct SongMenuDots: View {
+    let song: String
+
     var body: some View {
         Image(systemName: "ellipsis")
             .font(.body.weight(.semibold))
             .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
+            .accessibilityLabel("Actions for \(song)")
     }
 }

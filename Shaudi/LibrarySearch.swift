@@ -190,6 +190,7 @@ struct SearchField: View {
             TextField(prompt, text: $text, prompt: Text(prompt).foregroundStyle(ShaudiTheme.dashboardSecondaryText))
                 .font(ShaudiTheme.bodyFont(size: 17, relativeTo: .body))
                 .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
+                .accessibilityLabel("Search")
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)

@@ -706,10 +706,9 @@ struct SearchView: View {
                 return RadioSongRef(identity: identity, videoID: result.youtubeVideoID, artworkURL: result.thumbnailURL)
             }
         } label: {
-            SongMenuDots()
+            SongMenuDots(song: result.title)
         }
         .disabled(activeActions.contains(result.youtubeVideoID))
-        .accessibilityLabel("Actions for \(result.title)")
     }
 
     private func play(_ result: YouTubeSearchResult) {

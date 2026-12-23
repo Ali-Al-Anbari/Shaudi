@@ -26,6 +26,8 @@ enum ShaudiTheme {
     static let hairline = Color.white.opacity(0.09)
     /// The ground of a button that takes something away; white reads on it.
     static let danger = Color(red: 0.76, green: 0.16, blue: 0.21)
+    /// Words that say what went wrong.
+    static let dangerText = Color(red: 1, green: 0.53, blue: 0.5)
 
     // MARK: Measure
 

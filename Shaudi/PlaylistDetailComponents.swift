@@ -188,9 +188,8 @@ private struct SuggestionRow: View {
                 Divider()
                 Button("Not for This Playlist", systemImage: "hand.thumbsdown", role: .destructive, action: onReject)
             } label: {
-                SongMenuDots()
+                SongMenuDots(song: item.title)
             }
-            .accessibilityLabel("Song actions")
             .padding(.trailing, -12)
         }
     }

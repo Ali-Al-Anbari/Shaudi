@@ -241,7 +241,7 @@ struct NowPlayingView: View {
                 Text("Couldn’t play this song. \(reason)")
                     .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(ShaudiTheme.dangerText)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 10)
             }

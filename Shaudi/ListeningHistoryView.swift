@@ -134,9 +134,8 @@ struct HistorySongRow: View {
                         }
                     }
                 } label: {
-                    SongMenuDots()
+                    SongMenuDots(song: entry.canonicalTitle)
                 }
-                .accessibilityLabel("Song actions")
                 .padding(.trailing, -12)
             }
         }
