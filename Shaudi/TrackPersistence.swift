@@ -188,6 +188,10 @@ enum TrackPersistence {
             authoritativeRecommendationTitle: track.authoritativeRecommendationTitle,
             authoritativeRecommendationArtist: track.authoritativeRecommendationArtist
         )
+        copy.officialArtworkURL = track.officialArtworkURL
+        copy.officialArtworkSource = track.officialArtworkSource
+        copy.officialArtworkISRC = track.officialArtworkISRC
+        copy.officialArtworkResolvedAt = track.officialArtworkResolvedAt
         copy.genreTagsStorage = track.genreTagsStorage
         copy.genreTagsFetchedAt = track.genreTagsFetchedAt
         copy.genreTagsLastAttemptAt = track.genreTagsLastAttemptAt

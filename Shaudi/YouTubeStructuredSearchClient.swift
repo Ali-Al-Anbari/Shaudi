@@ -54,6 +54,12 @@ struct YouTubeStructuredSearchClient {
         }
     }
 
+    /// Songs come from the labels, videos from anyone.
+    enum Kind: String {
+        case songs = "EgWKAQIIAWoMEA4QChADEAQQCRAF"
+        case videos = "EgWKAQIQAWoMEA4QChADEAQQCRAF"
+    }
+
     struct ParseDiagnostics: Equatable {
         var cardShelves = 0
         var itemSections = 0
@@ -75,7 +81,6 @@ struct YouTubeStructuredSearchClient {
         static let clientName = "WEB_REMIX"
         // Kaset's current WEB_REMIX request context, revalidated in 2026.
         static let clientVersion = "1.20231204.01.00"
-        static let songsFilter = "EgWKAQIIAWoMEA4QChADEAQQCRAF"
     }
 
     private struct SearchRequest: Encodable {
@@ -115,7 +120,7 @@ struct YouTubeStructuredSearchClient {
         self.loadData = loadData
     }
 
-    func search(query: String, limit: Int = 15) async throws -> [YouTubeStructuredSearchCandidate] {
+    func search(query: String, kind: Kind = .songs, limit: Int = 15) async throws -> [YouTubeStructuredSearchCandidate] {
         let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedQuery.isEmpty else {
             throw ClientError.invalidRequest
@@ -143,7 +148,7 @@ struct YouTubeStructuredSearchClient {
                 user: .init(lockedSafetyMode: false)
             ),
             query: trimmedQuery,
-            params: Configuration.songsFilter
+            params: kind.rawValue
         )
         var request = URLRequest(url: url)
         request.httpMethod = "POST"

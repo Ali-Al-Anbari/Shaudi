@@ -20,6 +20,16 @@ enum PlaybackOrigin: Equatable {
     case library
     case search
     case recommendations
+    /// An album or an artist's songs, by the ID of either.
+    case catalog(UUID)
+
+    /// A list with a beginning and an end that the listener chose as a whole: it can be shuffled and repeated.
+    var isList: Bool {
+        switch self {
+        case .playlist, .catalog: true
+        case .library, .search, .recommendations: false
+        }
+    }
 }
 
 enum RecommendationSessionValidity {
@@ -623,6 +633,7 @@ final class PlaybackManager: ObservableObject {
 #if DEBUG
     var testMetadataProvider: ((String) async throws -> YouTubeMetadata)?
     var testStreamURLProvider: ((String) async throws -> URL)?
+    var testCatalogVideo: ((CatalogSong) async throws -> CatalogSongResolver.Video)?
     var testRadioRefill: (() -> Void)?
     var testRadioContinuationLimit: TimeInterval?
     var testRecoveryPlaybackSink: ((URL, TimeInterval?, Bool, UUID) -> Void)?
@@ -808,7 +819,7 @@ final class PlaybackManager: ObservableObject {
         cancelUpcomingPreResolutionObservation()
         playbackOrigin = origin
 
-        if case .playlist = origin {
+        if origin.isList {
             playlistQueueInNormalOrder = uniquePlaylistQueue(
                 orderedQueue,
                 prioritizing: track
@@ -826,7 +837,7 @@ final class PlaybackManager: ObservableObject {
                         playlistQueueInNormalOrder,
                         playlistID: $0
                     )
-                } ?? playlistQueueInNormalOrder
+                } ?? playlistQueueInNormalOrder.shuffled()
                 queueEntries = automaticQueueEntries(
                     queueStartingWithSelectedTrack(track, in: stableOrder)
                 )
@@ -1424,7 +1435,7 @@ final class PlaybackManager: ObservableObject {
         appearanceSettings.shuffleEnabled = isShuffleEnabled
 
         guard
-            case .playlist = playbackOrigin,
+            playbackOrigin?.isList == true,
             let currentIndex,
             queue.indices.contains(currentIndex)
         else {
@@ -1488,7 +1499,7 @@ final class PlaybackManager: ObservableObject {
         queueLog("repeatMode=\(repeatMode.rawValue)")
 
         // Entering or leaving Repeat One changes what comes next everywhere; Repeat Playlist only within a playlist.
-        if case .playlist = playbackOrigin {} else if !wasRepeatingOne, repeatMode != .one { return }
+        if playbackOrigin?.isList != true, !wasRepeatingOne, repeatMode != .one { return }
         refreshQueuePredictionsAfterMutation()
     }
 
@@ -1866,7 +1877,7 @@ final class PlaybackManager: ObservableObject {
 
         guard
             repeatMode == .playlist,
-            case .playlist = playbackOrigin,
+            playbackOrigin?.isList == true,
             !queue.isEmpty
         else {
             return nil
@@ -1891,7 +1902,7 @@ final class PlaybackManager: ObservableObject {
 
         guard
             repeatMode == .playlist,
-            case .playlist = playbackOrigin,
+            playbackOrigin?.isList == true,
             !queue.isEmpty
         else {
             return nil
@@ -2059,6 +2070,10 @@ final class PlaybackManager: ObservableObject {
                 discard(preparedPlayback)
             }
             startupMetrics = nil
+            if let persistentTrack, let song = persistentTrack.catalogSong {
+                findVideo(of: song, for: persistentTrack, requestID: requestID, requestStartedAt: requestStartedAt, resumeAt: resumeAt)
+                return
+            }
             state = .failed("It has no YouTube link. Delete it and save it again from Search.")
 #if os(iOS)
             clearNowPlaying()
@@ -2687,6 +2702,34 @@ final class PlaybackManager: ObservableObject {
 
     func isCurrentPlayable(_ youtubeVideoID: String) -> Bool {
         currentPlayableTrack?.youtubeVideoID == youtubeVideoID
+    }
+
+    /// A song from an artist's page has no video until it is heard. Once found it starts like any other.
+    private func findVideo(of song: CatalogSong, for track: Track, requestID: UUID, requestStartedAt: TimeInterval, resumeAt: TimeInterval?) {
+        state = .resolving
+        playbackTask = Task { [weak self] in
+            do {
+                let video = try await self?.catalogVideo(song)
+                guard let self, let video, isActive(requestID), !Task.isCancelled else { return }
+                track.use(video)
+                let isUnattended = unattendedRequestID == requestID
+                startPlaybackContext(PlayableTrack(track: track), persistentTrack: track, requestStartedAt: requestStartedAt, resumeAt: resumeAt)
+                if isUnattended { unattendedRequestID = activeRequestID }
+            } catch {
+                guard let self, isActive(requestID), !Task.isCancelled else { return }
+                playbackTask = nil
+                let hasNoVideo = error as? CatalogSongResolver.Failure == .noMatch
+                if hasNoVideo, skipUnplayableUnattendedTrack(requestID: requestID, videoID: "none") { return }
+                state = .failed((error as? CatalogSongResolver.Failure ?? .unavailable).localizedDescription)
+            }
+        }
+    }
+
+    private func catalogVideo(_ song: CatalogSong) async throws -> CatalogSongResolver.Video {
+#if DEBUG
+        if let testCatalogVideo { return try await testCatalogVideo(song) }
+#endif
+        return try await CatalogSongResolver.shared.video(for: song)
     }
 
     private func resolveAndStartPlayback(
@@ -3528,8 +3571,22 @@ final class PlaybackManager: ObservableObject {
 #endif
 
         guard !videoID.isEmpty else {
-            activePreResolutionID = nil
-            beginLookaheadFill(from: currentIndex)
+            guard let song = nextTrack.catalogSong else {
+                activePreResolutionID = nil
+                beginLookaheadFill(from: currentIndex)
+                return
+            }
+            // Only the very next one, and only now that this one plays: opening an album asks YouTube nothing.
+            preResolutionTask = Task { [weak self] in
+                let video = try? await self?.catalogVideo(song)
+                guard let self, activePreResolutionID == preResolutionID, !Task.isCancelled else { return }
+                activePreResolutionID = nil
+                preResolutionTask = nil
+                guard let video, queue.indices.contains(nextIndex), queue[nextIndex] === nextTrack else { return }
+                nextTrack.use(video)
+                preparedNextVideoID = nil
+                beginPreResolvingNextTrack()
+            }
             return
         }
 
@@ -6068,6 +6125,14 @@ final class PlaybackManager: ObservableObject {
             source = .library
         case .playlist:
             source = .playlist
+        case .catalog:
+            // Known for certain, but the shared memory has one place for a song and its live versions and remixes.
+            guard let song = currentTrack?.catalogSong, song.isLive != true,
+                  ArtworkIdentityMatcher.versionFlags(of: song.title).isEmpty else { return }
+            Task {
+                await YouTubeResolutionKnowledgeTeacher.learnAuthoritative(identity: song.identity, videoID: videoID, metadata: metadata, source: .structured)
+            }
+            return
         }
         let track = currentTrack
         Task {

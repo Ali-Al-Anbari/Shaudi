@@ -41,6 +41,8 @@ final class Track {
     var normalizedSourceTitle: String? = nil
     var normalizedSourceChannel: String? = nil
     var metadataNormalizationVersion: Int = 0
+    /// Set while the app runs, for a song that was started from an artist's page: which recording it is.
+    @Transient var catalogSong: CatalogSong? = nil
 
     init(
         title: String,
@@ -162,6 +164,9 @@ final class Playlist {
     var recommendationPoolData: Data? = nil
     /// Stable identifier used for portable backup/restore matching (lightweight migration default nil).
     var backupID: UUID? = nil
+    /// The video IDs of a saved album in the album's order, divided by "|". Empty for every other playlist, whose newest
+    /// songs come first.
+    var songOrder: String = ""
 
     @Relationship(inverse: \Track.playlists)
     var tracks: [Track]
@@ -203,12 +208,28 @@ extension Playlist {
         return first.title.localizedStandardCompare(second.title) == .orderedAscending
     }
 
+    /// An album keeps its order; songs added to it later follow at the end.
+    private var albumPlaces: [String: Int]? {
+        songOrder.isEmpty ? nil : Dictionary(songOrder.split(separator: "|").enumerated().map { (String($1), $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private static func isOrderedBefore(_ first: Track, _ second: Track, in places: [String: Int]) -> Bool {
+        switch (places[first.youtubeVideoID], places[second.youtubeVideoID]) {
+        case let (a?, b?): a < b
+        case (_?, nil): true
+        case (nil, _?): false
+        case (nil, nil): isOrderedBefore(second, first)
+        }
+    }
+
     var tracksInPlaybackOrder: [Track] {
-        tracks.sorted(by: Self.isOrderedBefore)
+        guard let places = albumPlaces else { return tracks.sorted(by: Self.isOrderedBefore) }
+        return tracks.sorted { Self.isOrderedBefore($0, $1, in: places) }
     }
 
     /// O(N) lead track without copying or sorting the playlist.
     var leadTrackInPlaybackOrder: Track? {
-        tracks.min(by: Self.isOrderedBefore)
+        guard let places = albumPlaces else { return tracks.min(by: Self.isOrderedBefore) }
+        return tracks.min { Self.isOrderedBefore($0, $1, in: places) }
     }
 }

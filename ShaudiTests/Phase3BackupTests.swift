@@ -195,6 +195,10 @@ final class Phase3BackupTests: XCTestCase {
             tracks: [t2, t1] // t1 has newer dateAdded, so playback order is [t1, t2]
         )
         source.context.insert(playlist)
+        // An album keeps its own order, whatever was added last.
+        let album = Playlist(name: "Pablo Honey", tracks: [t1, t2])
+        album.songOrder = "XFkzRNyygfk|YQHsXMglC9A"
+        source.context.insert(album)
         try source.context.save()
         source.rejectionStore.reject(
             SongIdentity(artist: "Skipped Artist", title: "Skipped Song"),
@@ -277,7 +281,7 @@ final class Phase3BackupTests: XCTestCase {
         let exportMs = (CFAbsoluteTimeGetCurrent() - exportStart) * 1000.0
 
         XCTAssertEqual(exported.summary.trackCount, 2)
-        XCTAssertEqual(exported.summary.playlistCount, 1)
+        XCTAssertEqual(exported.summary.playlistCount, 2)
         XCTAssertEqual(exported.summary.listeningHistoryCount, 1)
         XCTAssertEqual(exported.summary.radioStationCount, 1)
         XCTAssertEqual(exported.summary.artworkFileCount, 5) // 1 JPEG + 4 distinct GIFs
@@ -305,7 +309,7 @@ final class Phase3BackupTests: XCTestCase {
             createSafetyBackup: true
         )
         XCTAssertEqual(restored.tracksImported, 2)
-        XCTAssertEqual(restored.playlistsImported, 1)
+        XCTAssertEqual(restored.playlistsImported, 2)
         XCTAssertEqual(restored.historyEntriesImported, 1)
         XCTAssertEqual(restored.radioStationsImported, 1)
         XCTAssertEqual(restored.artworkFilesRestored, 5)
@@ -337,8 +341,9 @@ final class Phase3BackupTests: XCTestCase {
         )
 
         let restoredPlaylists = try dest.context.fetch(FetchDescriptor<Playlist>())
-        let rp = try XCTUnwrap(restoredPlaylists.first)
-        XCTAssertEqual(rp.name, "Late Night Drives")
+        let restoredAlbum = try XCTUnwrap(restoredPlaylists.first { $0.name == "Pablo Honey" })
+        XCTAssertEqual(restoredAlbum.tracksInPlaybackOrder.map(\.youtubeVideoID), ["XFkzRNyygfk", "YQHsXMglC9A"])
+        let rp = try XCTUnwrap(restoredPlaylists.first { $0.name == "Late Night Drives" })
         XCTAssertEqual(rp.tracksInPlaybackOrder.map(\.youtubeVideoID), ["YQHsXMglC9A", "XFkzRNyygfk"])
         let rpArtID = try XCTUnwrap(rp.artworkID)
         XCTAssertEqual(

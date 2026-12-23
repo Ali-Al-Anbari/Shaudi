@@ -13,7 +13,7 @@ enum ListeningHistoryPlaybackSource: String, CaseIterable {
             self = .library
         case .playlist:
             self = .playlist
-        case .search:
+        case .search, .catalog:
             self = .search
         case .recommendations:
             self = .recommendations

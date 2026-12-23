@@ -216,6 +216,8 @@ nonisolated struct ShaudiBackupPlaylistRecord: Codable, Equatable, Sendable {
     let artworkAsset: ShaudiBackupArtworkRef?
     /// Track video IDs in exact playback order.
     let trackVideoIDs: [String]
+    /// True for a saved album, whose order is its own. Missing in older backups.
+    var keepsOrder: Bool?
     /// Per-playlist recommendation rejection keys.
     let rejectedKeys: [String]
 }

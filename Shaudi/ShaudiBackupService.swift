@@ -590,6 +590,7 @@ final class ShaudiBackupService {
                 artworkID: playlist.artworkID,
                 artworkAsset: nil,
                 trackVideoIDs: orderedVideoIDs,
+                keepsOrder: playlist.songOrder.isEmpty ? nil : true,
                 rejectedKeys: rejections
             )
             rawPlaylists.append(RawPlaylistSnapshotInput(record: record, artwork: candidate))
@@ -753,6 +754,7 @@ final class ShaudiBackupService {
                 artworkID: r.artworkID,
                 artworkAsset: artRef,
                 trackVideoIDs: r.trackVideoIDs,
+                keepsOrder: r.keepsOrder,
                 rejectedKeys: r.rejectedKeys
             )
         }
@@ -1180,6 +1182,7 @@ final class ShaudiBackupService {
                         artworkID: artID,
                         backupID: rec.backupID
                     )
+                    if rec.keepsOrder == true { created.songOrder = rec.trackVideoIDs.joined(separator: "|") }
                     modelContext.insert(created)
                     playlistByBackupID[rec.backupID] = created
                     if playlistByName[rec.name] == nil { playlistByName[rec.name] = created }
