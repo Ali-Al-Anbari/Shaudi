@@ -153,7 +153,9 @@ struct LibraryView: View {
             }
             .padding(.horizontal, -sideInset)
             .overlay(alignment: .bottomLeading) {
-                Text(lineOfTheDay)
+                Group {
+                    if lineOfTheDay == "♡" { LooseHearts() } else { Text(lineOfTheDay) }
+                }
                     .font(ShaudiTheme.scriptFont(size: 38, relativeTo: .largeTitle))
                     .foregroundStyle(.white)
                     .shadow(color: ShaudiTheme.dashboardBackground.opacity(0.6), radius: 8)
@@ -302,5 +304,27 @@ struct LibraryView: View {
 
     private func prepareSearch() {
         LocalSearchIndexCache.shared.update(tracks: tracks, playlists: playlists, stations: radioStations.stations)
+    }
+}
+
+/// The heart as a note of its own. Alone and upright it looked like a button for liking something; three of them, scribbled
+/// in lavender like every love note, do not.
+private struct LooseHearts: View {
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 5) {
+            heart(38, tilt: -14)
+            heart(25, tilt: 10).padding(.bottom, 13)
+            heart(17, tilt: -8).padding(.bottom, 2)
+        }
+        .foregroundStyle(ShaudiTheme.lavenderText)
+        .accessibilityElement()
+        .accessibilityLabel("With love")
+        .accessibilityAddTraits(.isStaticText)
+    }
+
+    private func heart(_ size: CGFloat, tilt: Double) -> some View {
+        Text("♡")
+            .font(ShaudiTheme.scriptFont(size: size, relativeTo: .largeTitle))
+            .rotationEffect(.degrees(tilt))
     }
 }
