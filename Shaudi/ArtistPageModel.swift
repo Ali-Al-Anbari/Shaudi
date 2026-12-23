@@ -62,7 +62,8 @@ final class ArtistPageModel {
         if popular.isEmpty { popular = await catalog.popularSongs(of: artist) }
         if similar.isEmpty {
             let excluded = RecommendationFeedbackStore.shared.snapshot
-            similar = await catalog.similarArtists(to: artist) { excluded.isArtistExcluded($0) }
+            // Whoever the listener keeps out of suggestions stays out here too.
+            similar = Array(await catalog.similarArtists(to: artist, count: 30).filter { !excluded.isArtistExcluded($0.name) }.prefix(12))
         }
         async let photo: Void = loadPhoto()
         async let details: Void = loadDetails(first: 10)

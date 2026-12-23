@@ -87,15 +87,15 @@ actor ArtistCatalog {
         }
     }
 
-    /// Artists whose listeners overlap with this one's. Whoever the listener keeps out of suggestions stays out here too.
-    func similarArtists(to artist: ArtistRef, count: Int = 12, excluding isExcluded: @Sendable (String) -> Bool = { _ in false }) async -> [ArtistRef] {
+    /// Artists whose listeners overlap with this one's, the closest first.
+    func similarArtists(to artist: ArtistRef, count: Int = 12) async -> [ArtistRef] {
         guard let bundle = await bundle(), let own = bundle.artist(mbid: artist.id), own.isCollaborative else { return [] }
         var names: Set<String> = [SongNormalization.text(artist.name), SongNormalization.text(own.name)]
         var similar: [ArtistRef] = []
         for near in bundle.nearest(to: bundle.unitVector(row: own.row), count: 80, excluding: [own.row]) {
             guard similar.count < count else { break }
             guard let (ref, listeners) = bundle.ref(row: near.row), listeners >= 150,
-                  names.insert(SongNormalization.text(ref.name)).inserted, !isExcluded(ref.name) else { continue }
+                  names.insert(SongNormalization.text(ref.name)).inserted else { continue }
             similar.append(ref)
         }
         return similar
