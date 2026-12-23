@@ -97,7 +97,7 @@ struct CoverPage<Cover: View, Details: View, Controls: View, BarButton: View, Ro
                     }
                     title
                 }
-                .padding(.top, 62)
+                .padding(.top, 80)
             } else {
                 title
                     .background { if hasCover { scrim(light) } }

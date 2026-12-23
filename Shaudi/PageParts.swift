@@ -37,17 +37,23 @@ extension View {
     /// The same for a page that brings its own light.
     func clockFade() -> some View { modifier(PageRoom(light: nil, drawsLight: false)) }
 
-    /// Ends a page above the tray instead of behind it.
+    /// Ends a page above the tray instead of behind it, keeps it beside the notch in landscape, and lets it know when it
+    /// is out of sight. Every page inside a tab needs this or one of the two above.
     func clearsTray() -> some View { modifier(TrayClearance()) }
 }
 
 private struct TrayClearance: ViewModifier {
-    @Environment(\.trayHeight) private var trayHeight
+    @Environment(AppNavigator.self) private var navigator: AppNavigator?
+    @Environment(\.rootTab) private var tab
 
     func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .bottom, spacing: 0) {
-            Color.clear.frame(height: trayHeight > 0 ? trayHeight + 12 : 0).allowsHitTesting(false)
-        }
+        let trayHeight = navigator?.trayHeight ?? 0
+        content
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Color.clear.frame(height: trayHeight > 0 ? trayHeight + 12 : 0).allowsHitTesting(false)
+            }
+            .safeAreaPadding(.horizontal, navigator?.sideInset ?? 0)
+            .environment(\.isTabVisible, navigator.map { !$0.isPlayerOpen && (tab == nil || tab == $0.tab) } ?? true)
     }
 }
 
@@ -75,6 +81,7 @@ private struct PageRoom: ViewModifier {
 struct PageTitle<Actions: View>: View {
     let title: String
     @ViewBuilder var actions: Actions
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
         HStack(spacing: 4) {
@@ -88,6 +95,8 @@ struct PageTitle<Actions: View>: View {
             actions
         }
         .frame(minHeight: 52)
+        // Lying on its side the phone has no clock above the title.
+        .padding(.top, verticalSizeClass == .compact ? 14 : 0)
     }
 }
 

@@ -75,6 +75,9 @@ struct LibraryView: View {
         .tint(appearanceSettings.primaryTextColor)
     }
 
+    /// The picture and its light run on behind the notch.
+    private var sideInset: CGFloat { navigator?.sideInset ?? 0 }
+
     // MARK: Home
 
     private var homePage: some View {
@@ -139,6 +142,7 @@ struct LibraryView: View {
                 )
                 .allowsHitTesting(false)
             }
+            .padding(.horizontal, -sideInset)
             .overlay(alignment: .bottomLeading) {
                 Text(lineOfTheDay)
                     .font(ShaudiTheme.scriptFont(size: 38, relativeTo: .largeTitle))
@@ -176,6 +180,7 @@ struct LibraryView: View {
             LinearGradient(colors: [light, light.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 360)
         }
         .padding(.top, -600)
+        .padding(.horizontal, -sideInset)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.5), value: light)
         .accessibilityHidden(true)
     }

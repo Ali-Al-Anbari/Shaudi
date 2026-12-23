@@ -68,26 +68,24 @@ extension View {
     }
 }
 
-private struct TabVisibilityKey: EnvironmentKey {
-    static let defaultValue = true
-}
-
 extension EnvironmentValues {
-    /// How much of a page's lower edge the tray covers. A safe area set out here does not reach into a navigation
-    /// stack, so every page asks for it with `clearsTray()`.
-    @Entry var trayHeight: CGFloat = 0
+    /// The tab a page belongs to. It never changes, unlike what `AppNavigator` holds.
+    @Entry var rootTab: RootTab?
 
-    /// True when the enclosing root tab is currently on screen and not covered by Now Playing.
-    var isTabVisible: Bool {
-        get { self[TabVisibilityKey.self] }
-        set { self[TabVisibilityKey.self] = newValue }
-    }
+    /// True when the enclosing root tab is currently on screen and not covered by Now Playing. Set by `clearsTray()`.
+    @Entry var isTabVisible = true
 }
 
-/// Lets a page send the listener to another tab.
+/// Where the listener is, and what covers the edges of the page they see. An object, not environment values: pages already
+/// on a navigation stack are never told when such a value changes, nor does a safe area set around the stack reach them.
 @MainActor @Observable
 final class AppNavigator {
     var tab: RootTab = .library
+    var isPlayerOpen = false
+    /// How much of a page's lower edge the tray covers.
+    var trayHeight: CGFloat = 0
+    /// The space the notch takes at either side in landscape. Pages run on behind it; their content stays clear.
+    var sideInset: CGFloat = 0
     /// Words the Library could not find, to be looked for on YouTube. Search takes them over and clears them.
     var youTubeQuery: String?
 
@@ -103,10 +101,7 @@ struct ContentView: View {
     @EnvironmentObject private var playbackManager: PlaybackManager
     @EnvironmentObject private var appearanceSettings: AppearanceSettings
     @State private var navigator = AppNavigator()
-    @State private var isShowingNowPlaying = false
     @StateObject private var loveLetterCoordinator = AmbientLoveLetterCoordinator()
-    /// How much of the bottom the playback bar and the tab bar cover; every page keeps its last row above it.
-    @State private var barsHeight: CGFloat = 0
     @State private var bottomSafeArea: CGFloat = 0
 
     var body: some View {
@@ -120,8 +115,8 @@ struct ContentView: View {
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .environment(navigator)
-            // Pages run on behind the clock and the bars instead of being cut off above them.
-            .ignoresSafeArea(.container, edges: .vertical)
+            // Pages run on behind the clock, the notch and the bars instead of being cut off beside them.
+            .ignoresSafeArea(.container)
 
             bars
 
@@ -134,11 +129,14 @@ struct ContentView: View {
 
             // Confirmations for actions taken from any song menu, just above the bars.
             RadioNoticeToast()
-                .padding(.bottom, barsHeight + 12)
+                .padding(.bottom, navigator.trayHeight + 12)
         }
-        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomSafeArea = $0 }
-        .accessibilityHidden(isShowingNowPlaying)
-        .fullScreenCover(isPresented: $isShowingNowPlaying) {
+        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: {
+            bottomSafeArea = $0.bottom
+            navigator.sideInset = max($0.leading, $0.trailing)
+        }
+        .accessibilityHidden(navigator.isPlayerOpen)
+        .fullScreenCover(isPresented: $navigator.isPlayerOpen) {
             ZStack {
                 NowPlayingView(playbackManager: playbackManager)
 
@@ -180,8 +178,7 @@ struct ContentView: View {
 
     private func page(_ tab: RootTab, @ViewBuilder content: () -> some View) -> some View {
         content()
-            .environment(\.trayHeight, barsHeight)
-            .environment(\.isTabVisible, navigator.tab == tab && !isShowingNowPlaying)
+            .environment(\.rootTab, tab)
             .tag(tab)
     }
 
@@ -189,12 +186,12 @@ struct ContentView: View {
         BottomTray(
             playbackManager: playbackManager,
             selectedTab: $navigator.tab,
-            onOpenPlayer: { isShowingNowPlaying = true }
+            onOpenPlayer: { navigator.isPlayerOpen = true }
         )
-        .environment(\.isTabVisible, !isShowingNowPlaying)
+        .environment(\.isTabVisible, !navigator.isPlayerOpen)
         // It reaches down a little beside the home indicator, like the system's own floating bars.
         .padding(.bottom, bottomSafeArea > 0 ? -12 : 8)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barsHeight = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { navigator.trayHeight = $0 }
         .background(alignment: .bottom) {
             // The last lines of a page sink into the night instead of being cut by the tray's edge.
             LinearGradient(
@@ -206,7 +203,7 @@ struct ContentView: View {
                 startPoint: .top, endPoint: .bottom
             )
             .padding(.top, -28)
-            .ignoresSafeArea(edges: .bottom)
+            .ignoresSafeArea(edges: [.bottom, .horizontal])
             .allowsHitTesting(false)
         }
         // The keyboard covers the bars; it does not push them up the page.
