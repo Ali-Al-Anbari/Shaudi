@@ -94,12 +94,11 @@ struct LyricsPanel: View {
     @State private var showsTiming = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            if case .loaded(let payload) = controller.state, payload.document.syncKind.isSynced, payload.document.videoID == videoID {
-                HStack { Spacer(); timingButton(payload) }
-                    .frame(height: 38)
-            }
+        ZStack(alignment: .topTrailing) {
             content
+            if case .loaded(let payload) = controller.state, payload.document.syncKind.isSynced, payload.document.videoID == videoID {
+                timingButton(payload)
+            }
         }
         .task(id: videoID) {
             guard videoID != nil, let request else { return }
@@ -112,9 +111,9 @@ struct LyricsPanel: View {
         .sheet(isPresented: $showsTiming) {
             if case .loaded(let payload) = controller.state {
                 LyricsTimingSheet(controller: controller, payload: payload)
-                    .presentationDetents([.height(330)])
+                    .presentationDetents([.height(350), .large])
                     .presentationDragIndicator(.visible)
-                    .presentationBackground(ShaudiTheme.dashboardBackground)
+                    .presentationBackground(ShaudiTheme.sheetBackground)
             }
         }
     }
@@ -123,9 +122,7 @@ struct LyricsPanel: View {
     private var content: some View {
         let state = controller.state
         if videoID == nil || request == nil {
-            LyricsMessageView(
-                symbol: "text.quote", title: "Lyrics unavailable", detail: "Shaudi couldn’t identify this track well enough to look up its lyrics.", retry: nil
-            )
+            note("text.quote", "Lyrics unavailable", "Shaudi couldn’t identify this song well enough to look up its lyrics.")
         } else if state.videoID != nil, state.videoID != videoID {
             // The previous song's state, for the instant before the new lookup starts.
             LyricsSkeleton()
@@ -144,7 +141,7 @@ struct LyricsPanel: View {
                     PlainLyricsView(payload: payload)
                 }
             case .instrumental:
-                LyricsMessageView(symbol: "waveform", title: "Instrumental", detail: "This one speaks for itself.", retry: nil, isInstrumental: true)
+                note("waveform", "Instrumental", "This one speaks for itself.")
             case .unavailable(_, let reason):
                 unavailable(reason)
             }
@@ -156,16 +153,21 @@ struct LyricsPanel: View {
         let retry: (() -> Void)? = request.map { request in { controller.refreshLyrics(for: request) } }
         switch reason {
         case .notFound:
-            LyricsMessageView(symbol: "text.quote", title: "Lyrics unavailable", detail: "There are no lyrics for this song yet.", retry: retry)
+            note("text.quote", "Lyrics unavailable", "There are no lyrics for this song yet.", retry)
         case .offline:
-            LyricsMessageView(symbol: "wifi.slash", title: "You’re offline", detail: "Connect to the internet to load lyrics.", retry: retry)
+            note("wifi.slash", "You’re offline", "Connect to the internet to load lyrics.", retry)
         case .rateLimited:
-            LyricsMessageView(symbol: "hourglass", title: "Lyrics are busy", detail: "Too many lookups just now. Try again in a moment.", retry: retry)
+            note("hourglass", "Lyrics are busy", "Too many lookups just now. Try again in a moment.", retry)
         case .insufficientMetadata:
-            LyricsMessageView(symbol: "text.quote", title: "Lyrics unavailable", detail: "Shaudi couldn’t identify this track well enough to look up its lyrics.", retry: nil)
+            note("text.quote", "Lyrics unavailable", "Shaudi couldn’t identify this song well enough to look up its lyrics.")
         case .cancelled:
             LyricsSkeleton()
         }
+    }
+
+    private func note(_ symbol: String, _ title: String, _ message: String, _ retry: (() -> Void)? = nil) -> some View {
+        QuietNote(systemImage: symbol, title: title, message: message, actionTitle: retry == nil ? nil : "Try Again", action: retry)
+            .frame(maxHeight: .infinity)
     }
 
     private func timingButton(_ payload: LyricsResolvedPayload) -> some View {
@@ -174,17 +176,19 @@ struct LyricsPanel: View {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             showsTiming = true
         } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "slider.horizontal.3").font(.system(size: 13, weight: .semibold))
-                Text("Sync").font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote).weight(.semibold))
+            HStack(spacing: 6) {
+                Image(systemName: "slider.horizontal.3").font(.footnote.weight(.semibold))
+                Text("Timing").font(ShaudiTheme.bodyFont(size: 15, relativeTo: .footnote).weight(.semibold))
                 if needsAttention || payload.timing.hasUserManualOffset {
-                    Circle().fill(ShaudiTheme.accent).frame(width: 6, height: 6)
+                    Circle().fill(ShaudiTheme.accentText).frame(width: 7, height: 7)
                 }
             }
-            .foregroundStyle(.white.opacity(0.86))
-            .padding(.horizontal, 12).frame(height: 32)
-            .background(.white.opacity(0.10), in: Capsule())
-            .overlay(Capsule().strokeBorder(.white.opacity(0.10), lineWidth: 0.5))
+            .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
+            .padding(.horizontal, 13)
+            .frame(minHeight: 34)
+            .background(ShaudiTheme.dashboardCard, in: Capsule())
+            .padding(.vertical, 5)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Adjust lyrics timing")
@@ -248,7 +252,7 @@ private struct SyncedLyricsView: View {
                     if playhead.isInOffTopicSegment, playhead.activeLine == nil {
                         Label("Intro", systemImage: "play.rectangle")
                             .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote).weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.5))
+                            .foregroundStyle(.white.opacity(0.7))
                             .padding(.bottom, 8)
                     }
                     ForEach(items) { item in
@@ -266,8 +270,10 @@ private struct SyncedLyricsView: View {
                     attribution
                     Color.clear.frame(height: 160)
                 }
-                .padding(.horizontal, 4)
+                .padding(.horizontal, 4 + Self.glowSpace)
             }
+            // The glow of a word at the edge of a line would be cut off otherwise.
+            .padding(.horizontal, -Self.glowSpace)
             .scrollIndicators(.hidden)
             .onScrollPhaseChange { _, phase in
                 switch phase {
@@ -314,7 +320,7 @@ private struct SyncedLyricsView: View {
         } label: {
             LyricLine(
                 line: line, isActive: active, distance: distance, isWordSynced: document.syncKind == .wordSynced,
-                accentColor: appearanceSettings.primaryColor,
+                accentColor: appearanceSettings.primaryTextColor,
                 playback: playback, controller: controller, isPlaying: isPlaying, seekToken: seekToken, fixedTime: fixedTime
             )
             .frame(maxWidth: .infinity, alignment: line.isRTL ? .trailing : .leading)
@@ -341,19 +347,27 @@ private struct SyncedLyricsView: View {
         let parts = [document.isStudioFallbackForAlternateVersion ? "Studio lyrics" : nil, document.attributionText,
                      payload.timing.source == .sponsorBlock ? "Timing via SponsorBlock" : nil].compactMap { $0 }
         if !parts.isEmpty {
-            Text(parts.joined(separator: " · "))
-                .font(ShaudiTheme.bodyFont(size: 12, relativeTo: .caption2))
-                .foregroundStyle(.white.opacity(0.36))
+            Text(parts.joined(separator: "\n"))
+                .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote))
+                .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                .multilineTextAlignment(.center)
                 .padding(.top, 28)
                 .frame(maxWidth: .infinity)
         }
     }
 
+    private static let glowSpace: CGFloat = 14
+
     private var edgeFade: some View {
-        LinearGradient(stops: [
-            .init(color: .clear, location: 0), .init(color: .black, location: 0.07),
-            .init(color: .black, location: 0.9), .init(color: .clear, location: 1)
-        ], startPoint: .top, endPoint: .bottom)
+        VStack(spacing: 0) {
+            // Lines are gone before they reach the timing button.
+            LinearGradient(
+                stops: [.init(color: .clear, location: 0.4), .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom
+            )
+            .frame(height: 86)
+            Color.black
+            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 54)
+        }
     }
 
     // MARK: Following
@@ -402,8 +416,8 @@ private struct SyncedLyricsView: View {
             } label: {
                 Label("Follow along", systemImage: "arrow.down.circle.fill")
                     .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline).weight(.semibold))
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 16).frame(height: 38)
+                    .foregroundStyle(ShaudiTheme.onAccent)
+                    .padding(.horizontal, 18).frame(minHeight: 44)
                     .background(ShaudiTheme.accent, in: Capsule())
                     .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
             }
@@ -440,9 +454,9 @@ private struct LyricLine: View {
                 Text(line.text)
                     .font(ShaudiTheme.bodyFont(size: Self.size, relativeTo: .title).weight(.bold))
                     .foregroundStyle(isActive ? accentColor : .white)
-                    .multilineTextAlignment(line.isRTL ? .trailing : .leading)
             }
         }
+        // This mirrors alignments and custom layouts too, so nothing inside may turn them around a second time.
         .environment(\.layoutDirection, line.isRTL ? .rightToLeft : .leftToRight)
         .opacity(opacity)
         .scaleEffect(isActive || reduceMotion ? 1 : 0.93, anchor: line.isRTL ? .trailing : .leading)
@@ -452,11 +466,11 @@ private struct LyricLine: View {
 
     private var opacity: Double {
         if isActive { return 1 }
-        guard let distance else { return 0.5 }
+        guard let distance else { return 0.45 }
         switch abs(distance) {
-        case 1: return 0.5
-        case 2: return 0.4
-        default: return 0.3
+        case 1: return 0.45
+        case 2: return 0.38
+        default: return 0.32
         }
     }
 }
@@ -487,7 +501,7 @@ private struct ActiveWordLine: View {
     }
 
     private func words<Word: View>(@ViewBuilder _ content: @escaping (LyricsWord) -> Word) -> some View {
-        WordFlow(isRTL: line.isRTL, spacing: size * 0.27, lineSpacing: 2) {
+        WordFlow(spacing: size * 0.27, lineSpacing: 2) {
             ForEach(line.words) { word in
                 content(word).layoutValue(key: WordGapKey.self, value: !word.trailingWhitespace.isEmpty)
             }
@@ -537,9 +551,8 @@ private struct WordFill: View {
 
 private struct WordGapKey: LayoutValueKey { static let defaultValue = true }
 
-/// Wraps words like text does, from the leading edge (or the trailing edge for right-to-left lines).
+/// Wraps words like text does. Written from the left; SwiftUI mirrors it for right-to-left lines.
 private struct WordFlow: Layout {
-    let isRTL: Bool
     let spacing: CGFloat
     let lineSpacing: CGFloat
 
@@ -576,11 +589,11 @@ private struct WordFlow: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var y = bounds.minY
         for row in rows(subviews, width: bounds.width) {
-            var x = isRTL ? bounds.maxX : bounds.minX
+            var x = bounds.minX
             for item in row.items {
-                let origin = CGPoint(x: isRTL ? x - item.size.width : x, y: y + (row.height - item.size.height) / 2)
+                let origin = CGPoint(x: x, y: y + (row.height - item.size.height) / 2)
                 subviews[item.index].place(at: origin, proposal: ProposedViewSize(item.size))
-                x += (isRTL ? -1 : 1) * (item.size.width + item.gap)
+                x += item.size.width + item.gap
             }
             y += row.height + lineSpacing
         }
@@ -633,15 +646,15 @@ private struct PlainLyricsView: View {
                         Text(line.text)
                             .font(ShaudiTheme.bodyFont(size: 22, relativeTo: .title3).weight(.semibold))
                             .foregroundStyle(.white.opacity(0.88))
-                            .multilineTextAlignment(line.isRTL ? .trailing : .leading)
-                            .frame(maxWidth: .infinity, alignment: line.isRTL ? .trailing : .leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .environment(\.layoutDirection, line.isRTL ? .rightToLeft : .leftToRight)
                     }
                 }
                 Text(["Not synced", payload.document.isStudioFallbackForAlternateVersion ? "Studio lyrics" : nil, payload.document.attributionText]
-                    .compactMap { $0 }.joined(separator: " · "))
-                    .font(ShaudiTheme.bodyFont(size: 12, relativeTo: .caption2))
-                    .foregroundStyle(.white.opacity(0.36))
+                    .compactMap { $0 }.joined(separator: "\n"))
+                    .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote))
+                    .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                    .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 24)
                 Color.clear.frame(height: 80)
@@ -658,45 +671,7 @@ private struct PlainLyricsView: View {
     }
 }
 
-// MARK: - Empty states
-
-private struct LyricsMessageView: View {
-    let symbol: String
-    let title: String
-    let detail: String
-    let retry: (() -> Void)?
-    var isInstrumental = false
-
-    var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: isInstrumental ? 44 : 32, weight: .light))
-                .foregroundStyle(ShaudiTheme.accentText.opacity(0.85))
-                .symbolEffect(.variableColor.iterative, isActive: false)
-            Text(title)
-                .font(ShaudiTheme.scriptFont(size: isInstrumental ? 34 : 28, relativeTo: .title))
-                .foregroundStyle(ShaudiTheme.accentText)
-            Text(detail)
-                .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
-                .foregroundStyle(.white.opacity(0.6))
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 28)
-            if let retry {
-                Button(action: retry) {
-                    Label("Try again", systemImage: "arrow.clockwise")
-                        .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline).weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.9))
-                        .padding(.horizontal, 16).frame(height: 36)
-                        .background(.white.opacity(0.10), in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .padding(.top, 4)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .combine)
-    }
-}
+// MARK: - Loading
 
 private struct LyricsSkeleton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -733,41 +708,45 @@ struct LyricsTimingSheet: View {
     private var videoID: String { payload.document.videoID }
 
     var body: some View {
-        VStack(spacing: 18) {
-            VStack(spacing: 4) {
-                Text("Lyrics timing")
-                    .font(ShaudiTheme.scriptFont(size: 28, relativeTo: .title2))
-                    .foregroundStyle(ShaudiTheme.accentText)
-                Text(summary)
-                    .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.7))
-                    .contentTransition(.numericText())
-                    .animation(.snappy(duration: 0.2), value: offset)
+        ScrollView {
+            VStack(spacing: 18) {
+                VStack(spacing: 2) {
+                    Text("Lyrics timing")
+                        .font(ShaudiTheme.scriptFont(size: 30, relativeTo: .title2))
+                        .foregroundStyle(ShaudiTheme.accentText)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(summary)
+                        .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .subheadline).monospacedDigit())
+                        .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                        .contentTransition(.numericText())
+                        .animation(.snappy(duration: 0.2), value: offset)
+                }
+                HStack(spacing: 12) {
+                    nudge("Later", symbol: "minus", delta: -0.25, hint: "When the lyrics show too soon")
+                    nudge("Earlier", symbol: "plus", delta: 0.25, hint: "When the lyrics show too late")
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Text("You can also hold a line at the moment it is sung and choose “Start this line now”.")
+                    .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
+                    .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                    .multilineTextAlignment(.center)
+                Button("Reset Timing") {
+                    UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                    controller.resetManualOffset(forVideoID: videoID)
+                }
+                .buttonStyle(QuietButtonStyle())
+                .disabled(offset == 0)
             }
-            HStack(spacing: 14) {
-                nudge("Later", symbol: "minus", delta: -0.25, hint: "Lyrics show too soon")
-                nudge("Earlier", symbol: "plus", delta: 0.25, hint: "Lyrics show too late")
-            }
-            Text("Long-press a line the moment it is sung to snap the lyrics to it.")
-                .font(ShaudiTheme.bodyFont(size: 13, relativeTo: .footnote))
-                .foregroundStyle(.white.opacity(0.5))
-                .multilineTextAlignment(.center)
-            Button("Reset timing") {
-                UINotificationFeedbackGenerator().notificationOccurred(.warning)
-                controller.resetManualOffset(forVideoID: videoID)
-            }
-            .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline).weight(.semibold))
-            .foregroundStyle(offset == 0 ? .white.opacity(0.3) : ShaudiTheme.accentText)
-            .disabled(offset == 0)
+            .padding(.horizontal, ShaudiTheme.margin)
+            .padding(.top, 28)
+            .padding(.bottom, 16)
         }
-        .padding(.horizontal, 24).padding(.top, 26)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .foregroundStyle(.white)
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     private var summary: String {
-        if abs(offset) < 0.005 { return payload.timing.autoSyncConfidence == .uncertain ? "Automatic · may be slightly off" : "Automatic" }
-        return String(format: "%.2f s %@", abs(offset), offset > 0 ? "earlier" : "later")
+        if abs(offset) < 0.005 { return payload.timing.autoSyncConfidence == .uncertain ? "Automatic, may be slightly off" : "Automatic" }
+        return String(format: "%.2f seconds %@", abs(offset), offset > 0 ? "earlier" : "later")
     }
 
     private func nudge(_ title: String, symbol: String, delta: TimeInterval, hint: String) -> some View {
@@ -775,15 +754,21 @@ struct LyricsTimingSheet: View {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             controller.nudgeManualOffset(by: delta, forVideoID: videoID)
         } label: {
-            VStack(spacing: 5) {
-                Image(systemName: symbol).font(.system(size: 22, weight: .bold))
-                Text(title).font(ShaudiTheme.bodyFont(size: 16, relativeTo: .body).weight(.semibold))
-                Text("0.25 s").font(ShaudiTheme.bodyFont(size: 12, relativeTo: .caption).monospacedDigit()).foregroundStyle(.white.opacity(0.5))
+            VStack(spacing: 4) {
+                Image(systemName: symbol).font(.title2.weight(.semibold)).frame(height: 24)
+                Text(title).font(ShaudiTheme.bodyFont(size: 17, relativeTo: .body).weight(.semibold))
+                Text(hint)
+                    .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote))
+                    .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
             }
-            .frame(maxWidth: .infinity).frame(height: 86)
-            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .multilineTextAlignment(.center)
+            .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(ShaudiTheme.dashboardCard, in: RoundedRectangle(cornerRadius: ShaudiTheme.cardRadius, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RadioPressStyle())
         .accessibilityLabel("\(title) by a quarter second")
         .accessibilityHint(hint)
     }
