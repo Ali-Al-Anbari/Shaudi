@@ -352,7 +352,8 @@ struct SongLine: View {
             .overlay {
                 Rectangle()
                     .fill(ShaudiTheme.accentText)
-                    .scaleEffect(x: progress, anchor: .leading)
+                    // A scale of exactly zero is ignored, which would draw the whole line.
+                    .scaleEffect(x: max(progress, 0.001), anchor: .leading)
             }
             .frame(height: 2)
             .clipShape(Capsule())
