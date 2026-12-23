@@ -152,8 +152,18 @@ final class LocalSearchModel: ObservableObject {
         }
     }
 
-    /// Song ids with their scores for the current text (the Collection filter).
-    var songScores: [PersistentIdentifier: Int] {
+    /// The songs that match the current text: exact and prefix matches first, otherwise in the order given. Until there is
+    /// an answer, all of them.
+    func matching(_ tracks: [Track]) -> [Track] {
+        guard isActive, !resultsQuery.isEmpty else { return tracks }
+        let scores = songScores
+        let matches = tracks.filter { scores[$0.persistentModelID] != nil }
+        let isStrong = { (track: Track) in (scores[track.persistentModelID] ?? 0) >= 85 }
+        return matches.filter(isStrong) + matches.filter { !isStrong($0) }
+    }
+
+    /// Song ids with their scores for the current text.
+    private var songScores: [PersistentIdentifier: Int] {
         var scores: [PersistentIdentifier: Int] = [:]
         for hit in results[.song] ?? [] { if case let .song(id) = hit.ref { scores[id] = hit.score } }
         return scores
@@ -162,43 +172,62 @@ final class LocalSearchModel: ObservableObject {
 
 // MARK: - Views
 
-struct LibrarySearchField: View {
-    @ObservedObject var model: LocalSearchModel
-    var prompt = "Search songs, artists, playlists, radio"
+/// The app's one search field.
+struct SearchField: View {
+    @Binding var text: String
+    let prompt: String
+    var startsFocused = false
     var onFocus: () -> Void = {}
+    var onSubmit: () -> Void = {}
     @FocusState private var focused: Bool
+    @State private var hasAppeared = false
 
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(focused || model.isActive ? ShaudiTheme.accent : ShaudiTheme.dashboardSecondaryText)
-            TextField(prompt, text: $model.query)
-                .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .body))
+                .font(.body.weight(.semibold))
+                .foregroundStyle(focused || !text.isEmpty ? ShaudiTheme.accentText : ShaudiTheme.dashboardSecondaryText)
+                .accessibilityHidden(true)
+            TextField(prompt, text: $text, prompt: Text(prompt).foregroundStyle(ShaudiTheme.dashboardSecondaryText))
+                .font(ShaudiTheme.bodyFont(size: 17, relativeTo: .body))
+                .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
+                .accessibilityLabel("Search")
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
                 .focused($focused)
-                .accessibilityIdentifier("librarySearchField")
-            if !model.query.isEmpty {
-                Button {
-                    model.query = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-                        .frame(width: 32, height: 32)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear search")
+                .onSubmit(onSubmit)
+            if !text.isEmpty {
+                ClearTextButton(name: "Clear search", text: $text)
+                    .padding(.trailing, -12)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .background(ShaudiTheme.dashboardCard, in: Capsule())
-        .overlay(Capsule().strokeBorder(ShaudiTheme.accent.opacity(focused ? 0.55 : 0.12), lineWidth: 1))
+        .padding(.horizontal, 16)
+        .frame(minHeight: 50)
+        .background(.white.opacity(0.08), in: Capsule())
+        .overlay(Capsule().strokeBorder(ShaudiTheme.accentText.opacity(focused ? 0.7 : 0), lineWidth: 1))
+        .contentShape(Capsule())
+        .onTapGesture { focused = true }
+        .onAppear {
+            // Only when the search opens, not on the way back from a result.
+            if startsFocused, !hasAppeared { focused = true }
+            hasAppeared = true
+        }
         .animation(.easeOut(duration: 0.15), value: focused)
         .onChange(of: focused) { _, isFocused in if isFocused { onFocus() } }
-        .onChange(of: model.query) { _, _ in model.run() }
+    }
+}
+
+/// The field over the listener's own songs. It answers with every letter and never leaves the phone.
+struct LibrarySearchField: View {
+    @ObservedObject var model: LocalSearchModel
+    var prompt = "Songs, artists, playlists, stations"
+    var startsFocused = false
+    var onFocus: () -> Void = {}
+
+    var body: some View {
+        SearchField(text: $model.query, prompt: prompt, startsFocused: startsFocused, onFocus: onFocus)
+            .onChange(of: model.query) { model.run() }
     }
 }
 
@@ -206,12 +235,13 @@ struct LibrarySearchResults: View {
     @ObservedObject var model: LocalSearchModel
     let tracks: [Track]
     let playlists: [Playlist]
-    @Environment(\.modelContext) private var modelContext
+    /// Only the best few, under one heading: how they appear above YouTube's answers.
+    var isSummary = false
+    @Environment(AppNavigator.self) private var navigator: AppNavigator?
     @EnvironmentObject private var playbackManager: PlaybackManager
     @ObservedObject private var radio = RadioStationStore.shared
-    @State private var expanded: Set<Int> = []
-
-    private let preview = 4
+    @State private var router = SongRouter()
+    @State private var expanded: Set<String> = []
 
     private var orderedKinds: [SearchRef.Kind] {
         SearchRef.Kind.allCases
@@ -220,43 +250,44 @@ struct LibrarySearchResults: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            if model.isEmpty, model.resultsQuery == model.trimmed {
-                VStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 30)).foregroundStyle(ShaudiTheme.accent.opacity(0.7))
-                    Text("Nothing on this device matches “\(model.trimmed)”")
-                        .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .headline)).foregroundStyle(ShaudiTheme.dashboardPrimaryText)
-                    Text("Spelling, spacing and Arabic or English names are all forgiven, so it is probably not in your library.")
-                        .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote)).foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-                        .multilineTextAlignment(.center)
+        VStack(alignment: .leading, spacing: 26) {
+            if isSummary {
+                let best = orderedKinds.flatMap { model.results[$0] ?? [] }.sorted { $0.score > $1.score }
+                if !best.isEmpty { section("In your Library", best, preview: 3) }
+            } else {
+                if model.isEmpty, model.resultsQuery == model.trimmed {
+                    QuietNote(
+                        systemImage: "magnifyingglass",
+                        title: "“\(model.trimmed)” isn’t in your Library",
+                        message: "You can look for it on YouTube and save it from there.",
+                        actionTitle: navigator == nil ? nil : "Search YouTube"
+                    ) { navigator?.searchYouTube(for: model.trimmed) }
                 }
-                .frame(maxWidth: .infinity).padding(.vertical, 40)
+                ForEach(orderedKinds, id: \.rawValue) { kind in
+                    section(Self.title(kind), model.results[kind] ?? [], preview: 4)
+                }
             }
-            ForEach(orderedKinds, id: \.rawValue) { kind in section(kind) }
         }
         .animation(.easeOut(duration: 0.18), value: model.resultsQuery)
+        .songRoutes(router, origin: .library) { tracks }
     }
 
-    private func section(_ kind: SearchRef.Kind) -> some View {
-        let hits = model.results[kind] ?? []
-        let isExpanded = expanded.contains(kind.rawValue)
-        let shown = isExpanded ? hits : Array(hits.prefix(preview))
-        return VStack(alignment: .leading, spacing: 8) {
+    private func section(_ title: String, _ hits: [SearchHit], preview: Int) -> some View {
+        let isExpanded = expanded.contains(title)
+        return VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(Self.title(kind))
-                    .font(ShaudiTheme.scriptFont(size: 26, relativeTo: .title2)).foregroundStyle(ShaudiTheme.accent)
-                    .accessibilityAddTraits(.isHeader)
+                SectionTitle(title)
                 Spacer()
                 if hits.count > preview {
                     Button(isExpanded ? "Show less" : "Show all \(hits.count)") {
                         withAnimation(.easeOut(duration: 0.2)) {
-                            if isExpanded { expanded.remove(kind.rawValue) } else { expanded.insert(kind.rawValue) }
+                            if isExpanded { expanded.remove(title) } else { expanded.insert(title) }
                         }
                     }
-                    .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote).weight(.semibold)).foregroundStyle(ShaudiTheme.accent)
+                    .buttonStyle(HeadingButtonStyle())
                 }
             }
-            VStack(spacing: 6) { ForEach(shown, id: \.ref) { row($0) } }
+            ForEach(isExpanded ? hits : Array(hits.prefix(preview)), id: \.ref) { row($0) }
         }
     }
 
@@ -273,72 +304,89 @@ struct LibrarySearchResults: View {
     private func row(_ hit: SearchHit) -> some View {
         switch hit.ref {
         case let .song(id):
-            if let track = modelContext.model(for: id) as? Track {
-                Button { playbackManager.play(track, in: tracks, origin: .library) } label: {
-                    resultRow(hit, trailing: playbackManager.isCurrentTrack(track) ? "waveform" : "play.fill", artwork: thumbnail(track, circle: false))
-                }.buttonStyle(.plain)
+            if let track = tracks.first(where: { $0.persistentModelID == id }) {
+                SongRow(track: track, router: router, origin: .library, queue: { tracks })
             }
-        case let .artist(key):
+        case .artist:
             NavigationLink {
                 CollectionView(initialSearch: hit.title)
             } label: {
-                resultRow(hit, trailing: "chevron.right", artwork: hit.artworkTrack.flatMap { modelContext.model(for: $0) as? Track }.map { thumbnail($0, circle: true) }
-                    ?? AnyView(placeholder("person.fill", circle: true)))
+                resultRow(hit) {
+                    if let track = hit.artworkTrack.flatMap({ id in tracks.first { $0.persistentModelID == id } }) {
+                        SongArtworkView(
+                            request: ArtworkLookupRequest(track: track), customCoverID: track.customCoverID,
+                            persistedTrack: track, tier: .thumbnail, priority: .normal
+                        ) { placeholder }
+                    } else {
+                        placeholder
+                    }
+                }
             }
             .buttonStyle(.plain)
-            .id(key)
         case let .playlist(id):
-            if let playlist = modelContext.model(for: id) as? Playlist {
+            if let playlist = playlists.first(where: { $0.persistentModelID == id }) {
                 NavigationLink { PlaylistDetailView(playlist: playlist) } label: {
-                    resultRow(hit, trailing: "chevron.right", artwork: AnyView(
-                        PlaylistArtworkView(playlist: playlist).frame(width: 46, height: 46).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))))
-                }.buttonStyle(.plain)
+                    resultRow(hit) { PlaylistArtworkView(playlist: playlist) }
+                }
+                .buttonStyle(.plain)
             }
         case let .station(id):
             if let station = radio.station(id) {
                 Button {
                     RadioLauncher.play(station, resume: true, store: radio, playback: playbackManager)
                 } label: {
-                    resultRow(hit, trailing: "dot.radiowaves.left.and.right", artwork: AnyView(
-                        RadioStationArtwork(station: station, cornerRadius: 12).frame(width: 46, height: 46)))
-                }.buttonStyle(.plain)
+                    resultRow(hit) { RadioStationArtwork(station: station, cornerRadius: 0) }
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Plays the station")
             }
         }
     }
 
-    private func resultRow(_ hit: SearchHit, trailing: String, artwork: some View) -> some View {
-        HStack(spacing: 12) {
-            artwork
+    /// Artists are round, everything with a cover is square; a station plays at once, the others open.
+    private func resultRow(_ hit: SearchHit, @ViewBuilder artwork: () -> some View) -> some View {
+        var isArtist = false, isStation = false
+        switch hit.ref {
+        case .artist: isArtist = true
+        case .station: isStation = true
+        default: break
+        }
+        return HStack(spacing: 14) {
+            artwork()
+                .frame(width: 50, height: 50)
+                .clipShape(isArtist ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 8, style: .continuous)))
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(hit.title).font(ShaudiTheme.bodyFont(size: 16, relativeTo: .headline)).foregroundStyle(ShaudiTheme.dashboardPrimaryText).lineLimit(1)
+                Text(hit.title)
+                    .font(
+                        isArtist
+                            ? ShaudiTheme.bodyFont(size: 17, relativeTo: .headline)
+                            : ShaudiTheme.scriptFont(size: 23, relativeTo: .title3, for: hit.title)
+                    )
+                    .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
+                    .lineLimit(2)
                 if !hit.subtitle.isEmpty {
-                    Text(hit.subtitle).font(ShaudiTheme.bodyFont(size: 14, relativeTo: .subheadline)).foregroundStyle(ShaudiTheme.dashboardSecondaryText).lineLimit(1)
+                    Text(hit.subtitle)
+                        .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
+                        .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                        .lineLimit(1)
                 }
             }
             Spacer(minLength: 4)
-            Image(systemName: trailing).font(.system(size: 14, weight: .semibold)).foregroundStyle(ShaudiTheme.accent)
+            Image(systemName: isStation ? "play.fill" : "chevron.forward")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                .accessibilityHidden(true)
         }
-        .padding(.horizontal, 10).padding(.vertical, 8)
-        .background(ShaudiTheme.dashboardCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.vertical, 7)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 
-    private func thumbnail(_ track: Track, circle: Bool) -> AnyView {
-        AnyView(
-            SongArtworkView(request: ArtworkLookupRequest(track: track), customCoverID: track.customCoverID, persistedTrack: track, tier: .thumbnail, priority: .normal) {
-                placeholder("music.note", circle: circle)
-            }
-            .frame(width: 46, height: 46)
-            .clipShape(circle ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 12, style: .continuous)))
-        )
-    }
-
-    private func placeholder(_ symbol: String, circle: Bool) -> some View {
-        ZStack {
-            (circle ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 12, style: .continuous))).fill(ShaudiTheme.lavender.opacity(0.16))
-            Image(systemName: symbol).font(.headline).foregroundStyle(ShaudiTheme.lavender)
-        }
-        .frame(width: 46, height: 46)
+    private var placeholder: some View {
+        Image(systemName: "person.fill")
+            .foregroundStyle(ShaudiTheme.lavenderText)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(ShaudiTheme.dashboardPlaceholder)
     }
 }

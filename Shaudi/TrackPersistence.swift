@@ -14,10 +14,10 @@ enum TrackPersistenceError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidVideoID: "Invalid video ID."
-        case .duplicatePlaylistMembership: "Song is already in this playlist."
-        case .missingSource: "No track information provided."
-        case .saveFailed(let error): "Failed to save: \(error.localizedDescription)"
+        case .invalidVideoID: "This song has no valid YouTube link."
+        case .duplicatePlaylistMembership: "This song is already in the playlist."
+        case .missingSource: "There is no song to save."
+        case .saveFailed(let error): "Couldn’t save. \(error.localizedDescription)"
         }
     }
 }

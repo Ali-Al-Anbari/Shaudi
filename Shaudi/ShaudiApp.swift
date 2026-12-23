@@ -49,44 +49,37 @@ struct ShaudiApp: App {
     }
 }
 
+/// The greeting: the name, and who it is for. It lies in the same night as every page, so it only has to fade away.
 private struct ShaudiLaunchView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHeartGlowing = false
 
     var body: some View {
-        ZStack {
-            ShaudiTheme.dashboardBackground.ignoresSafeArea()
+        VStack(spacing: 10) {
+            Text("Shaudi")
+                .font(ShaudiTheme.scriptFont(size: 96, relativeTo: .largeTitle))
+                .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
+                .shadow(color: ShaudiTheme.accent.opacity(0.5), radius: 18)
 
-            RadialGradient(
-                colors: [ShaudiTheme.lavender.opacity(0.36), .clear],
-                center: .center,
-                startRadius: 8,
-                endRadius: 260
-            )
-            .ignoresSafeArea()
+            Text("made with all my love, for you.")
+                .font(ShaudiTheme.scriptFont(size: 27, relativeTo: .title2))
+                .foregroundStyle(ShaudiTheme.lavenderText)
 
-            VStack(spacing: 14) {
-                Text("Shaudi")
-                    .font(ShaudiTheme.scriptFont(size: 58, relativeTo: .largeTitle))
-                    .foregroundStyle(.white)
-                    .shadow(color: ShaudiTheme.accent.opacity(0.62), radius: 16)
-
-                Text("made with all my love, for you.")
-                    .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .body))
-                    .foregroundStyle(.white.opacity(0.76))
-
-                Image(systemName: "heart.fill")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(ShaudiTheme.accent)
-                    .scaleEffect(isHeartGlowing ? 1.12 : 0.92)
-                    .opacity(isHeartGlowing ? 1 : 0.62)
-                    .shadow(color: ShaudiTheme.accent.opacity(0.8), radius: 10)
-                    .padding(.top, 6)
-            }
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 28)
+            Image(systemName: "heart.fill")
+                .font(.system(size: 20))
+                .foregroundStyle(ShaudiTheme.accentText)
+                .scaleEffect(isHeartGlowing ? 1.14 : 0.92)
+                .opacity(isHeartGlowing ? 1 : 0.62)
+                .padding(.top, 14)
         }
+        .multilineTextAlignment(.center)
+        .minimumScaleFactor(0.5)
+        .padding(.horizontal, ShaudiTheme.margin)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { PageBackground() }
         .onAppear {
-            withAnimation(.easeInOut(duration: 1.25).repeatForever(autoreverses: true)) {
+            // A heart that stands still is lit all the time.
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.75).repeatForever(autoreverses: true)) {
                 isHeartGlowing = true
             }
         }

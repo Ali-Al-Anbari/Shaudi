@@ -290,7 +290,7 @@ final class WrappedStatsTests: XCTestCase {
 
         let summary = WrappedStatsBuilder.build(
             entries: entries,
-            period: .thisYear,
+            period: .year(2026),
             now: localNow,
             calendar: localCalendar
         )
@@ -376,10 +376,44 @@ final class WrappedStatsTests: XCTestCase {
         XCTAssertEqual(first.topArtists, second.topArtists)
     }
 
+    func testTheYearThatEndedStaysOpenThroughJanuary() {
+        func latest(_ years: [Int], year: Int, month: Int) -> WrappedPeriod {
+            .latest(among: years, now: date(year: year, month: month, day: 2), calendar: calendar)
+        }
+        XCTAssertEqual(latest([2026], year: 2026, month: 12), .year(2026))
+        XCTAssertEqual(latest([2027, 2026], year: 2027, month: 1), .year(2026))
+        XCTAssertEqual(latest([2027, 2026], year: 2027, month: 2), .year(2027))
+        XCTAssertEqual(latest([], year: 2027, month: 1), .year(2027))
+    }
+
+    func testEveryDayAndMonthGetsItsOwnTimeAndSong() {
+        let entries = [
+            entry(artist: "A", title: "Long", listened: 200, startedAt: date(year: 2026, month: 2, day: 28)),
+            entry(artist: "B", title: "Short", listened: 90, startedAt: date(year: 2026, month: 2, day: 28)),
+            entry(artist: "B", title: "Short", listened: 90, startedAt: date(year: 2026, month: 2, day: 1)),
+            entry(artist: "B", title: "Short", listened: 90, startedAt: date(year: 2026, month: 2, day: 2)),
+            entry(artist: "C", title: "Old", listened: 500, startedAt: date(year: 2024, month: 7, day: 5))
+        ]
+
+        let year = build(entries)
+        XCTAssertEqual(year.rows.map(\.durations.count), [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31])
+        XCTAssertEqual(year.rows[1].durations[27], 290)
+        XCTAssertEqual(year.rows.flatMap(\.durations).reduce(0, +), year.totalListenedDuration)
+        XCTAssertEqual(year.longestDay?.duration, 290)
+        XCTAssertEqual(year.monthSongs.count, 12)
+        XCTAssertEqual(year.monthSongs[1]?.title, "Short", "270 seconds in three plays beat 200 in one")
+        XCTAssertNil(year.monthSongs[2])
+
+        let allTime = build(entries, period: .allTime)
+        XCTAssertEqual(allTime.rows.map(\.label), ["2024", "2026"])
+        XCTAssertEqual(allTime.rows[0].durations[6], 500)
+        XCTAssertTrue(allTime.monthSongs.isEmpty)
+    }
+
     private func build(
         _ entries: some Sequence<ListeningHistoryEntry>,
         tracks: [Track] = [],
-        period: WrappedPeriod = .thisYear
+        period: WrappedPeriod = .year(2026)
     ) -> WrappedSummary {
         WrappedStatsBuilder.build(
             entries: Array(entries),

@@ -79,4 +79,16 @@ enum MusicMetadataText {
         }
         return namedEntities[body.lowercased()]
     }
+
+    /// A title's name, and what follows it in brackets or after a bar: "(Live at Wembley)", "| Official Video". Nothing is
+    /// lost or changed; the name is only written larger than the rest.
+    nonisolated static func nameAndDetail(_ title: String) -> (name: String, detail: String?) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A bracket at the very start belongs to the name: "(I Can't Get No) Satisfaction".
+        guard let cut = trimmed.dropFirst().firstIndex(where: { "([|【｜".contains($0) }) else { return (trimmed, nil) }
+        let name = trimmed[..<cut].trimmingCharacters(in: CharacterSet(charactersIn: " -–—:"))
+        let detail = trimmed[cut...].drop { "|｜ ".contains($0) }.trimmingCharacters(in: .whitespaces)
+        guard name.contains(where: \.isLetter), !detail.isEmpty else { return (trimmed, nil) }
+        return (name, detail)
+    }
 }

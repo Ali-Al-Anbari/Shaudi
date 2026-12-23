@@ -38,6 +38,10 @@ nonisolated struct RadioSeed: Codable, Equatable, Identifiable, Sendable {
         SongNormalization.text(identity.artist) + "\u{1F}" + GraphTitle.key(identity.title)
     }
 
+    var artworkRequest: ArtworkLookupRequest {
+        ArtworkLookupRequest(artist: artist, title: title, videoID: videoID, fallbackThumbnailURL: artworkURL)
+    }
+
     /// What the engine reads: the song as a learned, trusted identity.
     @MainActor var recommendationSeed: RecommendationSeed {
         RecommendationSeed(

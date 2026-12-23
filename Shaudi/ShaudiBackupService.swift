@@ -127,9 +127,9 @@ final class ShaudiBackupService {
         destinationURL: URL? = nil
     ) async throws -> ShaudiBackupArchivePreview {
         guard !status.isBusy else {
-            throw ShaudiBackupArchiveError.restoreFailed("Another backup operation is already in progress.")
+            throw ShaudiBackupArchiveError.restoreFailed("Another backup is still running. Try again when it is done.")
         }
-        beginOperation("Creating backup…")
+        beginOperation("Backing up…")
         defer { endOperation() }
 
         let now = env.now()
@@ -195,7 +195,7 @@ final class ShaudiBackupService {
             let csvPreview = try ShaudiBackupImporter.preview(data: data)
             return .legacyCSV(csvPreview, sourceURL: url)
         } else {
-            throw ShaudiBackupArchiveError.unreadableFile("Unsupported file type '.\(ext)'. Choose a .shaudibackup or .csv file.")
+            throw ShaudiBackupArchiveError.unreadableFile("Choose a Shaudi backup or a CSV file.")
         }
     }
 
@@ -214,9 +214,9 @@ final class ShaudiBackupService {
         createSafetyBackup: Bool = true
     ) async throws -> ShaudiBackupRestoreResult {
         guard !status.isBusy else {
-            throw ShaudiBackupArchiveError.restoreFailed("Another backup operation is already in progress.")
+            throw ShaudiBackupArchiveError.restoreFailed("Another backup is still running. Try again when it is done.")
         }
-        beginOperation("Verifying backup…")
+        beginOperation("Checking the backup…")
         defer { endOperation() }
 
         let fm = FileManager.default
@@ -232,7 +232,7 @@ final class ShaudiBackupService {
         // 2. Automatic pre-restore safety backup (unless live store is completely empty).
         var safetyURL: URL?
         if createSafetyBackup, try await hasLiveUserDataToProtect(in: modelContext) {
-            status.activeOperationLabel = "Creating safety backup…"
+            status.activeOperationLabel = "Keeping a copy of what you have…"
             do {
                 safetyURL = try await createPreRestoreSafetyBackup(modelContext: modelContext)
             } catch {
@@ -241,7 +241,7 @@ final class ShaudiBackupService {
         }
 
         // 3. Apply merge or replace with full artwork & SwiftData rollback protection.
-        status.activeOperationLabel = mode == .replace ? "Replacing library data…" : "Merging backup data…"
+        status.activeOperationLabel = mode == .replace ? "Putting the backup in place…" : "Adding what is missing…"
         let result = try await applyExtractedSnapshot(
             extracted,
             mode: mode,
@@ -336,7 +336,7 @@ final class ShaudiBackupService {
             lastAutoCheckUptime = uptime
         }
 
-        beginOperation("Checking automatic backup…")
+        beginOperation("Backing up…")
         defer { endOperation() }
 
         do {
@@ -353,7 +353,7 @@ final class ShaudiBackupService {
 
             // Hash artwork, compute content fingerprint, and write + verify archive completely off @MainActor
             // so starting playback during a backup stays responsive.
-            status.activeOperationLabel = "Creating automatic backup…"
+            status.activeOperationLabel = "Backing up…"
             let builtFingerprint: String? = try await Task.detached(priority: .utility) {
                 let captured = try Self.finalizeCapturedLiveData(inputs)
                 if !force, let lastFingerprint, lastFingerprint == captured.fingerprint {
@@ -968,7 +968,8 @@ final class ShaudiBackupService {
         ) throws {
             let sourceFile = artworkStageDir.appendingPathComponent("\(asset.sha256).\(asset.ext)")
             guard fm.fileExists(atPath: sourceFile.path) else {
-                warnings.append("Missing artwork asset \(asset.sha256.prefix(8))…")
+                let warning = "Some pictures were missing in the backup"
+                if !warnings.contains(warning) { warnings.append(warning) }
                 return
             }
             if let obsoleteURL, obsoleteURL != targetURL {
@@ -1553,7 +1554,7 @@ final class ShaudiBackupService {
                 throw ShaudiBackupArchiveError.unreadableFile(coordinationError.localizedDescription)
             }
             guard let result else {
-                throw ShaudiBackupArchiveError.unreadableFile("Could not access the selected file.")
+                throw ShaudiBackupArchiveError.unreadableFile("Save it to Files, then choose it again.")
             }
             return try result.get()
         }.value

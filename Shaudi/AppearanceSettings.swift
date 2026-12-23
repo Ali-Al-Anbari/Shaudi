@@ -2,7 +2,9 @@ import Combine
 import SwiftUI
 import UIKit
 
-@MainActor
+/// Observable, so every view that uses one of the listener's fonts or colours through `ShaudiTheme` is redrawn when it
+/// changes, however small it is. `ObservableObject` only lets it travel as an environment object.
+@MainActor @Observable
 final class AppearanceSettings: ObservableObject {
     enum PrimaryFont: String, CaseIterable, Identifiable {
         case snellRoundhand = "Snell Roundhand"
@@ -20,6 +22,21 @@ final class AppearanceSettings: ObservableObject {
             case .georgia:
                 return "Georgia"
             }
+        }
+
+        /// The cut and size for Latin names. A script's hairlines vanish when it is small, so there it uses its
+        /// heavier cut. The sizes make the three fonts look equally large: Georgia's letters are a third taller.
+        func latin(size: CGFloat) -> (name: String, scale: CGFloat) {
+            switch self {
+            case .snellRoundhand: (size < 44 ? "SnellRoundhand-Bold" : fontName, 1)
+            case .baskerville: (size < 30 ? "Baskerville-SemiBold" : fontName, 0.9)
+            case .georgia: (fontName, 0.8)
+            }
+        }
+
+        /// None of the three has Arabic letters. Mishafi is written with a pen, like Snell Roundhand.
+        var arabic: (name: String, scale: CGFloat) {
+            self == .snellRoundhand ? ("DiwanMishafi", 1.25) : ("TimesNewRomanPSMT", 0.9)
         }
     }
 
@@ -40,6 +57,9 @@ final class AppearanceSettings: ObservableObject {
                 return "Georgia"
             }
         }
+
+        /// The letters of the other two are larger than those of Times New Roman, for which every size was chosen.
+        var scale: CGFloat { self == .timesNewRoman ? 1 : 0.93 }
     }
 
     static let shared = AppearanceSettings()
@@ -60,47 +80,55 @@ final class AppearanceSettings: ObservableObject {
     static let defaultPrimaryColor = Color(red: 0.62, green: 0.34, blue: 0.48)
     static let defaultSecondaryColor = Color(red: 0.58, green: 0.51, blue: 0.72)
 
-    @Published var primaryFont: PrimaryFont {
+    var primaryFont: PrimaryFont {
         didSet {
             defaults.set(primaryFont.rawValue, forKey: Keys.primaryFont)
         }
     }
 
-    @Published var secondaryFont: SecondaryFont {
+    var secondaryFont: SecondaryFont {
         didSet {
             defaults.set(secondaryFont.rawValue, forKey: Keys.secondaryFont)
         }
     }
 
-    @Published var primaryColor: Color {
+    var primaryColor: Color {
         didSet {
             save(primaryColor, forKey: Keys.primaryColor)
+            primaryTextColor = ShaudiTheme.legible(primaryColor)
+            onPrimaryColor = ShaudiTheme.contrasting(primaryColor)
         }
     }
 
-    @Published var secondaryColor: Color {
+    var secondaryColor: Color {
         didSet {
             save(secondaryColor, forKey: Keys.secondaryColor)
+            secondaryTextColor = ShaudiTheme.legible(secondaryColor)
         }
     }
 
-    @Published var loveLettersEnabled: Bool {
+    /// The two colours as readable text, and the text that reads on the first one. Worked out once per change.
+    private(set) var primaryTextColor: Color
+    private(set) var onPrimaryColor: Color
+    private(set) var secondaryTextColor: Color
+
+    var loveLettersEnabled: Bool {
         didSet {
             defaults.set(loveLettersEnabled, forKey: Keys.loveLettersEnabled)
         }
     }
 
-    @Published var shuffleEnabled: Bool {
+    var shuffleEnabled: Bool {
         didSet { defaults.set(shuffleEnabled, forKey: Keys.shuffleEnabled) }
     }
 
-    @Published var repeatMode = "off" {
+    var repeatMode = "off" {
         didSet { defaults.set(repeatMode, forKey: Keys.repeatMode) }
     }
 
-    @Published private(set) var bannerRevision = UUID()
+    private(set) var bannerRevision = UUID()
 
-    private let defaults: UserDefaults
+    @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -110,19 +138,35 @@ final class AppearanceSettings: ObservableObject {
         secondaryFont = SecondaryFont(
             rawValue: defaults.string(forKey: Keys.secondaryFont) ?? ""
         ) ?? .timesNewRoman
-        primaryColor = Self.loadColor(
+        let primary = Self.loadColor(
             forKey: Keys.primaryColor,
             defaultValue: Self.defaultPrimaryColor,
             defaults: defaults
         )
-        secondaryColor = Self.loadColor(
+        let secondary = Self.loadColor(
             forKey: Keys.secondaryColor,
             defaultValue: Self.defaultSecondaryColor,
             defaults: defaults
         )
+        primaryColor = primary
+        secondaryColor = secondary
+        primaryTextColor = ShaudiTheme.legible(primary)
+        onPrimaryColor = ShaudiTheme.contrasting(primary)
+        secondaryTextColor = ShaudiTheme.legible(secondary)
         loveLettersEnabled = defaults.object(forKey: Keys.loveLettersEnabled) as? Bool ?? true
         shuffleEnabled = defaults.object(forKey: Keys.shuffleEnabled) as? Bool ?? false
         repeatMode = defaults.string(forKey: Keys.repeatMode) ?? "off"
+    }
+
+    /// Whether fonts and colours are the ones the app came with. Only the picker's rounding may differ.
+    var isOriginal: Bool {
+        primaryFont == .snellRoundhand && secondaryFont == .timesNewRoman
+            && Self.isSame(primaryColor, Self.defaultPrimaryColor) && Self.isSame(secondaryColor, Self.defaultSecondaryColor)
+    }
+
+    private static func isSame(_ first: Color, _ second: Color) -> Bool {
+        let (a, b) = (first.resolve(in: EnvironmentValues()), second.resolve(in: EnvironmentValues()))
+        return abs(a.red - b.red) < 0.004 && abs(a.green - b.green) < 0.004 && abs(a.blue - b.blue) < 0.004
     }
 
     func restoreDefaults() {

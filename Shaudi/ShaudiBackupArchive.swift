@@ -153,20 +153,16 @@ nonisolated enum ShaudiBackupArchiveError: LocalizedError, Equatable, Sendable {
 
     var errorDescription: String? {
         switch self {
-        case .unreadableFile(let msg): return "Could not open the backup file: \(msg)"
-        case .unsupportedFormatVersion(let v): return "This backup uses format version \(v), which requires a newer version of Shaudi."
-        case .unsupportedSchemaVersion(let v): return "This backup uses data schema version \(v), which requires a newer version of Shaudi."
-        case .malformedArchive(let msg): return "The backup archive is damaged or incomplete (\(msg))."
-        case .unsafeEntryPath(let path): return "The backup archive contains an unsafe path (\(path)) and was rejected."
-        case .sizeLimitExceeded(let msg): return "The backup archive exceeds safety size limits (\(msg))."
-        case .checksumMismatch(let path): return "Integrity check failed for \(path). The backup file may be corrupted."
-        case .missingExpectedEntry(let path): return "The backup archive is missing required data (\(path))."
-        case .unexpectedEntry(let path): return "The backup archive contains an unexpected entry (\(path))."
-        case .compressionFailed: return "Failed to compress backup data."
-        case .decompressionFailed: return "Failed to decompress backup data."
-        case .safetyBackupFailed(let msg): return "Could not create a pre-restore safety backup: \(msg)"
-        case .restoreFailed(let msg): return "Restore failed and your previous data was kept intact: \(msg)"
-        case .destinationUnavailable(let msg): return "Backup folder is unavailable: \(msg)"
+        case .unreadableFile(let msg): "Shaudi can’t open this file. \(msg)"
+        case .unsupportedFormatVersion, .unsupportedSchemaVersion: "This backup comes from a newer Shaudi. Update the app, then try again."
+        case .sizeLimitExceeded: "This is more than fits into one Shaudi backup."
+        case .compressionFailed: "The backup couldn’t be written. Free up some space on this iPhone, then try again."
+        case .safetyBackupFailed(let msg): "Shaudi couldn’t keep a copy of what you have now, so it stopped. \(msg)"
+        case .restoreFailed(let msg): msg
+        case .destinationUnavailable: "Shaudi can’t save in that folder. Choose another one."
+        // Which part is damaged helps nobody but a developer; the case itself still carries it.
+        case .malformedArchive, .unsafeEntryPath, .checksumMismatch, .missingExpectedEntry, .unexpectedEntry, .decompressionFailed:
+            "This backup is damaged. Try an earlier one."
         }
     }
 }
@@ -687,7 +683,7 @@ nonisolated enum ShaudiBackupArchive {
             throw ShaudiBackupArchiveError.unreadableFile(error.localizedDescription)
         }
         guard values.isRegularFile != false else {
-            throw ShaudiBackupArchiveError.unreadableFile("not a regular file")
+            throw ShaudiBackupArchiveError.unreadableFile("It isn’t a backup file.")
         }
         let size = Int64(values.fileSize ?? 0)
         guard size >= 512 else {

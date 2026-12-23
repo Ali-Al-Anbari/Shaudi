@@ -5,8 +5,8 @@
 
 import SwiftUI
 
-// The controls for a station or for the Radio defaults: presets, four everyday sliders, and everything else
-// folded under "Advanced Options". The same view serves both, so they can never drift apart.
+// The controls for a station or for the Radio defaults: the dial, and folded under it every number the dial turns at once.
+// The same view serves both, so they can never drift apart.
 
 /// What the device can do right now, so a control can say so quietly instead of silently doing nothing.
 struct RadioAvailability: Equatable, Sendable {
@@ -28,10 +28,9 @@ private enum RadioWords {
     static func discovery(_ v: Double) -> String { pick(v, ["Familiar names", "Mostly known", "A mix", "Newer names", "Deep cuts"]) }
     static func variety(_ v: Double) -> String { pick(v, ["Tight", "Cohesive", "Varied", "Wide", "Always fresh"]) }
     static func seedArtists(_ v: Double) -> String {
-        let percent = "\(Int((v * 100).rounded()))%"
-        if v < 0.005 { return percent + " · Never" }
-        if v >= 0.995 { return percent + " · Only them" }
-        return percent + " · " + pick(v, ["Other artists", "Mostly others", "Balanced", "More of them", "Mostly them"])
+        let words = v < 0.005 ? "never" : v >= 0.995 ? "only them"
+            : pick(v, ["other artists", "mostly others", "balanced", "more of them", "mostly them"])
+        return "\(Int((v * 100).rounded()))%, \(words)"
     }
     static func influence(_ v: Double) -> String { v < 0.03 ? "Off" : pick(v, ["Light", "Light", "Standard", "Strong", "Maximum"]) }
     private static func pick(_ v: Double, _ words: [String]) -> String { words[min(words.count - 1, Int(max(0, min(v, 0.999)) * Double(words.count)))] }
@@ -39,203 +38,176 @@ private enum RadioWords {
 
 struct RadioTuningControls: View {
     @Binding var tuning: RadioTuning
-    var availability: RadioAvailability
+    var availability = RadioAvailability()
     /// Shown under Seed artists, e.g. when a 100% station has played everything its artists offer.
     var seedArtistNote: String?
-    /// Called with the preset name when a preset is chosen, for haptics and the caller's own bookkeeping.
-    var onPreset: ((RadioPreset) -> Void)?
+    /// See `RadioDial`.
+    var isLit = true
+    var starts = 0
 
+    /// What the controls show. The station hears of a change a quarter of a second after the last one, so turning the dial
+    /// does not save the stations and redraw every page with each step.
+    @State private var draft: RadioTuning
+    @State private var showsFineTuning: Bool
     @State private var showsAdvanced: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    init(tuning: Binding<RadioTuning>, availability: RadioAvailability = RadioAvailability(), seedArtistNote: String? = nil, startsExpanded: Bool = false, onPreset: ((RadioPreset) -> Void)? = nil) {
+    init(tuning: Binding<RadioTuning>, availability: RadioAvailability = RadioAvailability(), seedArtistNote: String? = nil,
+         isLit: Bool = true, starts: Int = 0, startsExpanded: Bool = false) {
         _tuning = tuning
         self.availability = availability
-        self.onPreset = onPreset
         self.seedArtistNote = seedArtistNote
+        self.isLit = isLit
+        self.starts = starts
+        _draft = State(initialValue: tuning.wrappedValue)
+        _showsFineTuning = State(initialValue: startsExpanded)
         _showsAdvanced = State(initialValue: startsExpanded)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 26) {
-            presets
-            VStack(spacing: 22) {
-                slider("Stay close to the song", hint: "How tightly each pick follows the song this began with.",
-                       value: $tuning.closeness, word: RadioWords.closeness(tuning.closeness))
-                slider("Your taste", hint: "How much your own listening shapes what plays.",
-                       value: $tuning.personalTaste, word: RadioWords.taste(tuning.personalTaste))
-                slider("New discoveries", hint: "Lesser-known artists, further from the obvious.",
-                       value: $tuning.discovery, word: RadioWords.discovery(tuning.discovery))
-                slider("Variety", hint: "How often the same artist or sound may come back.",
-                       value: $tuning.variety, word: RadioWords.variety(tuning.variety))
-                slider("Seed artists", hint: "Lower steers toward other artists; higher plays more of the artists this station began with.",
-                       value: $tuning.seedArtistPreference, word: RadioWords.seedArtists(tuning.seedArtistPreference),
-                       note: seedArtistNote)
+        VStack(alignment: .leading, spacing: 0) {
+            RadioDial(tuning: $draft, isLit: isLit, starts: starts)
+            description
+            // Says why the station finds nothing new, so it must not wait inside a closed fold.
+            if let seedArtistNote {
+                Text(seedArtistNote)
+                    .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
+                    .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 8)
             }
-            advanced
+            DisclosureGroup("Fine tuning", isExpanded: $showsFineTuning) { fineTuning }
+            DisclosureGroup("Advanced options", isExpanded: $showsAdvanced) { advanced }
         }
+        .disclosureGroupStyle(FoldStyle())
+        .onChange(of: tuning) { _, new in draft = new }
+        .task(id: draft) {
+            guard draft != tuning else { return }
+            try? await Task.sleep(for: .milliseconds(250))
+            if !Task.isCancelled { tuning = draft }
+        }
+        .onDisappear { if draft != tuning { tuning = draft } }
     }
 
-    // MARK: Presets
-
-    private var presets: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
-                ForEach(RadioPreset.allCases) { preset in
-                    presetChip(preset)
+    private var description: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(draft.dialDescription)
+                .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
+                .fixedSize(horizontal: false, vertical: true)
+            if !draft.isOnDial {
+                Button("Back to \(draft.preset.title)") {
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.8)) { draft = draft.applying(draft.preset) }
                 }
+                .buttonStyle(HeadingButtonStyle())
             }
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if tuning.matchesPreset {
-                    Text(tuning.preset.tagline)
-                } else {
-                    Text("Adjusted from \(tuning.preset.title).")
-                    Button("Reset") { choose(tuning.preset) }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(ShaudiTheme.accent)
-                        .frame(minHeight: 44)
-                        .accessibilityLabel("Reset to \(tuning.preset.title)")
-                }
-            }
-            .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
-            .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-            .fixedSize(horizontal: false, vertical: true)
-            .animation(nil, value: tuning.preset)
         }
-    }
-
-    private func presetChip(_ preset: RadioPreset) -> some View {
-        let selected = tuning.preset == preset
-        return Button { choose(preset) } label: {
-            HStack(spacing: 8) {
-                Image(systemName: preset.symbol).font(.system(size: 15, weight: .semibold))
-                Text(preset.title).font(ShaudiTheme.bodyFont(size: 17, relativeTo: .headline).weight(.semibold))
-                    .lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .frame(maxWidth: .infinity, minHeight: 50)
-            .foregroundStyle(selected ? Color.black : Color.white.opacity(0.86))
-            .background {
-                Capsule().fill(selected ? ShaudiTheme.accent : ShaudiTheme.dashboardCard)
-            }
-            .overlay {
-                if selected && !tuning.matchesPreset {
-                    Capsule().strokeBorder(.black.opacity(0.35), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3])).padding(3)
-                }
-            }
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .sensoryFeedback(.selection, trigger: selected)
-        .accessibilityLabel(preset.title)
-        .accessibilityHint(preset.tagline)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private func choose(_ preset: RadioPreset) {
-        withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.82)) {
-            tuning = tuning.applying(preset)
-        }
-        onPreset?(preset)
+        .font(ShaudiTheme.bodyFont(size: 17, relativeTo: .body))
+        .frame(minHeight: 44)
+        .padding(.top, 4)
+        .animation(nil, value: draft)
     }
 
     // MARK: Sliders
 
-    private func slider(_ title: String, hint: String, value: Binding<Double>, word: String, note: String? = nil, dimmed: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(title).font(ShaudiTheme.bodyFont(size: 18, relativeTo: .headline))
-                    .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
-                Spacer(minLength: 12)
-                Text(word)
-                    .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .subheadline))
-                    .foregroundStyle(ShaudiTheme.accent)
-                    .contentTransition(.opacity)
-                    .animation(.easeOut(duration: 0.15), value: word)
+    private var fineTuning: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            slider("Stay close to the song", hint: "How tightly each pick follows the song this began with.",
+                   value: $draft.closeness, word: RadioWords.closeness)
+            slider("Your taste", hint: "How much your own listening shapes what plays.",
+                   value: $draft.personalTaste, word: RadioWords.taste)
+            slider("New discoveries", hint: "Lesser-known artists, further from the obvious.",
+                   value: $draft.discovery, word: RadioWords.discovery)
+            slider("Variety", hint: "How often the same artist or sound may come back.",
+                   value: $draft.variety, word: RadioWords.variety)
+            slider("Seed artists", hint: "Lower steers toward other artists; higher plays more of the artists this station began with.",
+                   value: $draft.seedArtistPreference, word: RadioWords.seedArtists)
+        }
+        .padding(.vertical, 12)
+    }
+
+    private var advanced: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            Text("How much each source counts. Standard is what Shaudi was tuned with; Off leaves a source out.")
+                .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
+                .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+            slider("Songs people play together", hint: "Recordings listeners hear around this song.",
+                   value: $draft.songInfluence, word: RadioWords.influence,
+                   note: availability.songGraph ? nil : "Still preparing on this device. Radio uses its other sources meanwhile.",
+                   isAvailable: availability.songGraph)
+            slider("Artists listeners share", hint: "Artists the same listeners follow.",
+                   value: $draft.artistInfluence, word: RadioWords.influence,
+                   note: availability.artistModel ? nil : "Still preparing on this device. Radio uses its other sources meanwhile.",
+                   isAvailable: availability.artistModel)
+            slider("Sound and feel", hint: "Energy, mood, rhythm and texture.",
+                   value: $draft.acousticInfluence, word: RadioWords.influence,
+                   note: availability.acoustic ? nil : "Paused for now. It resumes by itself when the connection allows.",
+                   isAvailable: availability.acoustic)
+            toggle("Adaptive steering", hint: "Skips and replays nudge what comes next.", isOn: $draft.adaptiveSteering)
+            toggle("Learn from this station", hint: "What you play here can shape your taste profile. Your history is kept either way.",
+                   isOn: $draft.learnFromStation)
+        }
+        .padding(.vertical, 12)
+    }
+
+    private func slider(
+        _ title: String, hint: String, value: Binding<Double>, word: (Double) -> String, note: String? = nil, isAvailable: Bool = true
+    ) -> some View {
+        let word = word(value.wrappedValue)
+        return VStack(alignment: .leading, spacing: 2) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    sliderTitle(title)
+                    Spacer(minLength: 0)
+                    sliderWord(word)
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    sliderTitle(title)
+                    sliderWord(word)
+                }
             }
             Slider(value: value, in: 0...1)
-                .tint(ShaudiTheme.accent)
+                .tint(ShaudiTheme.accentText)
                 .frame(minHeight: 44)
                 .sensoryFeedback(.selection, trigger: Int((value.wrappedValue * 10).rounded()))
                 .accessibilityLabel(title)
                 .accessibilityValue(word)
             Text(hint)
-                .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote))
+                .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
                 .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                .fixedSize(horizontal: false, vertical: true)
             if let note {
                 Label(note, systemImage: "info.circle")
-                    .font(ShaudiTheme.bodyFont(size: 13, relativeTo: .footnote))
-                    .foregroundStyle(ShaudiTheme.lavender.opacity(0.9))
-                    .padding(.top, 1)
+                    .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
+                    .foregroundStyle(ShaudiTheme.lavenderText)
+                    .padding(.top, 2)
             }
         }
-        .opacity(dimmed ? 0.62 : 1)
+        .opacity(isAvailable ? 1 : 0.62)
     }
 
-    // MARK: Advanced
+    private func sliderTitle(_ title: String) -> some View {
+        Text(title)
+            .font(ShaudiTheme.bodyFont(size: 18, relativeTo: .headline))
+            .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
+    }
 
-    private var advanced: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                withAnimation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.88)) { showsAdvanced.toggle() }
-            } label: {
-                HStack {
-                    Text("Advanced Options")
-                        .font(ShaudiTheme.bodyFont(size: 18, relativeTo: .headline).weight(.semibold))
-                        .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
-                    Spacer()
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(ShaudiTheme.accent)
-                        .rotationEffect(.degrees(showsAdvanced ? 180 : 0))
-                }
-                .frame(minHeight: 52)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(showsAdvanced ? "Expanded" : "Collapsed")
-            .accessibilityHint("Shows how much each source of recommendations counts")
-
-            if showsAdvanced {
-                VStack(alignment: .leading, spacing: 22) {
-                    Text("How much each source counts. Standard is what Shaudi was tuned with; Off leaves a source out.")
-                        .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote))
-                        .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-                    slider("Songs people play together", hint: "Recordings listeners hear around this song.",
-                           value: $tuning.songInfluence, word: RadioWords.influence(tuning.songInfluence),
-                           note: availability.songGraph ? nil : "Still preparing on this device. Radio uses its other sources meanwhile.",
-                           dimmed: !availability.songGraph)
-                    slider("Artists listeners share", hint: "Artists the same listeners follow.",
-                           value: $tuning.artistInfluence, word: RadioWords.influence(tuning.artistInfluence),
-                           note: availability.artistModel ? nil : "Still preparing on this device. Radio uses its other sources meanwhile.",
-                           dimmed: !availability.artistModel)
-                    slider("Sound and feel", hint: "Energy, mood, rhythm and texture.",
-                           value: $tuning.acousticInfluence, word: RadioWords.influence(tuning.acousticInfluence),
-                           note: availability.acoustic ? nil : "Paused for now. It resumes by itself when the connection allows.",
-                           dimmed: !availability.acoustic)
-                    toggle("Adaptive steering", hint: "Skips and replays nudge what comes next.", isOn: $tuning.adaptiveSteering)
-                    toggle("Learn from this station", hint: "What you play here can shape your taste profile. Your history is kept either way.", isOn: $tuning.learnFromStation)
-                }
-                .padding(.top, 6)
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 4)
-        .background(ShaudiTheme.dashboardCard.opacity(0.7), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .padding(.bottom, showsAdvanced ? 0 : 0)
+    private func sliderWord(_ word: String) -> some View {
+        Text(word)
+            .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .subheadline))
+            .foregroundStyle(ShaudiTheme.accentText)
+            .accessibilityHidden(true)
     }
 
     private func toggle(_ title: String, hint: String, isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(ShaudiTheme.bodyFont(size: 18, relativeTo: .headline)).foregroundStyle(ShaudiTheme.dashboardPrimaryText)
-                Text(hint).font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote)).foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+            VStack(alignment: .leading, spacing: 2) {
+                sliderTitle(title)
+                Text(hint)
+                    .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
+                    .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
             }
         }
         .tint(ShaudiTheme.accent)
-        .frame(minHeight: 52)
-        .padding(.bottom, 8)
         .sensoryFeedback(.selection, trigger: isOn.wrappedValue)
     }
 }

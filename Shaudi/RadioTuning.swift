@@ -8,7 +8,7 @@ import Foundation
 // What a listener can ask of a Radio station, and how each request changes ranking.
 //
 // Seven numbers in 0...1 and two switches. Four are everyday controls (closeness, personal taste, discovery,
-// variety); three are per-source influences (song graph, artist model, acoustic) that live under "Advanced Options".
+// variety); three are per-source influences (song graph, artist model, acoustic) that live under "Advanced options".
 // 0.5 on an influence is the weight the engine was validated with, 0 turns the source off, 1 doubles it.
 // Every number reaches ranking through `RadioRankingProfile`, which is pure and tested, so a control that does
 // nothing cannot ship unnoticed.
@@ -61,6 +61,11 @@ nonisolated enum RadioPreset: String, Codable, CaseIterable, Sendable, Identifia
                         songInfluence: 0.40, artistInfluence: 0.80, acousticInfluence: 0.40)
         }
     }
+}
+
+extension RadioPreset {
+    /// The presets as they lie on the dial, from familiar to adventurous.
+    nonisolated static let onDial = allCases.sorted { $0.tuning.dialPosition < $1.tuning.dialPosition }
 }
 
 nonisolated struct RadioTuning: Codable, Equatable, Sendable {
@@ -128,14 +133,17 @@ nonisolated struct RadioTuning: Codable, Equatable, Sendable {
         return copy
     }
 
-    /// True when the numbers still match the preset they started from.
-    var matchesPreset: Bool {
-        let base = preset.tuning
-        let pairs = [(closeness, base.closeness), (personalTaste, base.personalTaste), (discovery, base.discovery),
-                     (variety, base.variety), (songInfluence, base.songInfluence),
-                     (artistInfluence, base.artistInfluence), (acousticInfluence, base.acousticInfluence)]
-        return pairs.allSatisfy { abs($0 - $1) < 0.005 }
+    /// The numbers a preset sets.
+    private static var presetNumbers: [WritableKeyPath<RadioTuning, Double>] {
+        [\.closeness, \.personalTaste, \.discovery, \.variety, \.songInfluence, \.artistInfluence, \.acousticInfluence]
     }
+
+    private func hasNumbers(of other: RadioTuning) -> Bool {
+        Self.presetNumbers.allSatisfy { abs(self[keyPath: $0] - other[keyPath: $0]) < 0.005 }
+    }
+
+    /// True when the numbers still match the preset they started from.
+    var matchesPreset: Bool { hasNumbers(of: preset.tuning) }
 
     /// Applies a preset's sliders and keeps the two switches the listener chose.
     func applying(_ preset: RadioPreset) -> RadioTuning {
@@ -144,6 +152,49 @@ nonisolated struct RadioTuning: Codable, Equatable, Sendable {
         next.learnFromStation = learnFromStation
         next.seedArtistPreference = seedArtistPreference
         return next
+    }
+
+    // MARK: The dial
+
+    /// Where the needle stands between familiar (0) and adventurous (1): mostly how new the artists are, a little how far
+    /// the station may wander.
+    var dialPosition: Double { min(1, max(0, 0.6 * discovery + 0.4 * (1 - closeness))) }
+
+    /// The needle put at `position`. Every number lies between those of the two presets beside it, so the needle stays
+    /// exactly where it was put. The switches and the seed artists stay as they are, as with a preset.
+    func turned(to position: Double) -> RadioTuning {
+        // Beyond the outermost presets the dial goes on to its very ends.
+        var familiar = RadioPreset.sameVibe.tuning, adventurous = RadioPreset.discovery.tuning
+        (familiar.closeness, familiar.discovery) = (1, 0)
+        (adventurous.closeness, adventurous.discovery) = (0, 1)
+        let stops = [familiar] + RadioPreset.onDial.map(\.tuning) + [adventurous]
+
+        let x = min(1, max(0, position))
+        let next = max(1, stops.firstIndex { $0.dialPosition >= x } ?? stops.count - 1)
+        let (lower, upper) = (stops[next - 1], stops[next])
+        let share = (x - lower.dialPosition) / (upper.dialPosition - lower.dialPosition)
+        var turned = applying(share < 0.5 ? lower.preset : upper.preset)
+        for number in Self.presetNumbers {
+            turned[keyPath: number] = lower[keyPath: number] + share * (upper[keyPath: number] - lower[keyPath: number])
+        }
+        return turned
+    }
+
+    /// False once a single slider has been moved away from what the dial would set.
+    var isOnDial: Bool { hasNumbers(of: turned(to: dialPosition)) }
+
+    /// What the needle says, for people.
+    var dialDescription: String {
+        if matchesPreset { return preset.tagline }
+        guard isOnDial else { return "Set by hand." }
+        let lower = RadioPreset.onDial.last { $0.tuning.dialPosition < dialPosition }
+        let upper = RadioPreset.onDial.first { $0.tuning.dialPosition > dialPosition }
+        return switch (lower, upper) {
+        case (let lower?, let upper?): "Between \(lower.title) and \(upper.title)."
+        case (nil, let upper?): "Closer still than \(upper.title)."
+        case (let lower?, nil): "Further out than \(lower.title)."
+        case (nil, nil): preset.tagline
+        }
     }
 
     /// The station keeps every pick tied to its own song, not to whatever played last.

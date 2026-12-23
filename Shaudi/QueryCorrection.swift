@@ -135,16 +135,12 @@ struct SearchCorrectionNotice: View {
     let searchOriginal: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 0) {
             Text("Showing results for \(Text(correction.corrected).fontWeight(.semibold).foregroundStyle(ShaudiTheme.dashboardPrimaryText))")
-                .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote))
+                .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .subheadline))
                 .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-            Button(action: searchOriginal) {
-                Text("Search instead for “\(correction.original)”")
-                    .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote).weight(.semibold))
-                    .foregroundStyle(ShaudiTheme.accent)
-            }
-            .buttonStyle(.plain)
+            Button("Search for “\(correction.original)” instead", action: searchOriginal)
+                .buttonStyle(HeadingButtonStyle())
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)

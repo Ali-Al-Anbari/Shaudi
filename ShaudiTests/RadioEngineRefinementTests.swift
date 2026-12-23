@@ -276,12 +276,12 @@ final class RadioChipLegibilityTests: XCTestCase {
     func testEveryAccentReachesFourAndAHalfToOneOnTheBar() {
         let accents: [Color] = [Color(red: 0.56, green: 0.30, blue: 0.48), .blue, Color(red: 0.2, green: 0.1, blue: 0.4), .red, .purple, .gray, .black]
         for accent in accents {
-            let ratio = (luminance(RadioStationChip.legible(accent)) + 0.05) / (0.02 + 0.05)
+            let ratio = (luminance(ShaudiTheme.legible(accent)) + 0.05) / (0.02 + 0.05)
             XCTAssertGreaterThanOrEqual(ratio, 4.4, "\(accent)")
         }
     }
 
     func testABrightAccentIsLeftAlone() {
-        XCTAssertEqual(luminance(RadioStationChip.legible(.yellow)), luminance(.yellow), accuracy: 0.001)
+        XCTAssertEqual(luminance(ShaudiTheme.legible(.yellow)), luminance(.yellow), accuracy: 0.001)
     }
 }

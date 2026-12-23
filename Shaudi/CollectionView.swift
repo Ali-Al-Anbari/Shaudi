@@ -26,6 +26,17 @@ struct CollectionView: View {
             }
         }
 
+        /// How the order reads after a number of songs.
+        var phrase: String {
+            switch self {
+            case .mostPlayed: "most played first"
+            case .mostListened: "most listened first"
+            case .recentlyPlayed: "last played first"
+            case .dateAdded: "newest first"
+            case .alphabetical: "from A to Z"
+            }
+        }
+
         init?(rawValue: String) {
             switch rawValue {
             case "mostPlayed", "Most Played":
@@ -50,6 +61,15 @@ struct CollectionView: View {
         case neverPlayed = "Never Played"
 
         var id: Self { self }
+
+        func phrase(count: Int) -> String {
+            let songs = count == 1 ? "1 song" : "\(count) songs"
+            return switch self {
+            case .allSongs: songs
+            case .played: "\(songs) you have played"
+            case .neverPlayed: "\(songs) you haven’t played yet"
+            }
+        }
     }
 
     @Environment(\.modelContext) private var modelContext
@@ -58,305 +78,173 @@ struct CollectionView: View {
 
     @Query(sort: \Track.dateAdded, order: .reverse)
     private var tracks: [Track]
+    @Query(sort: \Playlist.dateCreated, order: .reverse)
+    private var playlists: [Playlist]
 
-    @State private var isSelectingTracks = false
-    @State private var selectedTrackIDs: Set<PersistentIdentifier> = []
+    @StateObject private var search = LocalSearchModel()
+    @State private var router = SongRouter()
+    @State private var isSelecting = false
+    @State private var selection: Set<PersistentIdentifier> = []
     @State private var isShowingDeleteConfirmation = false
-    @State private var infoTrack: Track?
-    @State private var editingTrack: Track?
-    @State private var trimmingTrack: Track?
-    @State private var playlistTrack: Track?
-    @State private var searchText: String
-    @StateObject private var songSearch = LocalSearchModel()
-    @Query(sort: \Playlist.dateCreated, order: .reverse) private var playlists: [Playlist]
     @AppStorage("shaudi.collection.sortOption") private var sortOption: SortOption = .mostPlayed
     @State private var filterOption: FilterOption = .allSongs
+    /// So a search that was emptied stays empty after a visit to a song's page.
+    @State private var hasAppeared = false
+    private let initialSearch: String
 
     init(initialSearch: String = "") {
-        _searchText = State(initialValue: initialSearch)
+        self.initialSearch = initialSearch
     }
 
-    private var displayedTracks: [Track] {
-        // Typo-tolerant ranked matches from the shared search; until its first answer, nothing is hidden.
-        let scores = searchIsFiltering ? songSearch.songScores : nil
-        let filteredTracks = tracks.filter { track in
-            matchesFilter(track) && (scores.map { $0[track.persistentModelID] != nil } ?? true)
-        }
-        let sorted = sortedTracks(filteredTracks, by: sortOption)
-        guard let scores else { return sorted }
-        // Exact and prefix matches come first, each group in the chosen sort order.
-        let strong = sorted.filter { (scores[$0.persistentModelID] ?? 0) >= 85 }
-        return strong + sorted.filter { (scores[$0.persistentModelID] ?? 0) < 85 }
-    }
-
-    private var searchIsFiltering: Bool {
-        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !songSearch.resultsQuery.isEmpty
-    }
-
-    private func updateSearch() {
-        songSearch.query = searchText
-        guard songSearch.isActive else { songSearch.run(); return }
-        LocalSearchIndexCache.shared.update(tracks: tracks, playlists: playlists, stations: RadioStationStore.shared.stations)
-        songSearch.run()
+    /// The collection as sorted and filtered. Searching narrows what is shown, but playback goes on through all of this.
+    private var arrangedTracks: [Track] {
+        sortedTracks(tracks.filter(matchesFilter), by: sortOption)
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                header
-                searchField
-                collectionControls
-
-                if tracks.isEmpty {
-                    ContentUnavailableView(
-                        "Your Library Is Quiet",
-                        systemImage: "music.note.list",
-                        description: Text("Add a track to start your collection.")
-                    )
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 24)
-                } else if displayedTracks.isEmpty {
-                    ContentUnavailableView(
-                        "No Matching Songs",
-                        systemImage: "magnifyingglass",
-                        description: Text("Try a different search, filter, or sort option.")
-                    )
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 24)
-                } else {
-                    LazyVStack(spacing: 10) {
-                        ForEach(Array(displayedTracks.enumerated()), id: \.element.id) { index, track in
-                            trackRow(track)
-                                .preResolvesWhileVisible(track.youtubeVideoID, order: index, in: viewport)
-                        }
+        let arranged = arrangedTracks
+        let shown = search.matching(arranged)
+        List {
+            PageTitle(title: "My Collection") {
+                if !tracks.isEmpty {
+                    Button(isSelecting ? "Done" : "Select") {
+                        withAnimation(.easeOut(duration: 0.18)) { isSelecting.toggle() }
+                        selection.removeAll()
                     }
+                    .buttonStyle(HeadingButtonStyle())
                 }
             }
-            .padding()
+            .pageRow(bottom: 6)
+
+            LibrarySearchField(model: search, prompt: "Title or artist")
+                .pageRow(bottom: 4)
+
+            if tracks.isEmpty {
+                QuietNote(
+                    systemImage: "music.note", title: "Your Library is empty",
+                    message: "Songs you save from Search are collected here."
+                )
+                .pageRow()
+            } else {
+                // Stays when nothing is found: a filter may be what hides the song.
+                arrangement(count: search.isActive ? shown.count : arranged.count)
+                    .pageRow(bottom: 4)
+
+                if shown.isEmpty {
+                    QuietNote(
+                        systemImage: "magnifyingglass",
+                        title: search.isActive ? "Nothing here matches “\(search.trimmed)”" : "No songs to show",
+                        message: search.isActive ? "Try another title or artist." : "Another choice above brings them back."
+                    )
+                    .pageRow()
+                }
+
+                ForEach(Array(shown.enumerated()), id: \.element.id) { index, track in
+                    SongRow(
+                        track: track, router: router, origin: .library, queue: { arrangedTracks },
+                        note: note(for: track), selection: isSelecting ? $selection : nil
+                    )
+                    .preResolvesWhileVisible(track.youtubeVideoID, order: index, in: viewport)
+                    .pageRow()
+                }
+            }
         }
+        .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 1)
         .scrollIndicators(.hidden)
-        .background(ShaudiTheme.dashboardBackground)
-        .onAppear { viewport.attach(playbackManager); updateSearch() }
-        .onChange(of: searchText) { updateSearch() }
-        .onChange(of: tracks.count) { updateSearch() }
-        .scrollDismissesKeyboard(.interactively)
+        .scrollDismissesKeyboard(.immediately)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if isSelecting {
+                BottomAction(ground: ShaudiTheme.dashboardBackground) {
+                    Button(deleteTitle) { isShowingDeleteConfirmation = true }
+                        .buttonStyle(MainButtonStyle())
+                        .disabled(selection.isEmpty)
+                }
+                .transition(.opacity)
+            }
+        }
+        .pageRoom()
+        .onAppear {
+            viewport.attach(playbackManager)
+            if !hasAppeared { search.query = initialSearch }
+            hasAppeared = true
+            updateSearchIndex()
+            search.run()
+        }
+        .onChange(of: search.isActive) { updateSearchIndex() }
+        .onChange(of: tracks.count) { updateSearchIndex() }
         .onDisappear { viewport.reset() }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(isPresented: Binding(
-            get: { infoTrack != nil },
-            set: { if !$0 { infoTrack = nil } }
-        )) {
-            if let infoTrack {
-                TrackDetailView(
-                    track: infoTrack,
-                    queue: tracks,
-                    playbackOrigin: .library
-                )
-            }
-        }
-        .sheet(isPresented: Binding(
-            get: { editingTrack != nil },
-            set: { if !$0 { editingTrack = nil } }
-        )) {
-            if let editingTrack {
-                SongEditorView(track: editingTrack)
-            }
-        }
-        .sheet(isPresented: Binding(
-            get: { trimmingTrack != nil },
-            set: { if !$0 { trimmingTrack = nil } }
-        )) {
-            if let trimmingTrack {
-                TrackTrimEditorView(track: trimmingTrack)
-            }
-        }
-        .overlay {
-            if let playlistTrack {
-                ShaudiAddToPlaylistModal(
-                    isPresented: Binding(
-                        get: { self.playlistTrack != nil },
-                        set: { if !$0 { self.playlistTrack = nil } }
-                    ),
-                    transientTrack: playlistTrack
-                )
-            }
-        }
-        .alert(
-            "Delete \(selectedTrackIDs.count) \(selectedTrackIDs.count == 1 ? "Song" : "Songs")?",
-            isPresented: $isShowingDeleteConfirmation
-        ) {
+        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+        .songRoutes(router, origin: .library) { arrangedTracks }
+        .alert("\(deleteTitle)?", isPresented: $isShowingDeleteConfirmation) {
+            Button("Delete", role: .destructive, action: deleteSelectedTracks)
             Button("Cancel", role: .cancel) {}
-            Button("Delete", role: .destructive) {
-                deleteSelectedTracks()
-            }
         } message: {
-            Text("These songs will be removed from your Library and any playlists containing them.")
+            Text("They leave your Library and every playlist they are in.")
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 12) {
-            Text("My Collection")
-                .font(ShaudiTheme.scriptFont(size: 34, relativeTo: .title))
-                .foregroundStyle(ShaudiTheme.accent)
-                .accessibilityAddTraits(.isHeader)
-
-            Spacer(minLength: 8)
-
-            if isSelectingTracks {
-                Button("Delete") {
-                    isShowingDeleteConfirmation = true
-                }
-                .disabled(selectedTrackIDs.isEmpty)
-
-                Button("Done") {
-                    endTrackSelection()
-                }
-            } else {
-                Button("Select") {
-                    isSelectingTracks = true
-                }
-            }
+    private var deleteTitle: String {
+        switch selection.count {
+        case 0: "Delete Songs"
+        case 1: "Delete 1 Song"
+        default: "Delete \(selection.count) Songs"
         }
-        .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .headline).weight(.semibold))
-        .foregroundStyle(ShaudiTheme.accent)
     }
 
-    private var searchField: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-
-            TextField("Search title or artist", text: $searchText)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-
-            if !searchText.isEmpty {
-                Button {
-                    searchText = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-                        .frame(width: 32, height: 32)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear search")
+    /// What is shown and in which order, as one sentence that opens the choices.
+    private func arrangement(count: Int) -> some View {
+        Menu {
+            Picker("Order", selection: $sortOption) {
+                ForEach(SortOption.allCases) { Text($0.displayName).tag($0) }
             }
+            Picker("Show", selection: $filterOption) {
+                ForEach(FilterOption.allCases) { Text($0.rawValue).tag($0) }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text("\(filterOption.phrase(count: count)), \(sortOption.phrase)")
+                    .multilineTextAlignment(.leading)
+                Image(systemName: "chevron.down").font(.caption.weight(.bold))
+            }
+            .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .subheadline))
+            .foregroundStyle(ShaudiTheme.accentText)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(
-            ShaudiTheme.dashboardCard,
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-        )
+        .accessibilityLabel("Order and filter")
+        .accessibilityValue("\(filterOption.phrase(count: count)), \(sortOption.phrase)")
+        // The list reports the whole row as the button; the words are at its beginning.
+        .accessibilityActivationPoint(UnitPoint(x: 0.2, y: 0.5))
     }
 
-    private var collectionControls: some View {
-        HStack(spacing: 12) {
-            Menu {
-                ForEach(SortOption.allCases) { option in
-                    Button {
-                        sortOption = option
-                    } label: {
-                        if sortOption == option {
-                            Label(option.displayName, systemImage: "checkmark")
-                        } else {
-                            Text(option.displayName)
-                        }
-                    }
-                }
-            } label: {
-                Label(sortOption.displayName, systemImage: "arrow.up.arrow.down")
-                    .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .subheadline).weight(.semibold))
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            Menu {
-                ForEach(FilterOption.allCases) { option in
-                    Button {
-                        filterOption = option
-                    } label: {
-                        if filterOption == option {
-                            Label(option.rawValue, systemImage: "checkmark")
-                        } else {
-                            Text(option.rawValue)
-                        }
-                    }
-                }
-            } label: {
-                Label(filterOption.rawValue, systemImage: "line.3.horizontal.decrease.circle")
-                    .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .subheadline).weight(.semibold))
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
+    /// The figure the list is sorted by, so the order explains itself.
+    private func note(for track: Track) -> String? {
+        switch sortOption {
+        case .mostPlayed where track.playCount > 0:
+            track.playCount == 1 ? "Played once" : "Played \(track.playCount) times"
+        case .mostListened where track.totalListenedDuration >= 60:
+            Duration.seconds(track.totalListenedDuration)
+                .formatted(.units(allowed: [.hours, .minutes], width: .wide)) + " of listening"
+        default: nil
         }
-        .foregroundStyle(ShaudiTheme.accent)
     }
 
-    private func trackRow(_ track: Track) -> some View {
-        let isCurrentlyPlaying = playbackManager.isCurrentTrack(track)
-            || playbackManager.isCurrentPlayable(track.youtubeVideoID)
-        let isSelected = selectedTrackIDs.contains(track.persistentModelID)
-
-        return LibraryTrackRow(
-            track: track,
-            isCurrentlyPlaying: isCurrentlyPlaying,
-            isSelected: isSelected,
-            isSelectionMode: isSelectingTracks,
-            play: {
-                playbackManager.play(track, in: tracks, origin: .library)
-            },
-            toggleSelection: {
-                toggleTrackSelection(track)
-            },
-            showInfo: {
-                infoTrack = track
-            },
-            trim: {
-                trimmingTrack = track
-            },
-            edit: {
-                editingTrack = track
-            },
-            addToPlaylist: {
-                playlistTrack = track
-            },
-            playNext: {
-                playbackManager.playNext(track)
-            },
-            addToQueue: {
-                playbackManager.addToQueue(track)
-            },
-            delete: {
-                deleteTrackFromLibrary(track, in: modelContext)
-            }
-        )
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(
-            isSelected
-                ? ShaudiTheme.accent.opacity(0.26)
-                : (isCurrentlyPlaying ? ShaudiTheme.accent.opacity(0.14) : ShaudiTheme.dashboardCard),
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-        )
-    }
-
-    private func toggleTrackSelection(_ track: Track) {
-        if selectedTrackIDs.contains(track.persistentModelID) {
-            selectedTrackIDs.remove(track.persistentModelID)
-        } else {
-            selectedTrackIDs.insert(track.persistentModelID)
-        }
+    private func updateSearchIndex() {
+        guard search.isActive else { return }
+        LocalSearchIndexCache.shared.update(tracks: tracks, playlists: playlists, stations: RadioStationStore.shared.stations)
     }
 
     private func endTrackSelection() {
-        isSelectingTracks = false
-        selectedTrackIDs.removeAll()
+        isSelecting = false
+        selection.removeAll()
     }
 
     private func deleteSelectedTracks() {
         let tracksToDelete = tracks.filter {
-            selectedTrackIDs.contains($0.persistentModelID)
+            selection.contains($0.persistentModelID)
         }
         tracksToDelete.forEach { track in
             deleteTrackFromLibrary(track, in: modelContext)

@@ -56,15 +56,15 @@ enum ShaudiBackupImportError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .invalidUTF8:
-            return "The backup file is not valid UTF-8 text."
+            return "Shaudi can’t read the text in this file. Save it as a CSV file with UTF-8 text and try again."
         case .invalidHeader:
-            return "The backup file header is invalid."
+            return "This table wasn’t made by Shaudi. Its first line has to name the playlist, song, artist, video ID and link."
         case .malformedCSV:
-            return "The backup CSV file is malformed."
+            return "This table is damaged. Export it again, or try an earlier one."
         case .noValidRows:
-            return "The backup file contains no valid tracks or playlists to import."
+            return "There are no songs with a usable YouTube link in this table."
         case .saveFailed(let message):
-            return "Failed to save imported backup: \(message)"
+            return "The songs couldn’t be saved. \(message)"
         }
     }
 }

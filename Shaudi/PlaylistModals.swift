@@ -3,142 +3,126 @@
 //  Shaudi
 //
 
-import SwiftUI
 import SwiftData
+import SwiftUI
 
-struct PlaylistNameEditor: View {
+/// Naming a playlist or a station. The name is written in the lettering it will have.
+struct NameSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let title: String
     let actionTitle: String
-    var placeholder = "Playlist Name"
+    let prompt: String
+    /// True where an empty name has a meaning of its own, such as a station going back to its automatic one.
+    let allowsEmptyName: Bool
     let onSave: (String) -> Void
 
     @State private var name: String
+    @FocusState private var isFocused: Bool
 
     init(
         title: String,
         actionTitle: String,
         initialName: String = "",
-        placeholder: String = "Playlist Name",
+        prompt: String = "Playlist name",
+        allowsEmptyName: Bool = false,
         onSave: @escaping (String) -> Void
     ) {
         self.title = title
         self.actionTitle = actionTitle
-        self.placeholder = placeholder
+        self.prompt = prompt
+        self.allowsEmptyName = allowsEmptyName
         self.onSave = onSave
         _name = State(initialValue: initialName)
     }
 
-    private var trimmedName: String {
-        name.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
+    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var canSave: Bool { allowsEmptyName || !trimmedName.isEmpty }
 
     var body: some View {
         NavigationStack {
-            Form {
-                TextField(placeholder, text: $name)
+            VStack(spacing: 28) {
+                TextField(prompt, text: $name, axis: .vertical)
+                    .accessibilityLabel(prompt)
+                    .font(ShaudiTheme.scriptFont(size: 38, relativeTo: .title, for: name))
+                    .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
+                    .lineLimit(1...3)
+                    .textInputAutocapitalization(.sentences)
+                    .submitLabel(.done)
+                    .focused($isFocused)
+                    .padding(.bottom, 8)
+                    .overlay(alignment: .bottom) { Rectangle().fill(ShaudiTheme.accentText.opacity(0.6)).frame(height: 1) }
+                    .onChange(of: name) { _, text in
+                        // A name can wrap, but Return finishes it.
+                        guard text.contains("\n") else { return }
+                        name = text.replacing("\n", with: "")
+                        save()
+                    }
+
+                Button(actionTitle, action: save)
+                    .buttonStyle(MainButtonStyle())
+                    .disabled(!canSave)
+
+                Spacer(minLength: 0)
             }
-            .scrollContentBackground(.hidden)
-            .background(ShaudiTheme.canvas)
-            .tint(ShaudiTheme.accent)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
+            .padding(.horizontal, ShaudiTheme.margin)
+            .padding(.top, 20)
+            .shaudiTitle(title)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
-                }
-
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(actionTitle) {
-                        onSave(trimmedName)
-                        dismiss()
-                    }
-                    .disabled(trimmedName.isEmpty)
+                    Button("Cancel") { dismiss() }
                 }
             }
+            .shaudiSheet()
         }
+        .presentationDetents([.height(280), .large])
+        .onAppear { isFocused = true }
+    }
+
+    private func save() {
+        guard canSave else { return }
+        onSave(trimmedName)
+        dismiss()
     }
 }
 
-struct ShaudiPlaylistNameModal: View {
-    let title: String
-    @Binding var isPresented: Bool
-    let onCreate: (String) -> Void
-
-    @State private var name = ""
-    @FocusState private var isNameFocused: Bool
-
-    private var trimmedName: String {
-        name.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
+/// A playlist in a list to choose from: its cover, its name, and a mark that says whether it is chosen.
+struct PlaylistChoice: View {
+    let playlist: Playlist
+    let isChosen: Bool
+    /// The mark while it is not chosen: a plus where a tap adds a song.
+    var symbol = "plus.circle"
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.48)
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture(perform: dismiss)
-
-            VStack(alignment: .leading, spacing: 18) {
-                Text(title)
-                    .font(ShaudiTheme.scriptFont(size: 30, relativeTo: .title2))
-                    .foregroundStyle(.white)
-
-                TextField("Playlist Name", text: $name)
-                    .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .body))
-                    .textInputAutocapitalization(.words)
-                    .focused($isNameFocused)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 46)
-                    .background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 13))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 13)
-                            .stroke(ShaudiTheme.accent.opacity(0.42), lineWidth: 1)
-                    }
-
-                HStack {
-                    Button("Cancel", action: dismiss)
-                        .foregroundStyle(.white.opacity(0.76))
-
-                    Spacer()
-
-                    Button("Create") {
-                        guard !trimmedName.isEmpty else { return }
-                        onCreate(trimmedName)
-                        dismiss()
-                    }
-                    .fontWeight(.semibold)
-                    .disabled(trimmedName.isEmpty)
-                }
-                .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .body))
+        HStack(spacing: 14) {
+            PlaylistArtworkView(playlist: playlist)
+                .frame(width: 56, height: 56)
+                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(playlist.name)
+                    .font(ShaudiTheme.scriptFont(size: 24, relativeTo: .title3, for: playlist.name))
+                    .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
+                    .lineLimit(3)
+                    // Beyond this a long word would no longer fit its line.
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                PlaylistLength(playlist: playlist)
+                    .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
             }
-            .padding(22)
-            .frame(maxWidth: 340)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
-            .background(ShaudiTheme.lavender.opacity(0.18), in: RoundedRectangle(cornerRadius: 24))
-            .overlay {
-                RoundedRectangle(cornerRadius: 24)
-                    .stroke(ShaudiTheme.accent.opacity(0.42), lineWidth: 1)
-            }
-            .shadow(color: ShaudiTheme.accent.opacity(0.32), radius: 22, y: 8)
-            .padding(.horizontal, 28)
-            .contentShape(RoundedRectangle(cornerRadius: 24))
-            .onTapGesture {}
+            Spacer(minLength: 8)
+            Image(systemName: isChosen ? "checkmark.circle.fill" : symbol)
+                .font(.title2)
+                .foregroundStyle(isChosen ? ShaudiTheme.accentText : ShaudiTheme.dashboardSecondaryText)
+                .accessibilityHidden(true)
         }
-        .transition(.opacity.combined(with: .scale(scale: 0.96)))
-        .onAppear { isNameFocused = true }
-    }
-
-    private func dismiss() {
-        isNameFocused = false
-        isPresented = false
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 }
 
-struct ShaudiAddToPlaylistModal: View {
+/// Every playlist with its cover; a tap puts the song in or takes it out again.
+struct AddToPlaylistSheet: View {
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
 
     @Query(sort: \Playlist.dateCreated, order: .reverse)
@@ -146,165 +130,98 @@ struct ShaudiAddToPlaylistModal: View {
     @Query(sort: \Track.dateAdded, order: .reverse)
     private var libraryTracks: [Track]
 
-    @Binding var isPresented: Bool
-    let transientTrack: Track?
-    let playableTrack: PlayableTrack?
+    var track: Track?
+    var playable: PlayableTrack?
 
-    @State private var isShowingNewPlaylist = false
+    @State private var isNamingPlaylist = false
     @State private var errorMessage: String?
-
-    init(
-        isPresented: Binding<Bool>,
-        transientTrack: Track? = nil,
-        playableTrack: PlayableTrack? = nil
-    ) {
-        _isPresented = isPresented
-        self.transientTrack = transientTrack
-        self.playableTrack = playableTrack
-    }
+    @State private var changes = 0
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.48)
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture(perform: dismiss)
-
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Add to Playlist")
-                    .font(ShaudiTheme.scriptFont(size: 30, relativeTo: .title2))
-                    .foregroundStyle(.white)
-
-                Button {
-                    isShowingNewPlaylist = true
-                } label: {
-                    Label("New Playlist", systemImage: "plus")
-                        .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .body).weight(.semibold))
-                        .foregroundStyle(ShaudiTheme.accent)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+        NavigationStack {
+            List {
+                Button { isNamingPlaylist = true } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: "plus")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(ShaudiTheme.accentText)
+                            .frame(width: 56, height: 56)
+                            .background(ShaudiTheme.dashboardCard, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        Text("New playlist")
+                            .font(ShaudiTheme.bodyFont(size: 18, relativeTo: .headline))
+                            .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
+                    }
                 }
                 .buttonStyle(.plain)
+                .pageRow(top: 6, bottom: 6)
 
-                if playlists.isEmpty {
-                    Text("Create a playlist to add this song.")
-                        .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
-                        .foregroundStyle(.white.opacity(0.72))
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing: 4) {
-                            ForEach(playlists) { playlist in
-                                Button {
-                                    addCurrentTrack(to: playlist)
-                                } label: {
-                                    HStack {
-                                        Text(playlist.name)
-                                            .foregroundStyle(.white)
-                                            .lineLimit(1)
-                                        Spacer()
-                                        Image(systemName: containsCurrentTrack(in: playlist)
-                                            ? "checkmark.circle.fill" : "plus.circle")
-                                            .foregroundStyle(ShaudiTheme.accent)
-                                    }
-                                    .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .body))
-                                    .padding(.vertical, 8)
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(containsCurrentTrack(in: playlist))
-                            }
-                        }
-                    }
-                    .frame(maxHeight: 250)
-                }
-
-                HStack {
-                    Spacer()
-                    Button("Done", action: dismiss)
-                        .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .body).weight(.semibold))
-                        .foregroundStyle(ShaudiTheme.accent)
+                ForEach(playlists) { playlist in
+                    let isIn = contains(playlist)
+                    Button { toggle(playlist) } label: { PlaylistChoice(playlist: playlist, isChosen: isIn) }
+                        .buttonStyle(.plain)
+                        .accessibilityHint(isIn ? "Takes the song out" : "Adds the song")
+                        .pageRow(top: 6, bottom: 6)
                 }
             }
-            .padding(22)
-            .frame(maxWidth: 340)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
-            .background(ShaudiTheme.lavender.opacity(0.18), in: RoundedRectangle(cornerRadius: 24))
-            .overlay {
-                RoundedRectangle(cornerRadius: 24)
-                    .stroke(ShaudiTheme.accent.opacity(0.42), lineWidth: 1)
-            }
-            .shadow(color: ShaudiTheme.accent.opacity(0.32), radius: 22, y: 8)
-            .padding(.horizontal, 28)
-            .contentShape(RoundedRectangle(cornerRadius: 24))
-            .onTapGesture {}
-
-            if isShowingNewPlaylist {
-                ShaudiPlaylistNameModal(
-                    title: "Create Playlist",
-                    isPresented: $isShowingNewPlaylist
-                ) { name in
-                    let playlist = Playlist(name: name)
-                    modelContext.insert(playlist)
-                    if addCurrentTrack(to: playlist) {
-                        dismiss()
-                    } else {
-                        modelContext.delete(playlist)
-                    }
+            .listStyle(.plain)
+            .shaudiTitle("Add to playlist")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
                 }
+            }
+            .shaudiSheet()
+        }
+        .presentationDetents([.medium, .large])
+        .sensoryFeedback(.selection, trigger: changes)
+        .sheet(isPresented: $isNamingPlaylist) {
+            NameSheet(title: "New playlist", actionTitle: "Create and Add") { name in
+                let playlist = Playlist(name: name)
+                modelContext.insert(playlist)
+                if add(to: playlist) { dismiss() } else { modelContext.delete(playlist) }
             }
         }
-        .alert(
-            "Couldn’t Add to Playlist",
-            isPresented: Binding(
-                get: { errorMessage != nil },
-                set: { if !$0 { errorMessage = nil } }
-            )
-        ) {
-            Button("OK", role: .cancel) {
-                errorMessage = nil
-            }
+        .alert("Couldn’t Add to Playlist", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+            Button("OK", role: .cancel) {}
         } message: {
             Text(errorMessage ?? "Please try again.")
         }
-        .transition(.opacity.combined(with: .scale(scale: 0.96)))
     }
 
-    private var currentVideoID: String? {
-        let videoID = playableTrack?.youtubeVideoID
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? transientTrack?.youtubeVideoID ?? ""
-        return videoID.isEmpty ? nil : videoID
+    private var videoID: String? {
+        let id = (playable?.youtubeVideoID ?? track?.youtubeVideoID ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return id.isEmpty ? nil : id
     }
 
-    private func containsCurrentTrack(in playlist: Playlist) -> Bool {
-        guard let currentVideoID else { return false }
-        return playlist.tracks.contains {
-            $0.youtubeVideoID.trimmingCharacters(in: .whitespacesAndNewlines) == currentVideoID
+    private func contains(_ playlist: Playlist) -> Bool {
+        guard let videoID else { return false }
+        return playlist.tracks.contains { $0.youtubeVideoID.trimmingCharacters(in: .whitespacesAndNewlines) == videoID }
+    }
+
+    private func toggle(_ playlist: Playlist) {
+        if contains(playlist) {
+            playlist.tracks.removeAll { $0.youtubeVideoID.trimmingCharacters(in: .whitespacesAndNewlines) == videoID }
+            changes += 1
+        } else {
+            add(to: playlist)
         }
     }
 
     @discardableResult
-    private func addCurrentTrack(to playlist: Playlist) -> Bool {
-        guard !containsCurrentTrack(in: playlist) else {
-            return false
-        }
+    private func add(to playlist: Playlist) -> Bool {
         do {
             try TrackPersistence.promoteOrReuse(
-                transientTrack: transientTrack,
-                playableTrack: playableTrack,
+                transientTrack: track,
+                playableTrack: playable,
                 in: modelContext,
                 targetPlaylist: playlist,
                 existingLibraryTracks: libraryTracks
             )
+            changes += 1
             return true
         } catch {
-            #if DEBUG
-            print("[ShaudiAddToPlaylistModal] addCurrentTrack failed: \(error)")
-            #endif
-            errorMessage = "Couldn’t add song to playlist. Please try again."
+            errorMessage = "The song couldn’t be added. Please try again."
             return false
         }
-    }
-
-    private func dismiss() {
-        isShowingNewPlaylist = false
-        isPresented = false
     }
 }

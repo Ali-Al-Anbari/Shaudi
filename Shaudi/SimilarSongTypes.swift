@@ -27,8 +27,8 @@ enum SimilarSongsError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .network(let message): "Could not reach the recommendation service: \(message)"
-        case .api(_, let message): "The recommendation service could not provide songs: \(message)"
+        case .network(let message): "Couldn’t reach the service that suggests songs. \(message)"
+        case .api(_, let message): "The service that suggests songs had none. \(message)"
         }
     }
 

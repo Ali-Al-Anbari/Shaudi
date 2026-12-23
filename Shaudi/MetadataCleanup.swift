@@ -74,7 +74,7 @@ final class MetadataCleanupModel: ObservableObject {
     }
 }
 
-/// Settings > Your Library: one action, with progress and a plain-language result.
+/// One line in Settings: a tap asks first, then the line itself tells how far it is and what came of it.
 struct MetadataCleanupSection: View {
     @Environment(\.modelContext) private var modelContext
     @StateObject private var model: MetadataCleanupModel
@@ -86,48 +86,46 @@ struct MetadataCleanupSection: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button {
-                isConfirming = true
-            } label: {
-                Label("Clean Up Song Titles", systemImage: "wand.and.stars")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
+        VStack(alignment: .leading, spacing: 0) {
+            Button { isConfirming = true } label: {
+                CardRow(title: "Song names", note: note, systemImage: symbol, verb: model.isRunning ? nil : "Tidy")
             }
+            .buttonStyle(.plain)
             .disabled(model.isRunning)
             .sensoryFeedback(.success, trigger: finishedToken)
 
-            Text("Tidies names the way a music service would (“Artist - Song (Official Video)” becomes “Song” by Artist). Works offline, keeps your edits, and can be run again any time.")
-                .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote))
-                .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-                .fixedSize(horizontal: false, vertical: true)
-
-            switch model.phase {
-            case .idle:
-                EmptyView()
-            case .running(let done, let total):
+            if case .running(let done, let total) = model.phase {
                 ProgressView(value: Double(done), total: Double(max(total, 1)))
-                    .tint(ShaudiTheme.accent)
-                Text("Cleaning \(done) of \(total) songs…")
-                    .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote))
-                    .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-                    .monospacedDigit()
-            case .finished(let summary):
-                Label(message(for: summary), systemImage: "checkmark.circle.fill")
-                    .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote))
-                    .foregroundStyle(ShaudiTheme.accent)
-            case .failed(let message):
-                Label("Couldn’t finish: \(message). Nothing was changed.", systemImage: "exclamationmark.triangle.fill")
-                    .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote))
-                    .foregroundStyle(.red)
+                    .tint(ShaudiTheme.accentText)
+                    .padding(.bottom, 14)
+                    .accessibilityHidden(true)
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: model.phase)
-        .confirmationDialog("Clean up song titles?", isPresented: $isConfirming, titleVisibility: .visible) {
-            Button("Clean Up Titles") { Task { await model.run(in: modelContext) } }
+        .onChange(of: model.phase) { _, phase in
+            if case .finished(let summary) = phase { AccessibilityNotification.Announcement(message(for: summary)).post() }
+        }
+        .confirmationDialog("Tidy your song names?", isPresented: $isConfirming, titleVisibility: .visible) {
+            Button("Tidy Names") { Task { await model.run(in: modelContext) } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Titles and artists will be tidied the way a music service shows them. Songs you renamed yourself may be tidied too if their wording still looks like a YouTube title (for example “(Official Video)”). Original YouTube names are kept, so playlists, history, Radio stations and artwork are unaffected. Artists you set by hand are never changed.")
+            Text("Songs and artists get the names a music service would use. A title you wrote yourself changes only if it still looks like a YouTube title. Artists you set by hand, playlists, history, stations and covers stay as they are.")
+        }
+    }
+
+    private var symbol: String {
+        switch model.phase {
+        case .idle, .running: "wand.and.stars"
+        case .finished: "checkmark.circle"
+        case .failed: "exclamationmark.triangle"
+        }
+    }
+
+    private var note: String {
+        switch model.phase {
+        case .idle: "“Artist - Song (Official Video)” becomes “Song” by Artist."
+        case .running(let done, let total): "Tidying \(done) of \(total) songs…"
+        case .finished(let summary): message(for: summary)
+        case .failed(let message): "It didn’t work, and nothing was changed. \(message)"
         }
     }
 
@@ -137,9 +135,9 @@ struct MetadataCleanupSection: View {
     }
 
     private func message(for summary: MetadataCleanupSummary) -> String {
-        if summary.total == 0 { return "Your library is empty." }
-        var parts = [summary.updated == 0 ? "Everything was already clean." : "Cleaned \(summary.updated) of \(summary.total) songs."]
-        if summary.keptEdits > 0 { parts.append("\(summary.keptEdits) you edited were left as written.") }
+        if summary.total == 0 { return "Your Library is still empty." }
+        var parts = [summary.updated == 0 ? "Everything was tidy already." : "Tidied \(summary.updated) of \(summary.total) songs."]
+        if summary.keptEdits > 0 { parts.append("\(summary.keptEdits) you wrote yourself stayed as they were.") }
         return parts.joined(separator: " ")
     }
 }

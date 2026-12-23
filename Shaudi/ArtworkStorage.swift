@@ -100,9 +100,9 @@ nonisolated enum ArtworkStorageError: LocalizedError, Sendable {
     var errorDescription: String? {
         switch self {
         case .invalidGIF:
-            return "That GIF could not be read. Please choose a different file."
+            return "This GIF couldn’t be read. Try another one."
         case .gifTooLarge(let maximumMegabytes):
-            return "That GIF is too large. Choose one smaller than \(maximumMegabytes) MB."
+            return "This GIF is too large. Choose one under \(maximumMegabytes) MB."
         }
     }
 }
@@ -950,8 +950,8 @@ enum PickedArtworkError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unreadable: "The selected image could not be loaded."
-        case .unsupported: "The selected image format is not supported."
+        case .unreadable: "This picture couldn’t be opened. Try another one."
+        case .unsupported: "Shaudi can’t show this kind of picture. Try a photo or a GIF."
         }
     }
 }

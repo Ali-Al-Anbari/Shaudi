@@ -1,27 +1,27 @@
 import Foundation
 
-enum WrappedPeriod: String, CaseIterable, Identifiable {
-    case thisYear = "This Year"
-    case allTime = "All Time"
+/// A calendar year, or everything there is.
+enum WrappedPeriod: Hashable {
+    case year(Int)
+    case allTime
 
-    var id: Self { self }
-
-    func startDate(now: Date, calendar: Calendar) -> Date? {
+    var title: String {
         switch self {
-        case .thisYear:
-            return calendar.dateInterval(of: .year, for: now)?.start
-        case .allTime:
-            return nil
+        case .year(let year): String(year)
+        case .allTime: "All Time"
         }
     }
 
-    func displayTitle(now: Date, calendar: Calendar) -> String {
-        switch self {
-        case .thisYear:
-            return String(calendar.component(.year, from: now))
-        case .allTime:
-            return rawValue
-        }
+    func contains(_ date: Date, calendar: Calendar) -> Bool {
+        guard case .year(let year) = self else { return true }
+        return calendar.component(.year, from: date) == year
+    }
+
+    /// The year to look back on: the present one, and through January still the one that just ended.
+    static func latest(among years: [Int], now: Date, calendar: Calendar) -> WrappedPeriod {
+        let year = calendar.component(.year, from: now)
+        let isJanuary = calendar.component(.month, from: now) == 1
+        return .year(isJanuary && years.contains(year - 1) ? year - 1 : year)
     }
 }
 
@@ -29,11 +29,23 @@ struct WrappedSong: Identifiable, Equatable {
     let identityKey: String
     let title: String
     let artist: String
+    let videoID: String
     let artworkURL: URL?
     let listenedDuration: TimeInterval
     let playCount: Int
 
     var id: String { identityKey }
+}
+
+/// Listening time side by side: a month's days, or a year's months.
+struct WrappedRow: Equatable {
+    let label: String
+    var durations: [TimeInterval]
+}
+
+struct WrappedDay: Equatable {
+    let date: Date
+    let duration: TimeInterval
 }
 
 enum WrappedPersonality: String, Equatable {
@@ -70,6 +82,11 @@ struct WrappedSummary: Equatable {
     let periodTitle: String
     let totalListenedDuration: TimeInterval
     let playCount: Int
+    let songCount: Int
+    let rows: [WrappedRow]
+    let longestDay: WrappedDay?
+    /// The song heard longest in each month, nil for a month without music. Empty for all time.
+    let monthSongs: [WrappedSong?]
     let topSongs: [WrappedSong]
     let topArtists: [ListeningHistoryStats.TopArtist]
     let favoriteGenres: [FavoriteGenre]
@@ -91,6 +108,7 @@ enum WrappedStatsBuilder {
         var identityKey: String
         var title: String
         var artist: String
+        var videoID: String
         var artworkURL: URL?
         var artworkDate: Date?
         var listenedDuration: TimeInterval
@@ -105,12 +123,8 @@ enum WrappedStatsBuilder {
         calendar: Calendar = .current
     ) -> WrappedSummary {
         // Wrapped uses confirmed listening-history events; Stats' library totals use Track counters.
-        let startDate = period.startDate(now: now, calendar: calendar)
         let qualifying = entries.filter { entry in
-            guard entry.confirmedPlay, entry.startedAt <= now else {
-                return false
-            }
-            return startDate.map { entry.startedAt >= $0 } ?? true
+            entry.confirmedPlay && entry.startedAt <= now && period.contains(entry.startedAt, calendar: calendar)
         }
         let listenedEntries = qualifying.filter {
             $0.listenedDuration.isFinite && $0.listenedDuration > 0
@@ -144,12 +158,16 @@ enum WrappedStatsBuilder {
 
         return WrappedSummary(
             period: period,
-            periodTitle: period.displayTitle(now: now, calendar: calendar),
+            periodTitle: period.title,
             totalListenedDuration: totalDuration,
             playCount: qualifying.count,
+            songCount: songs.count,
+            rows: rows(from: listenedEntries, period: period, calendar: calendar),
+            longestDay: longestDay(in: listenedEntries, calendar: calendar),
+            monthSongs: period == .allTime ? [] : monthSongs(from: qualifying, calendar: calendar),
             topSongs: topSongs,
             topArtists: Array(allTopArtists.prefix(5)),
-            favoriteGenres: Array(favoriteGenres.prefix(5)),
+            favoriteGenres: favoriteGenres,
             mostReplayedSong: mostReplayed,
             personality: personality(
                 entries: listenedEntries,
@@ -158,6 +176,48 @@ enum WrappedStatsBuilder {
                 totalDuration: totalDuration
             )
         )
+    }
+
+    private static func rows(from entries: [ListeningHistoryEntry], period: WrappedPeriod, calendar: Calendar) -> [WrappedRow] {
+        let months = calendar.shortMonthSymbols
+        switch period {
+        case .year(let year):
+            var rows = months.enumerated().map { index, name in
+                let first = calendar.date(from: DateComponents(year: year, month: index + 1)) ?? .now
+                let days = calendar.range(of: .day, in: .month, for: first)?.count ?? 31
+                return WrappedRow(label: name, durations: Array(repeating: 0, count: days))
+            }
+            for entry in entries {
+                let date = calendar.dateComponents([.month, .day], from: entry.startedAt)
+                guard let month = date.month, let day = date.day, rows.indices.contains(month - 1),
+                      rows[month - 1].durations.indices.contains(day - 1) else { continue }
+                rows[month - 1].durations[day - 1] += entry.listenedDuration
+            }
+            return rows
+        case .allTime:
+            let years = Dictionary(grouping: entries) { calendar.component(.year, from: $0.startedAt) }
+            return years.keys.sorted().map { year in
+                var row = WrappedRow(label: String(year), durations: Array(repeating: 0, count: months.count))
+                for entry in years[year] ?? [] {
+                    let month = calendar.component(.month, from: entry.startedAt) - 1
+                    if row.durations.indices.contains(month) { row.durations[month] += entry.listenedDuration }
+                }
+                return row
+            }
+        }
+    }
+
+    private static func longestDay(in entries: [ListeningHistoryEntry], calendar: Calendar) -> WrappedDay? {
+        Dictionary(grouping: entries) { calendar.startOfDay(for: $0.startedAt) }
+            .map { WrappedDay(date: $0.key, duration: $0.value.reduce(0) { $0 + $1.listenedDuration }) }
+            .max { ($0.duration, $1.date) < ($1.duration, $0.date) }
+    }
+
+    private static func monthSongs(from entries: [ListeningHistoryEntry], calendar: Calendar) -> [WrappedSong?] {
+        let months = Dictionary(grouping: entries) { calendar.component(.month, from: $0.startedAt) }
+        return calendar.shortMonthSymbols.indices.map { index in
+            months[index + 1].flatMap { aggregatedSongs(from: $0).min(by: topSongOrder) }
+        }
     }
 
     private static func aggregatedSongs(
@@ -202,6 +262,7 @@ enum WrappedStatsBuilder {
                     identityKey: identityKey,
                     title: displayTitle,
                     artist: displayArtist,
+                    videoID: fallbackID,
                     artworkURL: entry.artworkURL,
                     artworkDate: entry.artworkURL == nil ? nil : entry.startedAt,
                     listenedDuration: listenedDuration,
@@ -217,6 +278,7 @@ enum WrappedStatsBuilder {
                     identityKey: $0.identityKey,
                     title: $0.title,
                     artist: $0.artist,
+                    videoID: $0.videoID,
                     artworkURL: $0.artworkURL,
                     listenedDuration: $0.listenedDuration,
                     playCount: $0.playCount

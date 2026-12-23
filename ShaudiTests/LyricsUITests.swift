@@ -5,7 +5,7 @@ import XCTest
 
 /// Fixtures use original verses written for these tests.
 private struct FixtureLyricsProvider: LyricsProvider {
-    enum Kind { case wordSynced, lineSynced, rtlLineSynced, plain, instrumental, notFound }
+    enum Kind { case wordSynced, lineSynced, rtlLineSynced, rtlWordSynced, rtlPlain, plain, instrumental, notFound }
     let kind: Kind
     var id: LyricsProviderID { .lrclib }
 
@@ -30,6 +30,18 @@ private struct FixtureLyricsProvider: LyricsProvider {
         case .rtlLineSynced:
             return .matched(document(.lineSynced, Self.arabic.enumerated().map {
                 LyricsLine(id: $0.offset, text: $0.element, startTime: 10 + Double($0.offset) * 5, endTime: 14 + Double($0.offset) * 5, isRTL: true)
+            }, rtl: true, language: "ar"))
+        case .rtlPlain:
+            return .matched(document(.plain, Self.arabic.enumerated().map { LyricsLine(id: $0.offset, text: $0.element, isRTL: true) }, rtl: true, language: "ar"))
+        case .rtlWordSynced:
+            return .matched(document(.wordSynced, Self.arabic.enumerated().map { index, text in
+                let start = 10 + Double(index) * 5
+                let parts = text.split(separator: " ").map(String.init)
+                let step = 4 / Double(parts.count)
+                return LyricsLine(id: index, text: text, startTime: start, endTime: start + 4, words: parts.enumerated().map { offset, part in
+                    LyricsWord(id: offset, text: part, trailingWhitespace: offset == parts.count - 1 ? "" : " ",
+                               startTime: start + Double(offset) * step, endTime: start + Double(offset + 1) * step)
+                }, isRTL: true)
             }, rtl: true, language: "ar"))
         case .wordSynced:
             var lines: [LyricsLine] = []
@@ -59,7 +71,7 @@ private struct FixtureLyricsProvider: LyricsProvider {
         "Streetlights hum a quiet tune", "Every window learns your name", "I follow the glow of the harbour moon",
         "Where the tide forgets the shame", "Hold the morning in your hands", "We were never meant to wait"
     ]
-    static let arabic = ["ليلٌ طويل وقمرٌ بعيد", "أمشي وحدي بين الأضواء", "والقلب يسأل متى اللقاء", "وأنا أغني للمساء"]
+    static let arabic = ["ليلٌ طويل وقمرٌ بعيد", "أمشي وحدي بين الأضواء", "والقلب يسأل متى اللقاء يا قمر الليالي الطويلة", "وأنا أغني للمساء"]
 }
 
 private struct NoTiming: LyricsTimingProvider {
@@ -200,6 +212,8 @@ final class LyricsUITests: XCTestCase {
         attach(try await screen(.wordSynced, time: 45), "lyrics-instrumental-gap-dots")
         attach(try await screen(.lineSynced, time: 22), "lyrics-line-synced")
         attach(try await screen(.rtlLineSynced, time: 22), "lyrics-arabic-rtl")
+        attach(try await screen(.rtlWordSynced, time: 23.75), "lyrics-arabic-word-synced")
+        attach(try await screen(.rtlPlain, time: nil), "lyrics-arabic-plain")
         attach(try await screen(.plain, time: nil), "lyrics-plain")
         attach(try await screen(.instrumental, time: nil), "lyrics-instrumental-track")
         attach(try await screen(.notFound, time: nil), "lyrics-unavailable")

@@ -171,7 +171,7 @@ struct PlaylistArtworkView: View {
     private var placeholder: some View {
         Image(systemName: "rectangle.stack.fill")
             .font(.title2)
-            .foregroundStyle(ShaudiTheme.accent)
+            .foregroundStyle(ShaudiTheme.accentText)
     }
 }
 

@@ -14,15 +14,15 @@ struct ManualTrackAdditionView: View {
 
     var body: some View {
         TrackEditorView(
-            title: "New Track",
-            actionTitle: "Create"
+            title: "From a link",
+            actionTitle: "Add to Library"
         ) { request in
             guard !tracks.contains(where: { $0.youtubeVideoID == request.youtubeVideo.id }) else {
-                return "This YouTube video is already in Library."
+                return "This song is already in your Library."
             }
 
             guard let metadata = request.metadata else {
-                return "Fetch the YouTube metadata before creating this track."
+                return "Shaudi hasn’t found this video yet. Check the link and try again."
             }
 
             let track = Track(

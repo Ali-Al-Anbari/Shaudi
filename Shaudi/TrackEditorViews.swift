@@ -82,151 +82,111 @@ struct TrackEditorView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                if !isCreating {
-                    TextField("Track Title", text: $trackTitle)
-                }
-
-                Section("YouTube Video") {
-                    TextField("YouTube URL", text: $youtubeURLText)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-
-                    if !trimmedURLText.isEmpty && parsedYouTubeVideo == nil {
-                        Text("Enter a valid YouTube video URL.")
-                            .foregroundStyle(.red)
-                    }
-
-                    if requiresMetadataFetch, parsedYouTubeVideo != nil {
-                        Button("Fetch Metadata") {
-                            fetchMetadata()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack(spacing: 10) {
+                        TextField("YouTube link", text: $youtubeURLText)
+                            .accessibilityLabel("YouTube link")
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        PasteButton(payloadType: String.self) { texts in
+                            Task { @MainActor in youtubeURLText = texts.first ?? "" }
                         }
-                        .disabled(isLoadingMetadata)
+                        .labelStyle(.titleOnly)
+                        .buttonBorderShape(.capsule)
+                        .tint(ShaudiTheme.accent)
                     }
-                }
+                    .sheetField()
 
-                metadataState
-            }
-            .scrollContentBackground(.hidden)
-            .background(ShaudiTheme.canvas)
-            .tint(ShaudiTheme.accent)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .onChange(of: youtubeURLText) {
-                metadata = nil
-                previewedURL = nil
-                errorMessage = nil
+                    status
 
-                if isCreating {
-                    trackTitle = ""
+                    Button(actionTitle, action: save)
+                        .buttonStyle(MainButtonStyle())
+                        .disabled(!canSave)
                 }
+                .padding(ShaudiTheme.margin)
             }
+            .shaudiTitle(title)
+            // A complete link is looked up by itself; there is nothing to decide in between.
+            .task(id: parsedYouTubeVideo?.url) { await lookUp() }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
-                }
-
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(actionTitle) {
-                        guard let youtubeVideo = parsedYouTubeVideo else {
-                            return
-                        }
-
-                        let saveError = onSave(
-                            SaveRequest(
-                                title: trimmedTitle,
-                                youtubeVideo: youtubeVideo,
-                                metadata: hasCurrentPreview ? metadata : nil
-                            )
-                        )
-
-                        if let saveError {
-                            errorMessage = saveError
-                        } else {
-                            dismiss()
-                        }
-                    }
-                    .disabled(!canSave)
+                    Button("Cancel") { dismiss() }
                 }
             }
+            .shaudiSheet()
         }
+        .presentationDetents([.medium, .large])
     }
 
     @ViewBuilder
-    private var metadataState: some View {
+    private var status: some View {
         if isLoadingMetadata {
-            Section {
-                HStack {
-                    ProgressView()
-                    Text("Loading metadata…")
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Looking up the video…").foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+            }
+        } else if let errorMessage {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(errorMessage).foregroundStyle(ShaudiTheme.dangerText)
+                if requiresMetadataFetch, parsedYouTubeVideo != nil, !hasCurrentPreview {
+                    Button("Try Again") { Task { await lookUp() } }.buttonStyle(QuietButtonStyle())
                 }
             }
-        } else {
-            if let metadata, hasCurrentPreview {
-                Section("Preview") {
-                    YouTubeMetadataView(
-                        title: metadata.title,
-                        channelTitle: metadata.channelTitle,
-                        thumbnailURL: metadata.thumbnailURL,
-                        duration: metadata.duration
-                    )
-                }
-            }
-
-            if let errorMessage {
-                Section {
-                    Text(errorMessage)
-                        .foregroundStyle(.red)
-                }
-            } else if requiresMetadataFetch, parsedYouTubeVideo != nil, !hasCurrentPreview {
-                Section {
-                    Text("Ready to fetch metadata.")
-                        .foregroundStyle(.secondary)
-                }
-            }
+        } else if let metadata, hasCurrentPreview {
+            YouTubeMetadataView(
+                title: metadata.title,
+                channelTitle: metadata.channelTitle,
+                thumbnailURL: metadata.thumbnailURL,
+                duration: metadata.duration
+            )
+        } else if !trimmedURLText.isEmpty, parsedYouTubeVideo == nil {
+            Text("This isn’t a link to a YouTube video yet.").foregroundStyle(ShaudiTheme.dashboardSecondaryText)
         }
     }
 
-    private func fetchMetadata() {
+    private func save() {
         guard let youtubeVideo = parsedYouTubeVideo else {
-            errorMessage = "Enter a valid YouTube video URL."
             return
         }
 
-        let requestedURL = youtubeVideo.url
-        isLoadingMetadata = true
-        errorMessage = nil
+        let saveError = onSave(
+            SaveRequest(
+                title: trimmedTitle,
+                youtubeVideo: youtubeVideo,
+                metadata: hasCurrentPreview ? metadata : nil
+            )
+        )
+
+        if let saveError {
+            errorMessage = saveError
+        } else {
+            dismiss()
+        }
+    }
+
+    private func lookUp() async {
         metadata = nil
         previewedURL = nil
+        errorMessage = nil
+        isLoadingMetadata = false
+        if isCreating { trackTitle = "" }
+        guard requiresMetadataFetch, let video = parsedYouTubeVideo else { return }
 
-        Task {
-            do {
-                let fetchedMetadata = try await metadataClient.metadata(for: youtubeVideo.id)
-                guard parsedYouTubeVideo?.url == requestedURL else {
-                    isLoadingMetadata = false
-                    return
-                }
-
-                metadata = fetchedMetadata
-                previewedURL = requestedURL
-
-                if isCreating {
-                    trackTitle = fetchedMetadata.title
-                }
-            } catch {
-                guard parsedYouTubeVideo?.url == requestedURL else {
-                    isLoadingMetadata = false
-                    return
-                }
-
-                errorMessage = error.localizedDescription
-            }
-
-            isLoadingMetadata = false
+        isLoadingMetadata = true
+        do {
+            let found = try await metadataClient.metadata(for: video.id)
+            // Another link was put in meanwhile; its own look-up shows the progress now.
+            guard !Task.isCancelled, parsedYouTubeVideo?.url == video.url else { return }
+            metadata = found
+            previewedURL = video.url
+            if isCreating { trackTitle = found.title }
+        } catch {
+            guard !Task.isCancelled, parsedYouTubeVideo?.url == video.url else { return }
+            errorMessage = error.localizedDescription
         }
+        isLoadingMetadata = false
     }
 }
 
@@ -239,12 +199,13 @@ struct SongEditorView: View {
     @State private var artist: String
     @State private var selectedCover: PhotosPickerItem?
     @State private var pendingCoverData: Data?
+    @State private var pendingCover: UIImage?
     @State private var shouldRemoveCustomCover = false
     @State private var errorMessage: String?
 
     init(track: Track) {
         self.track = track
-        _title = State(initialValue: track.title)
+        _title = State(initialValue: track.displayTitle)
         _artist = State(initialValue: track.displayArtist ?? "")
     }
 
@@ -256,65 +217,83 @@ struct SongEditorView: View {
         artist.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var hasCustomCover: Bool { pendingCoverData != nil || (track.customCoverID != nil && !shouldRemoveCustomCover) }
+
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Song") {
-                    TextField("Title", text: $title)
-                    TextField("Artist", text: $artist)
-                }
-
-                Section("Cover") {
+            ScrollView {
+                VStack(spacing: 18) {
                     PhotosPicker(selection: $selectedCover, matching: .images) {
-                        Label("Choose Custom Cover", systemImage: "photo.on.rectangle")
+                        cover
+                            .frame(width: 190, height: 190)
+                            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                            .overlay(alignment: .bottomTrailing) {
+                                Image(systemName: "photo")
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(ShaudiTheme.onAccent)
+                                    .frame(width: 44, height: 44)
+                                    .background(ShaudiTheme.accent, in: Circle())
+                                    .padding(8)
+                            }
                     }
+                    .accessibilityLabel("Choose a cover")
 
-                    if pendingCoverData != nil {
-                        Label("New custom cover selected", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(ShaudiTheme.accent)
-                    } else if shouldRemoveCustomCover {
-                        Text("Custom cover will be removed when saved.")
-                            .foregroundStyle(.secondary)
-                    } else if track.customCoverID != nil {
-                        Button(role: .destructive) {
-                            shouldRemoveCustomCover = true
-                        } label: {
-                            Label("Remove Custom Cover", systemImage: "trash")
+                    if hasCustomCover {
+                        Button("Use the Original Cover") {
+                            pendingCoverData = nil
+                            pendingCover = nil
+                            shouldRemoveCustomCover = track.customCoverID != nil
                         }
-                    } else {
-                        Text("Using the YouTube artwork or Shaudi fallback.")
-                            .foregroundStyle(.secondary)
+                        .buttonStyle(QuietButtonStyle())
                     }
-                }
 
-                if let errorMessage {
-                    Section {
-                        Text(errorMessage)
-                            .foregroundStyle(.red)
+                    VStack(alignment: .leading, spacing: 12) {
+                        TextField("Title", text: $title, axis: .vertical)
+                            .accessibilityLabel("Title")
+                            .font(ShaudiTheme.scriptFont(size: 28, relativeTo: .title, for: title))
+                            .sheetField()
+                        TextField("Artist", text: $artist)
+                            .accessibilityLabel("Artist")
+                            .sheetField()
                     }
+
+                    if let errorMessage {
+                        Text(errorMessage).foregroundStyle(ShaudiTheme.dangerText)
+                    }
+
+                    Button("Save", action: save)
+                        .buttonStyle(MainButtonStyle())
+                        .disabled(trimmedTitle.isEmpty)
                 }
+                .padding(ShaudiTheme.margin)
             }
-            .scrollContentBackground(.hidden)
-            .background(ShaudiTheme.canvas)
-            .tint(ShaudiTheme.accent)
-            .navigationTitle("Edit Song")
-            .navigationBarTitleDisplayMode(.inline)
+            .shaudiTitle("Edit song")
             .onChange(of: selectedCover) { _, selection in
                 loadSelectedCover(selection)
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
+                    Button("Cancel") { dismiss() }
                 }
+            }
+            .shaudiSheet()
+        }
+    }
 
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        save()
-                    }
-                    .disabled(trimmedTitle.isEmpty)
-                }
+    @ViewBuilder
+    private var cover: some View {
+        if let pendingCover {
+            Image(uiImage: pendingCover).resizable().scaledToFill()
+        } else {
+            SongArtworkView(
+                request: ArtworkLookupRequest(track: track), customCoverID: shouldRemoveCustomCover ? nil : track.customCoverID,
+                persistedTrack: track, tier: .large, priority: .normal
+            ) {
+                Image(systemName: "music.note")
+                    .font(.largeTitle)
+                    .foregroundStyle(ShaudiTheme.lavenderText)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(ShaudiTheme.dashboardPlaceholder)
             }
         }
     }
@@ -327,11 +306,12 @@ struct SongEditorView: View {
         Task { @MainActor in
             defer { selectedCover = nil }
             guard let data = try? await selection.loadTransferable(type: Data.self) else {
-                errorMessage = "Could not load the selected cover."
+                errorMessage = "That picture couldn’t be opened. Please choose another one."
                 return
             }
 
             pendingCoverData = data
+            pendingCover = await UIImage(data: data)?.byPreparingThumbnail(ofSize: CGSize(width: 600, height: 600))
             shouldRemoveCustomCover = false
             errorMessage = nil
         }
@@ -352,15 +332,18 @@ struct SongEditorView: View {
                 track.customCoverID = coverID
             }
 
-            let newArtist = trimmedArtist.isEmpty ? nil : trimmedArtist
-            if track.title != trimmedTitle || track.userArtistOverride != newArtist {
+            // Only what was changed is written: an untouched name keeps YouTube's original underneath.
+            if trimmedTitle != track.displayTitle {
+                track.title = trimmedTitle
                 track.clearResolvedOfficialArtwork()
             }
-            track.title = trimmedTitle
-            track.userArtistOverride = newArtist
+            if trimmedArtist != track.displayArtist ?? "" {
+                track.userArtistOverride = trimmedArtist.isEmpty ? nil : trimmedArtist
+                track.clearResolvedOfficialArtwork()
+            }
             dismiss()
         } catch {
-            errorMessage = "Could not save the custom cover."
+            errorMessage = "The cover couldn’t be saved. Please try again."
 #if DEBUG
             print("[Artwork] Track cover save failed: \(error.localizedDescription)")
 #endif
@@ -375,34 +358,31 @@ struct YouTubeMetadataView: View {
     let duration: TimeInterval?
 
     var body: some View {
-        if let thumbnailURL {
-            AsyncImage(url: thumbnailURL) { phase in
-                switch phase {
-                case .empty:
-                    ProgressView()
-                        .frame(maxWidth: .infinity, minHeight: 140)
-                case .success(let image):
-                    image
-                        .resizable()
-                        .scaledToFit()
-                case .failure:
-                    Label("Thumbnail unavailable", systemImage: "photo")
-                        .foregroundStyle(.secondary)
-                @unknown default:
-                    EmptyView()
+        HStack(spacing: 14) {
+            AsyncImage(url: thumbnailURL) { image in
+                image.resizable().scaledToFill()
+            } placeholder: {
+                Image(systemName: "music.note")
+                    .foregroundStyle(ShaudiTheme.lavenderText)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(ShaudiTheme.dashboardPlaceholder)
+            }
+            .frame(width: 72, height: 72)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(ShaudiTheme.bodyFont(size: 17, relativeTo: .headline).weight(.semibold))
+                if let channelTitle {
+                    Text(channelTitle).foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                }
+                if let duration {
+                    Text(YouTubeDuration.formatted(duration)).foregroundStyle(ShaudiTheme.dashboardSecondaryText)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
         }
-
-        LabeledContent("Title", value: title)
-
-        if let channelTitle {
-            LabeledContent("Artist", value: channelTitle)
-        }
-
-        if let duration {
-            LabeledContent("Duration", value: YouTubeDuration.formatted(duration))
-        }
+        .accessibilityElement(children: .combine)
     }
 }

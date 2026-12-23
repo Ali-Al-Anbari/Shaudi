@@ -438,7 +438,7 @@ final class PlaylistRecommendationService {
         var errorDescription: String? {
             switch self {
             case .playlistUnavailable: "This playlist is no longer available."
-            case .noNewRecommendations: "No new recommendations were available. Your saved songs are unchanged."
+            case .noNewRecommendations: "Nothing new to suggest just now. Your playlist is unchanged."
             }
         }
     }

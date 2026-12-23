@@ -55,6 +55,28 @@ final class QueryCorrectionTests: XCTestCase {
     }
 
     @MainActor
+    func testReturnDoesNotRepeatARequestThatIsOnItsWay() async {
+        var sent = 0
+        let song = YouTubeSearchResult(youtubeVideoID: "radio111111", title: "Creep", channelTitle: "Radiohead - Topic", thumbnailURL: nil, duration: 240)
+        let vm = SearchViewModel(
+            searchOperation: { _, _ in
+                sent += 1
+                try await Task.sleep(for: .milliseconds(200))
+                return YouTubeSearchPage(results: [song], nextPageToken: nil)
+            },
+            knowledgeProvider: { .none },
+            correctionProvider: { _ in nil }
+        )
+        vm.query = "creep"
+        async let first: Void = vm.searchNow()
+        async let second: Void = vm.searchNow()
+        _ = await (first, second)
+        XCTAssertEqual(sent, 1)
+        XCTAssertTrue(vm.hasAnyResults)
+        XCTAssertFalse(vm.isLoading)
+    }
+
+    @MainActor
     func testOnlineSearchSendsOneCorrectedRequestAndTheOriginalOnlyOnRequest() async {
         var sent: [(String, String?)] = []
         let song = YouTubeSearchResult(youtubeVideoID: "radio111111", title: "Creep", channelTitle: "Radiohead - Topic", thumbnailURL: nil, duration: 240)

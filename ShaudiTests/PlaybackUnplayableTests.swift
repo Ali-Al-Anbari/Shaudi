@@ -81,6 +81,7 @@ final class PlaybackUnplayableTests: XCTestCase {
 
         await waitUntil { manager.state.hasFailed }
         XCTAssertEqual(manager.currentIndex, 1)
+        XCTAssertEqual(manager.state, .failed("YouTube can’t be reached. Check your connection, then try again."))
     }
 
     func testManuallySelectedUnplayableSongIsNotSkipped() async {
@@ -93,7 +94,7 @@ final class PlaybackUnplayableTests: XCTestCase {
         XCTAssertEqual(manager.currentIndex, 0)
         XCTAssertEqual(
             manager.state,
-            .failed("YouTube age-restricts this video, so it cannot play without signing in.")
+            .failed("YouTube plays this video only to adults who are signed in.")
         )
     }
 

@@ -37,78 +37,32 @@ struct MiniPlayerView: View {
         self.onOpen = onOpen
         self.onOpenStation = onOpenStation
     }
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var dragAxis: DragAxis?
     @State private var horizontalOffset: CGFloat = 0
     @State private var isGestureSettling = false
+    @State private var pageWidth: CGFloat = 1
 
     private let gestureDeadZone: CGFloat = 10
     private let swipeDistance: CGFloat = 64
     private let swipePredictedDistance: CGFloat = 120
 
     var body: some View {
-        HStack(spacing: 8) {
-            GeometryReader { geometry in
-                let pageWidth = max(1, geometry.size.width)
-
-                ZStack {
-                    if horizontalOffset > 0, let previousPage {
-                        miniPlayerPage(previousPage)
-                            .offset(x: horizontalOffset - pageWidth)
-                    }
-
-                    if horizontalOffset < 0, let nextPage {
-                        miniPlayerPage(nextPage)
-                            .offset(x: horizontalOffset + pageWidth)
-                    }
-
-                    if let currentPage {
-                        miniPlayerPage(currentPage, showsFailure: playbackManager.state.hasFailed, station: activeStation)
-                            .offset(x: horizontalOffset)
+        let control = playbackManager.state.primaryControl
+        HStack(spacing: 0) {
+            pages
+            transportButton(control.systemImage, label: control.label, action: playbackManager.togglePlayback)
+                .overlay {
+                    if playbackManager.state.isStarting {
+                        LoadingRing(lineWidth: 2.5).frame(width: 40, height: 40).allowsHitTesting(false)
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .clipped()
-                .onTapGesture {
-                    guard !isGestureSettling, dragAxis == nil else {
-                        return
-                    }
-                    onOpen()
-                }
-                .simultaneousGesture(miniPlayerSwipeGesture(pageWidth: pageWidth))
-            }
-            .frame(height: 48)
-            .accessibilityLabel("Open Now Playing")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { onOpen() }
-            .accessibilityAction(named: activeStation.map { "Open \($0.displayName) Radio" } ?? "Open station") {
-                if let station = activeStation { onOpenStation?(station.id) }
-            }
-            .accessibilityAction(named: "Previous track") {
-                if playbackManager.hasPreviousTrack {
-                    playbackManager.previousTrack()
-                }
-            }
-            .accessibilityAction(named: "Next track") {
-                if playbackManager.hasNextTrack {
-                    playbackManager.nextTrack()
-                }
-            }
-
-            miniPlayerControl(
-                systemImage: playbackManager.state.primaryControl.systemImage,
-                label: playbackManager.state.primaryControl.label,
-                isEnabled: playbackManager.currentPlayableTrack != nil
-            ) {
-                playbackManager.togglePlayback()
-            }
-
+            transportButton("forward.fill", label: "Next song", action: playbackManager.nextTrack)
+                .disabled(!playbackManager.hasNextTrack)
+                .opacity(playbackManager.hasNextTrack ? 1 : 0.35)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .shaudiGlassSurface(
-            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
-        )
+        .sensoryFeedback(.impact(weight: .light), trigger: playbackManager.state == .playing)
         .onChange(of: playbackManager.currentPlayableTrack?.id) { _, _ in
             resetMiniPlayerGesture()
 #if DEBUG
@@ -122,25 +76,61 @@ struct MiniPlayerView: View {
         }
     }
 
-    private func miniPlayerControl(
-        systemImage: String,
-        label: String,
-        isEnabled: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
+    /// The current song, and its neighbours while a swipe pulls one of them in.
+    private var pages: some View {
+        ZStack {
+            if let currentPage {
+                miniPlayerPage(currentPage, showsFailure: playbackManager.state.hasFailed, station: activeStation)
+                    .offset(x: horizontalOffset)
+            }
+        }
+        .overlay {
+            if horizontalOffset > 0, let previousPage {
+                miniPlayerPage(previousPage).offset(x: horizontalOffset - pageWidth)
+            }
+            if horizontalOffset < 0, let nextPage {
+                miniPlayerPage(nextPage).offset(x: horizontalOffset + pageWidth)
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = max(1, $0) }
+        .contentShape(Rectangle())
+        .clipped()
+        .onTapGesture {
+            guard !isGestureSettling, dragAxis == nil else { return }
+            onOpen()
+        }
+        .simultaneousGesture(miniPlayerSwipeGesture(pageWidth: pageWidth))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([currentPage?.title, currentPage?.artist].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityValue(playbackManager.state.hasFailed ? "Couldn’t play this song" : "")
+        .accessibilityHint("Opens Now Playing")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { onOpen() }
+        .accessibilityAction(named: activeStation.map { "Open \($0.displayName) Radio" } ?? "Open station") {
+            if let station = activeStation { onOpenStation?(station.id) }
+        }
+        .accessibilityAction(named: "Previous song") {
+            if playbackManager.hasPreviousTrack {
+                playbackManager.previousTrack()
+            }
+        }
+        .accessibilityAction(named: "Next song") {
+            if playbackManager.hasNextTrack {
+                playbackManager.nextTrack()
+            }
+        }
+    }
+
+    private func transportButton(_ systemImage: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(
-                    isEnabled
-                        ? ShaudiTheme.accent
-                        : ShaudiTheme.accent.opacity(0.35)
-                )
-                .frame(width: 34, height: 34)
+                .font(.system(size: systemImage == "stop.fill" ? 15 : 21, weight: .semibold))
+                .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 46, height: 48)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .disabled(!isEnabled)
+        .buttonStyle(RadioPressStyle())
         .accessibilityLabel(label)
     }
 
@@ -192,41 +182,42 @@ struct MiniPlayerView: View {
         HStack(spacing: 12) {
             artwork(for: content)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(content.title)
-                    .font(.custom("SnellRoundhand", size: 17, relativeTo: .headline))
-                    .foregroundStyle(.primary)
+            VStack(alignment: .leading, spacing: 0) {
+                title(content.title)
+                    .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    // With very large text little of a name would be left; there it may shrink a bit first.
+                    .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 0.6 : 1)
 
                 if showsFailure {
-                    Text("Couldn't play this song")
-                        .font(ShaudiTheme.bodyFont(size: 12, relativeTo: .caption))
-                        .foregroundStyle(.red)
+                    Text("Couldn’t play this song")
+                        .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .subheadline))
+                        .foregroundStyle(ShaudiTheme.dangerText)
                         .lineLimit(1)
                 } else if let artist = miniPlayerArtist(content.artist) {
                     HStack(spacing: 6) {
                         Text(artist)
-                            .font(ShaudiTheme.bodyFont(size: 12, relativeTo: .caption))
-                            .foregroundStyle(Color.white.opacity(0.84))
+                            .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .subheadline))
+                            .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
                             .lineLimit(1)
-                            .truncationMode(.tail)
-                            .minimumScaleFactor(0.85)
-                            .frame(minWidth: 36, alignment: .leading)
                         if let station, let onOpenStation {
-                            // The station's name yields first when it is long; the artist keeps at least a few letters.
+                            // Each takes what it needs; only two long names share the line half and half.
                             RadioStationChip(name: station.displayName) { onOpenStation(station.id) }
-                                .frame(maxWidth: 150)
-                                .layoutPriority(1)
                         }
                     }
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-
-            Spacer(minLength: 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+    }
+
+    /// The song's name by hand, "(Live at Wembley)" small behind it.
+    private func title(_ title: String) -> Text {
+        let (name, detail) = MusicMetadataText.nameAndDetail(title)
+        let script = Text(name).font(ShaudiTheme.scriptFont(size: 21, relativeTo: .headline, for: name))
+        guard let detail else { return script }
+        return Text("\(script)  \(Text(detail).font(ShaudiTheme.bodyFont(size: 14, relativeTo: .subheadline).italic()))")
     }
 
     private func miniPlayerArtist(_ artist: String?) -> String? {
@@ -244,9 +235,9 @@ struct MiniPlayerView: View {
         ) {
             artworkPlaceholder
         }
-        .frame(width: 44, height: 44)
-        .background(ShaudiTheme.accent.opacity(0.16))
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .frame(width: 48, height: 48)
+        .background(ShaudiTheme.dashboardPlaceholder)
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 
     private func miniPlayerSwipeGesture(pageWidth: CGFloat) -> some Gesture {
@@ -345,8 +336,49 @@ struct MiniPlayerView: View {
     private var artworkPlaceholder: some View {
         Image(systemName: "music.note")
             .font(.headline)
-            .foregroundStyle(ShaudiTheme.accent)
+            .foregroundStyle(ShaudiTheme.accentText)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// The line between the song and the tabs is the song itself: it fills as the song plays.
+struct SongLine: View {
+    @ObservedObject var playbackManager: PlaybackManager
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isTabVisible) private var isVisible
+    @State private var progress = 0.0
+
+    private var isRunning: Bool { playbackManager.state == .playing && scenePhase == .active && isVisible }
+
+    var body: some View {
+        Rectangle()
+            .fill(.white.opacity(0.12))
+            .overlay {
+                Rectangle()
+                    .fill(ShaudiTheme.accentText)
+                    // A scale of exactly zero is ignored, which would draw the whole line.
+                    .scaleEffect(x: max(progress, 0.001), anchor: .leading)
+            }
+            .frame(height: 2)
+            .clipShape(Capsule())
+            .accessibilityHidden(true)
+            .onAppear(perform: update)
+            .onChange(of: playbackManager.currentPlayableTrack?.id) { update() }
+            // A paused song may have been moved in the player.
+            .onChange(of: isVisible) { update() }
+            .task(id: isRunning) {
+                update()
+                while isRunning, !Task.isCancelled {
+                    // The line is short: once a second moves it by a point or two.
+                    try? await Task.sleep(for: .seconds(1), tolerance: .milliseconds(200))
+                    update()
+                }
+            }
+    }
+
+    private func update() {
+        let duration = playbackManager.currentEffectivePlaybackDuration ?? 0
+        progress = duration > 0 ? min(1, max(0, (playbackManager.currentPlaybackProgressTime ?? 0) / duration)) : 0
     }
 }
 
@@ -355,13 +387,21 @@ extension PlaybackManager.PlaybackState {
     var primaryControl: (systemImage: String, label: String) {
         switch self {
         case .playing: ("pause.fill", "Pause")
-        case .resolving, .loading: ("xmark", "Cancel loading")
-        case .failed: ("arrow.clockwise", "Retry")
+        case .resolving, .loading: ("stop.fill", "Stop")
+        case .failed: ("arrow.clockwise", "Try Again")
         case .idle, .paused: ("play.fill", "Play")
         }
     }
 
     var hasFailed: Bool {
         if case .failed = self { true } else { false }
+    }
+
+    /// The song is on its way: found and loaded, but not heard yet.
+    var isStarting: Bool {
+        switch self {
+        case .resolving, .loading: true
+        default: false
+        }
     }
 }

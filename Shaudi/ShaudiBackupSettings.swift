@@ -12,11 +12,11 @@ enum ShaudiBackupSettingsError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .wrongFileType: "Choose a CSV backup file."
-        case .inaccessibleFile: "This file could not be opened. Try saving it to Files and selecting it again."
-        case .noPreview: "Choose a backup file before importing."
-        case .noExportSelection: "Select at least one playlist to export."
-        case .noExportableSongs(let count): "No songs could be backed up. \(count) songs have missing or invalid YouTube IDs."
+        case .wrongFileType: "Choose a CSV file."
+        case .inaccessibleFile: "Shaudi can’t open this file. Save it to Files, then choose it again."
+        case .noPreview: "Choose a file first."
+        case .noExportSelection: "Choose at least one playlist."
+        case .noExportableSongs(let count): "There is nothing to export: \(count.counted("song has", "songs have")) no usable YouTube link."
         }
     }
 }
@@ -123,45 +123,33 @@ struct ShaudiBackupShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
+/// Playlists as a table other apps can read: one, several, or the whole Library.
 struct ShaudiBackupExportSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \Playlist.dateCreated, order: .reverse) private var playlists: [Playlist]
     @Query(sort: \Track.dateAdded, order: .reverse) private var libraryTracks: [Track]
 
-    @State private var mode: ShaudiBackupExportMode?
+    @State private var isWholeLibrary = true
     @State private var selectedIDs = Set<ObjectIdentifier>()
     @State private var exportResult: ShaudiBackupExportResult?
     @State private var exportURL: URL?
     @State private var isShowingShare = false
     @State private var errorMessage: String?
 
+    private var mode: ShaudiBackupExportMode {
+        isWholeLibrary ? .full : selectedIDs.count == 1 ? .one : .multiple
+    }
+
     var body: some View {
         NavigationStack {
             Group {
-                if let exportResult, exportResult.skippedTrackCount > 0 {
-                    warningContent(exportResult)
-                } else if let mode, mode != .full {
-                    playlistContent(multiple: mode == .multiple)
-                } else {
-                    choiceContent
-                }
+                if let exportResult, exportResult.skippedTrackCount > 0 { warning(exportResult) } else { choices }
             }
-            .navigationTitle(exportResult == nil ? "Export Backup" : "Backup Created")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                if mode == .multiple && exportResult == nil {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Export") { exportSelected() }
-                            .disabled(selectedIDs.isEmpty)
-                    }
-                }
-            }
+            .bottomAction { mainButton }
+            .shaudiTitle("Export playlists")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .shaudiSheet()
         }
-        .tint(ShaudiTheme.accent)
-        .presentationDetents([.medium, .large])
         .sheet(isPresented: $isShowingShare, onDismiss: {
             ShaudiBackupTemporaryFile.remove(exportURL)
             exportURL = nil
@@ -169,11 +157,11 @@ struct ShaudiBackupExportSheet: View {
         }) {
             if let exportURL { ShaudiBackupShareSheet(url: exportURL) }
         }
-        .alert("Unable to Export", isPresented: Binding(
+        .alert("Couldn’t Export", isPresented: Binding(
             get: { errorMessage != nil },
             set: { if !$0 { errorMessage = nil } }
         )) {
-            Button("OK") { errorMessage = nil }
+            Button("OK", role: .cancel) {}
         } message: {
             Text(errorMessage ?? "")
         }
@@ -182,87 +170,84 @@ struct ShaudiBackupExportSheet: View {
         }
     }
 
-    private var choiceContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            choiceButton("One Playlist", icon: "music.note.list") { mode = .one }
-            choiceButton("Multiple Playlists", icon: "checklist") { mode = .multiple }
-            choiceButton("Full Shaudi Backup", icon: "square.stack") {
-                mode = .full
-                exportSelected()
-            }
-            Spacer()
-        }
-        .padding(20)
-        .background(ShaudiTheme.dashboardBackground)
-    }
-
-    private func choiceButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: icon)
-                .font(ShaudiTheme.bodyFont(size: 17, relativeTo: .body))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
-                .background(ShaudiTheme.dashboardCard, in: RoundedRectangle(cornerRadius: 16))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func playlistContent(multiple: Bool) -> some View {
+    private var choices: some View {
         List {
-            if playlists.isEmpty {
-                Text("No playlists yet.")
-                    .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-            }
+            Button {
+                isWholeLibrary = true
+                selectedIDs = []
+            } label: { wholeLibrary }
+                .buttonStyle(.plain)
+                .pageRow(top: 6, bottom: 6)
             ForEach(playlists) { playlist in
+                let id = ObjectIdentifier(playlist)
                 Button {
-                    let id = ObjectIdentifier(playlist)
-                    if multiple {
-                        if selectedIDs.contains(id) { selectedIDs.remove(id) } else { selectedIDs.insert(id) }
-                    } else {
-                        selectedIDs = [id]
-                        exportSelected()
-                    }
+                    selectedIDs.formSymmetricDifference([id])
+                    isWholeLibrary = selectedIDs.isEmpty
                 } label: {
-                    HStack {
-                        Text(playlist.name)
-                        Spacer()
-                        if multiple {
-                            Image(systemName: selectedIDs.contains(ObjectIdentifier(playlist)) ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(ShaudiTheme.accent)
-                        }
-                    }
-                    .contentShape(Rectangle())
+                    PlaylistChoice(playlist: playlist, isChosen: selectedIDs.contains(id), symbol: "circle")
                 }
-                .listRowBackground(ShaudiTheme.dashboardCard)
+                .buttonStyle(.plain)
+                .pageRow(top: 6, bottom: 6)
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(ShaudiTheme.dashboardBackground)
+        .listStyle(.plain)
+        .sensoryFeedback(.selection, trigger: selectedIDs)
     }
 
-    private func warningContent(_ result: ShaudiBackupExportResult) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("\(result.exportedSongCount) songs exported")
-            Text("\(result.skippedTrackCount) songs could not be backed up")
-            ForEach(Array(result.skippedTracks.prefix(5).enumerated()), id: \.offset) { _, track in
-                Text("\(track.title): \(track.reason)")
-                    .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .caption))
+    private var wholeLibrary: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "music.note.house")
+                .font(.title3)
+                .foregroundStyle(ShaudiTheme.lavenderText)
+                .frame(width: 56, height: 56)
+                .background(ShaudiTheme.dashboardCard, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("My whole Library")
+                Text("All playlists, and the songs that are in none.")
+                    .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
                     .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
             }
-            Button("Continue & Share") { share(result) }
-                .buttonStyle(.borderedProminent)
-            Button("Cancel") { dismiss() }
-            Spacer()
+            Spacer(minLength: 8)
+            Image(systemName: isWholeLibrary ? "checkmark.circle.fill" : "circle")
+                .font(.title2)
+                .foregroundStyle(isWholeLibrary ? ShaudiTheme.accentText : ShaudiTheme.dashboardSecondaryText)
+                .accessibilityHidden(true)
         }
-        .font(ShaudiTheme.bodyFont(size: 17, relativeTo: .body))
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(20)
-        .background(ShaudiTheme.dashboardBackground)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isWholeLibrary ? .isSelected : [])
+    }
+
+    private func warning(_ result: ShaudiBackupExportResult) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("\(result.exportedSongCount.counted("song is", "songs are")) in the file. \(result.skippedTrackCount.counted("song has", "songs have")) no usable YouTube link and had to stay out:")
+                    .font(ShaudiTheme.bodyFont(size: 21, relativeTo: .title3))
+                ForEach(Array(result.skippedTracks.prefix(5).enumerated()), id: \.offset) { _, track in
+                    Text(track.title).foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                }
+                if result.skippedTrackCount > 5 {
+                    Text("and \((result.skippedTrackCount - 5).formatted()) more").foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(ShaudiTheme.margin)
+        }
+    }
+
+    private var mainButton: some View {
+        Button {
+            if let exportResult { share(exportResult) } else { exportSelected() }
+        } label: {
+            Text(exportResult != nil ? "Share the File" : isWholeLibrary ? "Export Everything"
+                 : "Export \(selectedIDs.count.counted("Playlist", "Playlists"))")
+        }
+        .buttonStyle(MainButtonStyle())
     }
 
     private func exportSelected() {
-        guard let mode,
-              let selection = ShaudiBackupExportMode.selection(for: mode, playlists: playlists, selectedIDs: selectedIDs)
+        guard let selection = ShaudiBackupExportMode.selection(for: mode, playlists: playlists, selectedIDs: selectedIDs)
         else { errorMessage = ShaudiBackupSettingsError.noExportSelection.localizedDescription; return }
         do {
             let result = try ShaudiBackupExporter.export(selection, allPlaylists: playlists, libraryTracks: libraryTracks)
@@ -280,7 +265,7 @@ struct ShaudiBackupExportSheet: View {
             exportURL = try ShaudiBackupTemporaryFile.write(result)
             isShowingShare = true
         } catch {
-            errorMessage = "The backup file could not be created. \(error.localizedDescription)"
+            errorMessage = "The file couldn’t be written. \(error.localizedDescription)"
         }
     }
 }
@@ -309,7 +294,7 @@ struct ShaudiBackupImportSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(backup.isApplying)
         }
-        .tint(ShaudiTheme.accent)
+        .tint(ShaudiTheme.accentText)
         .presentationDetents([.medium, .large])
         .alert("Import Failed", isPresented: Binding(
             get: { backup.errorMessage != nil },

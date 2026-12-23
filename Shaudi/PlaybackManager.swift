@@ -1662,7 +1662,13 @@ final class PlaybackManager: ObservableObject {
     }
 
     /// The tracks currently upcoming (everything after the current track).
-    var upcomingQueueTracks: [Track] {
+    /// A place in the queue. The same song may wait there twice, so its identity is the place, not the song.
+    struct UpcomingSong: Identifiable {
+        let id: UUID
+        let track: Track
+    }
+
+    var upcomingSongs: [UpcomingSong] {
         guard let currentIndex, queue.indices.contains(currentIndex) else {
             return []
         }
@@ -1670,8 +1676,10 @@ final class PlaybackManager: ObservableObject {
         guard nextIdx < queue.endIndex else {
             return []
         }
-        return queueEntries[nextIdx...].map(\.track)
+        return queueEntries[nextIdx...].map { UpcomingSong(id: $0.id, track: $0.track) }
     }
+
+    var upcomingQueueTracks: [Track] { upcomingSongs.map(\.track) }
 
     var currentRecommendationIdentity: SongIdentity? {
         guard
@@ -2052,7 +2060,7 @@ final class PlaybackManager: ObservableObject {
                 discard(preparedPlayback)
             }
             startupMetrics = nil
-            state = .failed("This legacy track does not have a YouTube video ID.")
+            state = .failed("It has no YouTube link. Delete it and save it again from Search.")
 #if os(iOS)
             clearNowPlaying()
 #endif
@@ -2584,7 +2592,7 @@ final class PlaybackManager: ObservableObject {
         playbackDiagnosticSnapshot("startupDeadline", requestID: requestID, item: player?.currentItem, player: player)
 #endif
         abandonCurrentAttempt()
-        state = .failed("This song took too long to start.")
+        state = .failed("It took too long to start. Check your connection, then try again.")
 #if os(iOS)
         synchronizeNowPlayingPlaybackState()
 #endif
@@ -2867,22 +2875,24 @@ final class PlaybackManager: ObservableObject {
     private static func resolutionFailureMessage(for error: Error) -> String {
         switch error {
         case StreamResolutionError.noPlayableStream:
-            return "YouTube did not provide an audio-only stream this iPhone can play."
+            return "YouTube offers no sound for this video that this iPhone can play."
         case StreamResolutionError.timedOut:
-            return "YouTube took too long to respond."
+            return "YouTube took too long to answer. Try again."
         case StreamResolutionError.refusedByYouTube:
-            return "YouTube refused to play this video. It may be blocked here or need a sign-in check; Retry later."
+            return "YouTube refused this video. It may be blocked where you are, or need a sign-in. Try again later."
         case YouTubeKitError.videoAgeRestricted:
-            return "YouTube age-restricts this video, so it cannot play without signing in."
+            return "YouTube plays this video only to adults who are signed in."
         case YouTubeKitError.rateLimited:
-            return "YouTube temporarily rate-limited stream requests on this network. Please wait a moment and retry."
+            return "YouTube is getting too many requests from this network. Wait a moment, then try again."
         case YouTubeKitError.regexMatchError, YouTubeKitError.htmlParseError:
-            return "YouTube temporarily blocked stream extraction on this network. Wait a moment or switch between Wi-Fi and cellular, then retry."
+            return "YouTube isn’t letting songs through on this network. Wait a moment or switch between Wi-Fi and mobile data, then try again."
         default:
             if provesVideoIsUnplayable(error) {
                 return "YouTube will not play this video: \(errorMessage(for: error))"
             }
-            return "YouTube stream extraction failed: \(errorMessage(for: error))"
+            return resolutionFailureCategory(error) == "network"
+                ? "YouTube can’t be reached. Check your connection, then try again."
+                : "YouTube didn’t hand over the song. Try again."
         }
     }
 
@@ -3991,7 +4001,8 @@ final class PlaybackManager: ObservableObject {
             do {
                 try activateAudioSession()
             } catch {
-                state = .failed("The audio session could not start: \(error.localizedDescription)")
+                Self.failureLogger.error("audio session start failed: \(error.localizedDescription, privacy: .public)")
+                state = .failed("This iPhone’s sound is in use. Close other apps that play sound, then try again.")
                 return
             }
         }
@@ -4614,10 +4625,7 @@ final class PlaybackManager: ObservableObject {
         rememberPlaybackPosition()
         clearPlayer()
 
-        state = .failed(
-            "AVPlayer could not play the resolved stream: "
-                + (error?.localizedDescription ?? "Unknown playback error.")
-        )
+        state = .failed("This iPhone couldn’t play the sound YouTube sent. Try again.")
 #if os(iOS)
         synchronizeNowPlayingPlaybackState()
 #endif
@@ -4636,7 +4644,7 @@ final class PlaybackManager: ObservableObject {
         rememberPlaybackPosition()
         clearPlayer()
         recoveryAttempt = nil
-        state = .failed("Playback stopped because the audio stream failed again.")
+        state = .failed("The sound from YouTube broke off twice. Try again in a moment.")
 #if os(iOS)
         synchronizeNowPlayingPlaybackState()
 #endif
@@ -7001,7 +7009,8 @@ final class PlaybackManager: ObservableObject {
                     playbackTask = nil
                     recoveryAttempt = nil
                     clearPlayer()
-                    state = .failed("The audio session could not resume: \(error.localizedDescription)")
+                    Self.failureLogger.error("audio session resume failed: \(error.localizedDescription, privacy: .public)")
+                    state = .failed("This iPhone’s sound is in use. Close other apps that play sound, then try again.")
                 }
                 return
             }

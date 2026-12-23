@@ -84,34 +84,31 @@ struct RadioWhyView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(explanation.headline)
-                        .font(ShaudiTheme.scriptFont(size: 28, relativeTo: .title))
-                        .foregroundStyle(ShaudiTheme.accent)
+                VStack(alignment: .leading, spacing: 18) {
+                    SectionTitle(explanation.headline)
                     ForEach(explanation.reasons, id: \.self) { reason in
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            RadioSignalMark(size: 16)
+                        HStack(alignment: .firstTextBaseline, spacing: 14) {
+                            RadioSignalMark(size: 18, tint: ShaudiTheme.accentText)
                             Text(reason)
                                 .font(ShaudiTheme.bodyFont(size: 18, relativeTo: .body))
-                                .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     if let footnote = explanation.footnote {
                         Text(footnote)
-                            .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote))
+                            .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
                             .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-                            .padding(.top, 6)
+                            .padding(.top, 4)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
+                .padding(.horizontal, ShaudiTheme.margin)
+                .padding(.bottom, ShaudiTheme.margin)
             }
-            .background(ShaudiTheme.dashboardBackground)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .shaudiSheet()
         }
         .presentationDetents([.medium, .large])
-        .presentationBackground(ShaudiTheme.dashboardBackground)
     }
 }

@@ -24,9 +24,9 @@ nonisolated enum SearchFilterReason: String, Codable, Hashable, Sendable {
 
     var label: String {
         switch self {
-        case .longVideo: "Over 10 minutes"
-        case .nonMusic: "Non-music"
-        case .cleanVersion: "Clean / edited"
+        case .longVideo: "Longer than ten minutes"
+        case .nonMusic: "Doesn’t look like music"
+        case .cleanVersion: "Clean version"
         }
     }
 }
