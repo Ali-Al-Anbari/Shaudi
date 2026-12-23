@@ -20,7 +20,10 @@ struct LibraryView: View {
     @Query(sort: \Playlist.dateCreated, order: .reverse)
     private var playlists: [Playlist]
 
+    @StateObject private var search = LocalSearchModel()
+    @ObservedObject private var radioStations = RadioStationStore.shared
     @State private var router = SongRouter()
+    @State private var isSearching = false
     @State private var isChoosingBanner = false
     @State private var isShowingCollection = false
     @State private var isShowingStats = false
@@ -41,7 +44,9 @@ struct LibraryView: View {
 
     var body: some View {
         NavigationStack {
-            homePage
+            Group {
+                if isSearching { searchPage } else { homePage }
+            }
             .modifier(EmptyBarOverPicture())
             .navigationDestination(item: $openPlaylist) { playlist in
                 PlaylistDetailView(playlist: playlist)
@@ -52,7 +57,12 @@ struct LibraryView: View {
             .songRoutes(router, origin: .library) { LibrarySort.selected.sorted(tracks) }
         }
         .onAppear(perform: registerLibraryArtists)
-        .onChange(of: tracks.count, registerLibraryArtists)
+        .onChange(of: tracks.count) {
+            registerLibraryArtists()
+            if search.isActive { prepareSearch() }
+        }
+        .onChange(of: playlists.count) { if search.isActive { prepareSearch() } }
+        .onChange(of: radioStations.stations) { if search.isActive { prepareSearch() } }
         .bannerPicker(isPresented: $isChoosingBanner)
         .tint(appearanceSettings.primaryTextColor)
     }
@@ -140,6 +150,24 @@ struct LibraryView: View {
                 .allowsHitTesting(false)
             }
             .padding(.horizontal, -sideInset)
+            .overlay(alignment: .topTrailing) {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { isSearching = true }
+                    prepareSearch()
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(ShaudiTheme.accentText)
+                        .frame(width: 46, height: 46)
+                        // Not glass: that turns pale on a bright picture, and the listener's colour would fade on it.
+                        .background(ShaudiTheme.dashboardCard.opacity(0.88), in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(RadioPressStyle())
+                .accessibilityLabel("Search your Library")
+                .padding(.trailing, 16)
+                .padding(.top, topInset + 4)
+            }
     }
 
     /// The picture's colour above, behind and below it. It scrolls with the page and is drawn past the top for the pull.
@@ -219,10 +247,51 @@ struct LibraryView: View {
         .accessibilityLabel("Made with love")
     }
 
+    // MARK: Search
+
+    private var searchPage: some View {
+        ScrollView {
+            Group {
+                if search.isActive {
+                    LibrarySearchResults(model: search, tracks: tracks, playlists: playlists)
+                } else {
+                    QuietNote(systemImage: "magnifyingglass", title: "Search what is yours")
+                }
+            }
+            .padding(.horizontal, ShaudiTheme.margin)
+            .padding(.vertical, 12)
+        }
+        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.immediately)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack(spacing: 14) {
+                LibrarySearchField(model: search, prompt: "Search your Library", startsFocused: true, onFocus: prepareSearch)
+                Button("Done", action: endSearch)
+                    .buttonStyle(HeadingButtonStyle())
+            }
+            .padding(.horizontal, ShaudiTheme.margin)
+            .padding(.vertical, 8)
+            // The page's own ground once more, so results disappear under the field and no edge shows. Its light reaches
+            // further down than the mask, and would take the touches there.
+            .background { PageBackground().mask { Rectangle().ignoresSafeArea() }.allowsHitTesting(false) }
+            .background(ShaudiTheme.dashboardBackground)
+        }
+        .clearsTray(goBack: endSearch)
+        .background { PageBackground() }
+    }
+
     /// Lets the online searches leave your own artists alone and recognise them when misspelled. Cheap: unique credits only.
     private func registerLibraryArtists() {
         let credits = Set(tracks.compactMap(\.displayArtist))
         Task.detached(priority: .utility) { QueryProtectedNames.shared.update(artistCredits: credits) }
     }
 
+    private func endSearch() {
+        search.query = ""
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { isSearching = false }
+    }
+
+    private func prepareSearch() {
+        LocalSearchIndexCache.shared.update(tracks: tracks, playlists: playlists, stations: radioStations.stations)
+    }
 }

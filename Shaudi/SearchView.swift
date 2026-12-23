@@ -424,7 +424,7 @@ final class SearchViewModel: ObservableObject {
     }
 }
 
-/// One search for everything: what the listener already has answers with the first letter, YouTube follows.
+/// Finding new music on YouTube. What the listener already has is searched from the Library.
 struct SearchView: View {
     @Environment(\.modelContext) private var modelContext
     @EnvironmentObject private var playbackManager: PlaybackManager
@@ -433,11 +433,7 @@ struct SearchView: View {
     @Query(sort: \Track.dateAdded, order: .reverse)
     private var libraryTracks: [Track]
 
-    @Query(sort: \Playlist.dateCreated, order: .reverse)
-    private var playlists: [Playlist]
-
     @StateObject private var viewModel = SearchViewModel()
-    @StateObject private var ownSearch = LocalSearchModel()
     @StateObject private var viewport = PreResolutionViewport(owner: "search", context: .search, limit: { $0.searchTargets })
     /// The answer to the words before these. It stays, dimmed, until the next one arrives, so typing does not empty the page.
     @State private var previousResults: [YouTubeSearchResult] = []
@@ -462,7 +458,7 @@ struct SearchView: View {
                         .padding(.trailing, -10)
                     }
                     SearchField(
-                        text: $viewModel.query, prompt: "Songs, artists, or anything",
+                        text: $viewModel.query, prompt: "Search YouTube",
                         onSubmit: { Task { await viewModel.searchNow() } }
                     )
                     .padding(.top, 6)
@@ -474,10 +470,8 @@ struct SearchView: View {
                         )
                         .padding(.top, 40)
                     } else {
-                        LibrarySearchResults(model: ownSearch, tracks: libraryTracks, playlists: playlists)
-                            .padding(.top, 20)
                         VStack(alignment: .leading, spacing: 0) { youTubeSection }
-                            .padding(.top, ownSearch.isEmpty ? 0 : 26)
+                            .padding(.top, 20)
                     }
                 }
                 .padding(.horizontal, ShaudiTheme.margin)
@@ -500,14 +494,10 @@ struct SearchView: View {
             viewport.reset()
             viewModel.queryDidChange()
             if viewModel.trimmedQuery.isEmpty { previousResults = [] }
-            if !ownSearch.isActive { updateOwnSearch() }
-            ownSearch.query = viewModel.query
-            ownSearch.run()
         }
         .onChange(of: viewModel.results) { _, results in
             if !results.isEmpty { previousResults = Array(viewModel.visibleResults) }
         }
-        .onChange(of: [libraryTracks.count, playlists.count]) { if ownSearch.isActive { updateOwnSearch() } }
         .onAppear { viewport.attach(playbackManager) }
         .onDisappear { viewport.reset() }
         .alert(
@@ -525,18 +515,12 @@ struct SearchView: View {
         }
     }
 
-    private func updateOwnSearch() {
-        LocalSearchIndexCache.shared.update(tracks: libraryTracks, playlists: playlists, stations: RadioStationStore.shared.stations)
-    }
-
     // MARK: YouTube
 
     @ViewBuilder
     private var youTubeSection: some View {
         if viewModel.isQueryTooShort {
-            if ownSearch.isEmpty {
-                QuietNote(systemImage: "text.cursor", title: "Keep typing", message: "YouTube needs three letters or more.")
-            }
+            QuietNote(systemImage: "text.cursor", title: "Keep typing", message: "YouTube needs three letters or more.")
         } else if viewModel.hasAnyResults {
             youTubeHeading
             answer

@@ -41,7 +41,8 @@ extension View {
 
     /// Ends a page above the tray instead of behind it, keeps it beside the notch in landscape, lets it know when it is
     /// out of sight, and answers a second tap on the open tab. Every page inside a tab needs this or one of the two above.
-    func clearsTray() -> some View { modifier(TrayClearance()) }
+    /// `goBack` is for a first page that has something of its own to close.
+    func clearsTray(goBack: (() -> Void)? = nil) -> some View { modifier(TrayClearance(goBack: goBack)) }
 }
 
 /// Stands in for a page whose playlist or song has been deleted, and closes it once its tab is in sight: closing it
@@ -60,6 +61,7 @@ struct GonePage: View {
 }
 
 private struct TrayClearance: ViewModifier {
+    let goBack: (() -> Void)?
     @Environment(AppNavigator.self) private var navigator: AppNavigator?
     @Environment(\.rootTab) private var tab
     @Environment(\.isPresented) private var isAboveAnother
@@ -81,6 +83,8 @@ private struct TrayClearance: ViewModifier {
                     guard tab == navigator?.tab else { return }
                     if isAboveAnother {
                         dismiss()
+                    } else if !isCovered, let goBack {
+                        goBack()
                     } else if !isCovered {
                         withAnimation(reduceMotion ? nil : .default) { page.scrollTo(PageTop.id, anchor: .top) }
                     }
