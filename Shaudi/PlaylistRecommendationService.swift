@@ -133,10 +133,6 @@ struct PlaylistRecommendationResult {
     var visibleRecommendations: [ResolvedRecommendation]
     var spareResolved: [ResolvedRecommendation]
     var deferredCandidates: [ScoredPlaylistCandidate]
-
-    var canFindMore: Bool {
-        visibleRecommendations.count < 5 && !deferredCandidates.isEmpty
-    }
 }
 
 private struct SavedPlaylistRecommendation: Codable {
@@ -449,7 +445,7 @@ final class PlaylistRecommendationService {
 
     private func visibleOnly(_ result: PlaylistRecommendationResult) -> PlaylistRecommendationResult {
         PlaylistRecommendationResult(
-            visibleRecommendations: Array(result.visibleRecommendations.prefix(5)),
+            visibleRecommendations: result.visibleRecommendations,
             spareResolved: [],
             deferredCandidates: []
         )
@@ -568,9 +564,11 @@ final class PlaylistRecommendationService {
 
     /// Refresh exclusions live only for this request. The old SwiftData pool is
     /// untouched until a nonempty replacement has passed validation and saves.
+    /// With `keepsShown` the new songs join the old ones instead: that is "Find More".
     func refreshPool(
         for playlist: Playlist,
-        rotation: Int = 0
+        rotation: Int = 0,
+        keepsShown: Bool = false
     ) async throws -> PlaylistRecommendationResult {
         let oldPool = savedPool(for: playlist)
         let key = playlistKey(playlist)
@@ -592,12 +590,26 @@ final class PlaylistRecommendationService {
             )
             try Task.checkCancellation()
             guard generationTokens[key] == token else { throw CancellationError() }
-            let valid = visibleOnly(revalidate(
+            var valid = visibleOnly(revalidate(
                 generated, for: playlist.tracksInPlaybackOrder, playlistID: key
             ))
+            if keepsShown, valid.visibleRecommendations.isEmpty {
+                // Asked for by hand, so a few of the costly official searches are justified, but not one per candidate.
+                var rest = generated
+                rest.deferredCandidates = Array(generated.deferredCandidates.prefix(5))
+                valid = visibleOnly(try await findMore(
+                    for: playlist.tracksInPlaybackOrder, playlistID: key, currentResult: rest,
+                    currentTracks: { playlist.tracksInPlaybackOrder },
+                    isCurrent: { self.generationTokens[key] == token && playlist.modelContext != nil }
+                ))
+            }
             guard !valid.visibleRecommendations.isEmpty else {
                 cache.remove(playlistID: key)
                 throw PoolError.noNewRecommendations
+            }
+            if keepsShown {
+                valid.visibleRecommendations = oldPool.visibleRecommendations + valid.visibleRecommendations
+                return try saveExplicitExpansion(valid, for: playlist, expectedCurrent: oldPool)
             }
             try persistPool(valid, for: playlist)
             return valid
@@ -732,9 +744,6 @@ final class PlaylistRecommendationService {
 
 #if DEBUG
         print("[PlaylistRecommendations] visible result count=\(result.visibleRecommendations.count)")
-        if result.canFindMore {
-            print("[PlaylistRecommendations] findMore available deferredCount=\(result.deferredCandidates.count)")
-        }
 #endif
 
         if let playlistID {
@@ -935,6 +944,8 @@ final class PlaylistRecommendationService {
         var seenIdentities = profile.existingIdentities
         var visible: [ResolvedRecommendation] = []
         var spare: [ResolvedRecommendation] = []
+        // Five, or as many as "Find More" has already brought.
+        let limit = max(5, result.visibleRecommendations.count)
 
         for item in result.visibleRecommendations + result.spareResolved {
             let videoID = item.youtubeResult.youtubeVideoID.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -943,7 +954,7 @@ final class PlaylistRecommendationService {
                   !seenIdentities.contains(item.songIdentity) else { continue }
             seenVideoIDs.insert(videoID)
             seenIdentities.insert(item.songIdentity)
-            if visible.count < 5 { visible.append(item) }
+            if visible.count < limit { visible.append(item) }
             else { spare.append(item) }
         }
 

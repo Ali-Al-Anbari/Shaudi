@@ -72,7 +72,6 @@ struct PlaylistDetailView: View {
     @State private var isFindingMore = false
     @State private var recommendationsErrorMessage: String?
     @State private var recommendationTask: Task<Void, Never>?
-    @State private var findMoreTask: Task<Void, Never>?
     @State private var recommendationRequest = PlaylistRecommendationRequestState()
     @State private var recommendationRotation = 0
     @State private var quickAddErrorMessage: String?
@@ -131,9 +130,9 @@ struct PlaylistDetailView: View {
                     isFindingMore: isFindingMore,
                     errorMessage: recommendationsErrorMessage,
                     viewport: recommendationViewport,
-                    onRefresh: handleRefreshRecommendations,
+                    onRefresh: { fetchRecommendations(keepsShown: false) },
                     onRetry: loadRecommendations,
-                    onFindMore: handleFindMore,
+                    onFindMore: { fetchRecommendations(keepsShown: true) },
                     onPlay: handlePlayRecommendation,
                     onAdd: handleAddRecommendation,
                     onAddToPlaylist: { router.sheet = .addToPlaylist(TrackPersistence.transientTrack(for: $0)) },
@@ -374,89 +373,42 @@ struct PlaylistDetailView: View {
         }
     }
 
-    private func handleFindMore() {
-        guard !isFindingMore, recommendationResult.canFindMore else { return }
-        invalidateRecommendationRequests()
-        let currentTracks = tracks
-        let signature = trackOrderSignature
-        let requestID = recommendationRequest.begin(signature: signature)
-        let playlistID = String(describing: playlist.persistentModelID)
-        let startingResult = recommendationResult
-        isFindingMore = true
-
-        findMoreTask = Task { @MainActor in
-            do {
-                let updated = try await PlaylistRecommendationService.shared.findMore(
-                    for: currentTracks,
-                    playlistID: playlistID,
-                    currentResult: startingResult,
-                    currentTracks: { tracks },
-                    isCurrent: {
-                        isPlaylistVisible && recommendationRequest.matches(
-                            requestID, signature: trackOrderSignature
-                        )
-                    }
-                )
-                guard !Task.isCancelled, isPlaylistVisible,
-                      recommendationRequest.matches(requestID, signature: trackOrderSignature)
-                else { return }
-                _ = try PlaylistRecommendationService.shared.saveExplicitExpansion(
-                    updated, for: playlist, expectedCurrent: startingResult
-                )
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    recommendationResult = updated
-                }
-                isFindingMore = false
-            } catch is CancellationError {
-                guard recommendationRequest.matches(requestID, signature: trackOrderSignature) else { return }
-                isFindingMore = false
-            } catch {
-                guard !Task.isCancelled, isPlaylistVisible,
-                      recommendationRequest.matches(requestID, signature: trackOrderSignature)
-                else { return }
-                isFindingMore = false
-            }
-        }
-    }
-
     private func invalidateRecommendationRequests() {
         recommendationRequest.invalidate()
         recommendationTask?.cancel()
-        findMoreTask?.cancel()
         recommendationTask = nil
-        findMoreTask = nil
         isRecommendationsLoading = false
         isFindingMore = false
     }
 
-    private func handleRefreshRecommendations() {
+    /// New songs in place of the ones shown, or below them.
+    private func fetchRecommendations(keepsShown: Bool) {
         guard !isRecommendationsLoading, !isFindingMore else { return }
         recommendationRotation += 1
         invalidateRecommendationRequests()
         let signature = trackOrderSignature
         let requestID = recommendationRequest.begin(signature: signature)
-        isRecommendationsLoading = true
+        if keepsShown { isFindingMore = true } else { isRecommendationsLoading = true }
         recommendationsErrorMessage = nil
         recommendationTask = Task { @MainActor in
             do {
-                let replacement = try await PlaylistRecommendationService.shared.refreshPool(
-                    for: playlist, rotation: recommendationRotation
+                let updated = try await PlaylistRecommendationService.shared.refreshPool(
+                    for: playlist, rotation: recommendationRotation, keepsShown: keepsShown
                 )
                 guard !Task.isCancelled, isPlaylistVisible,
                       recommendationRequest.matches(requestID, signature: trackOrderSignature)
                 else { return }
-                recommendationResult = replacement
-                isRecommendationsLoading = false
+                recommendationResult = updated
             } catch is CancellationError {
                 guard recommendationRequest.matches(requestID, signature: trackOrderSignature) else { return }
-                isRecommendationsLoading = false
             } catch {
                 guard !Task.isCancelled, isPlaylistVisible,
                       recommendationRequest.matches(requestID, signature: trackOrderSignature)
                 else { return }
                 recommendationsErrorMessage = error.localizedDescription
-                isRecommendationsLoading = false
             }
+            isRecommendationsLoading = false
+            isFindingMore = false
         }
     }
 

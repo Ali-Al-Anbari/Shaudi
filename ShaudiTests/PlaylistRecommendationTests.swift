@@ -380,8 +380,8 @@ final class PlaylistRecommendationTests: XCTestCase {
         XCTAssertEqual(result.deferredCandidates.first?.identity.title, "High Rank Song")
     }
 
-    // 9. fewer than 5 safe results produces Find More state
-    func testFewerThan5SafeResultsProducesFindMoreState() async throws {
+    // 9. songs without a safe result are kept for later
+    func testSongsWithoutSafeResultAreDeferred() async throws {
         let tracks = [makeTrack(id: "v1", title: "Seed Song", artist: "Seed Artist")]
 
         let service = makeService(
@@ -403,25 +403,6 @@ final class PlaylistRecommendationTests: XCTestCase {
         let result = try await service.recommendations(for: tracks)
         XCTAssertEqual(result.visibleRecommendations.count, 2)
         XCTAssertEqual(result.deferredCandidates.count, 1)
-        XCTAssertTrue(result.canFindMore)
-    }
-
-    // 10. 5 safe results does NOT show Find More unnecessarily
-    func test5SafeResultsDoesNotShowFindMoreUnnecessarily() async throws {
-        let tracks = [makeTrack(id: "v1", title: "Seed Song", artist: "Seed Artist")]
-
-        let service = makeService(
-            similarTracks: { _, _, _, _ in
-                (1...5).map { self.makeSimilar(artist: "Artist \($0)", title: "Song \($0)", match: 0.9 - Double($0) * 0.01) }
-            },
-            safeResolve: { candidate in
-                self.makeResolved(artist: candidate.artist, title: candidate.title, videoID: candidate.title)
-            }
-        )
-
-        let result = try await service.recommendations(for: tracks)
-        XCTAssertEqual(result.visibleRecommendations.count, 5)
-        XCTAssertFalse(result.canFindMore)
     }
 
     // 11. tapping Find More permits official search fallback
@@ -451,7 +432,6 @@ final class PlaylistRecommendationTests: XCTestCase {
         let initialResult = try await service.recommendations(for: tracks, playlistID: "p1")
         XCTAssertEqual(initialResult.visibleRecommendations.count, 1)
         XCTAssertEqual(officialResolveCalls, 0)
-        XCTAssertTrue(initialResult.canFindMore)
 
         let updated = try await service.findMore(for: tracks, playlistID: "p1", currentResult: initialResult)
         XCTAssertEqual(officialResolveCalls, 1)
@@ -492,7 +472,6 @@ final class PlaylistRecommendationTests: XCTestCase {
         XCTAssertEqual(updated.visibleRecommendations.count, 5)
         XCTAssertEqual(officialCalls, 2, "Should stop immediately after resolving 2 songs to reach 5 visible")
         XCTAssertEqual(updated.deferredCandidates.count, 2, "Remaining 2 deferred songs should not be queried")
-        XCTAssertFalse(updated.canFindMore)
     }
 
     // 13. Find More does not search all remaining candidates unnecessarily

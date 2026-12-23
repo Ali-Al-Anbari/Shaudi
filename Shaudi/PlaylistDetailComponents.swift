@@ -124,17 +124,15 @@ struct PlaylistSuggestions: View {
 
                 if let errorMessage { note(errorMessage).padding(.vertical, 6) }
 
-                if result.canFindMore {
-                    Button(action: onFindMore) {
-                        HStack(spacing: 8) {
-                            if isFindingMore { ProgressView().tint(ShaudiTheme.accentText) }
-                            Text(isFindingMore ? "Finding more…" : "Find More")
-                        }
+                Button(action: onFindMore) {
+                    HStack(spacing: 8) {
+                        if isFindingMore { ProgressView().tint(ShaudiTheme.accentText) }
+                        Text(isFindingMore ? "Finding more…" : "Find More")
                     }
-                    .buttonStyle(QuietButtonStyle(fillsWidth: true))
-                    .disabled(isFindingMore)
-                    .padding(.top, 10)
                 }
+                .buttonStyle(QuietButtonStyle(fillsWidth: true))
+                .disabled(isFindingMore || isLoading)
+                .padding(.top, 10)
             }
         }
     }

@@ -250,6 +250,22 @@ final class PlaylistRecommendationPoolTests: XCTestCase {
         XCTAssertEqual(ids(oldAgain), ids(old))
     }
 
+    func testFindMoreAddsBelowWhatIsShownAndIsSaved() async throws {
+        let (_, playlist, _) = try fixture()
+        var suppliedBatch = 1
+        let engine = service { _, _, _, _ in self.candidates(1) + self.candidates(suppliedBatch) }
+        _ = try await engine.generateIfPoolEmpty(for: playlist)
+        suppliedBatch = 2
+        let more = try await engine.refreshPool(for: playlist, keepsShown: true)
+        XCTAssertEqual(ids(more), (1...5).map { "v1-\($0)" } + (1...5).map { "v2-\($0)" })
+        XCTAssertEqual(ids(engine.savedPool(for: playlist)), ids(more))
+        do {
+            _ = try await engine.refreshPool(for: playlist, keepsShown: true)
+            XCTFail("Nothing new must be said, not hidden")
+        } catch PlaylistRecommendationService.PoolError.noNewRecommendations {}
+        XCTAssertEqual(ids(engine.savedPool(for: playlist)), ids(more))
+    }
+
     func testRefreshFailureKeepsOldPool() async throws {
         let (_, playlist, _) = try fixture()
         var returnCandidates = true
