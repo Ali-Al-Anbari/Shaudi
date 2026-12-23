@@ -93,6 +93,12 @@ final class AppNavigator {
     var sideInset: CGFloat = 0
     /// Words the Library could not find, to be looked for on YouTube. Search takes them over and clears them.
     var youTubeQuery: String?
+    /// Counts taps on the tab that is already open: its pages close, and the first one goes back to its top.
+    private(set) var returns = 0
+
+    func select(_ chosen: RootTab) {
+        if chosen == tab { returns += 1 } else { tab = chosen }
+    }
 
     func searchYouTube(for words: String) {
         youTubeQuery = words
@@ -190,7 +196,8 @@ struct ContentView: View {
     private var bars: some View {
         BottomTray(
             playbackManager: playbackManager,
-            selectedTab: $navigator.tab,
+            selectedTab: navigator.tab,
+            onSelect: navigator.select,
             onOpenPlayer: { navigator.isPlayerOpen = true },
             onOpenStation: openStation,
             letterID: loveLetterCoordinator.visibleLetter?.id
@@ -257,7 +264,8 @@ struct ContentView: View {
 /// The song that is playing and the five tabs, on one surface. The launch screen's heart marks the open tab.
 private struct BottomTray: View {
     @ObservedObject var playbackManager: PlaybackManager
-    @Binding var selectedTab: RootTab
+    let selectedTab: RootTab
+    let onSelect: (RootTab) -> Void
     let onOpenPlayer: () -> Void
     let onOpenStation: (UUID) -> Void
     /// The heart beats once when it sends a letter.
@@ -310,7 +318,7 @@ private struct BottomTray: View {
     private func tabButton(_ tab: RootTab, title: String, systemImage: String) -> some View {
         let isSelected = selectedTab == tab
         return Button {
-            selectedTab = tab
+            onSelect(tab)
         } label: {
             VStack(spacing: 3) {
                 Image(systemName: systemImage)

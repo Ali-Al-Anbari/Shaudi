@@ -36,23 +36,39 @@ extension View {
     /// The same for a page that brings its own light.
     func clockFade() -> some View { modifier(PageRoom(light: nil, drawsLight: false)) }
 
-    /// Ends a page above the tray instead of behind it, keeps it beside the notch in landscape, and lets it know when it
-    /// is out of sight. Every page inside a tab needs this or one of the two above.
+    /// Ends a page above the tray instead of behind it, keeps it beside the notch in landscape, lets it know when it is
+    /// out of sight, and answers a second tap on the open tab. Every page inside a tab needs this or one of the two above.
     func clearsTray() -> some View { modifier(TrayClearance()) }
 }
 
 private struct TrayClearance: ViewModifier {
     @Environment(AppNavigator.self) private var navigator: AppNavigator?
     @Environment(\.rootTab) private var tab
+    @Environment(\.isPresented) private var isAboveAnother
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isCovered = false
 
     func body(content: Content) -> some View {
         let trayHeight = navigator?.trayHeight ?? 0
-        content
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                Color.clear.frame(height: trayHeight > 0 ? trayHeight + 12 : 0).allowsHitTesting(false)
-            }
-            .safeAreaPadding(.horizontal, navigator?.sideInset ?? 0)
-            .environment(\.isTabVisible, navigator.map { !$0.isPlayerOpen && (tab == nil || tab == $0.tab) } ?? true)
+        ScrollViewReader { page in
+            content
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    Color.clear.frame(height: trayHeight > 0 ? trayHeight + 12 : 0).allowsHitTesting(false)
+                }
+                .safeAreaPadding(.horizontal, navigator?.sideInset ?? 0)
+                .environment(\.isTabVisible, navigator.map { !$0.isPlayerOpen && (tab == nil || tab == $0.tab) } ?? true)
+                .onChange(of: navigator?.returns) {
+                    guard tab == navigator?.tab else { return }
+                    if isAboveAnother {
+                        dismiss()
+                    } else if !isCovered {
+                        withAnimation(reduceMotion ? nil : .default) { page.scrollTo(PageTop.id, anchor: .top) }
+                    }
+                }
+        }
+        .onAppear { isCovered = false }
+        .onDisappear { isCovered = true }
     }
 }
 
@@ -76,6 +92,9 @@ private struct PageRoom: ViewModifier {
     }
 }
 
+/// Marks the first thing on a page, where a second tap on its tab leads.
+enum PageTop { static let id = "page top" }
+
 /// A page's name, with the page's own buttons beside it.
 struct PageTitle<Actions: View>: View {
     let title: String
@@ -96,6 +115,7 @@ struct PageTitle<Actions: View>: View {
         .frame(minHeight: 52)
         // Lying on its side the phone has no clock above the title.
         .padding(.top, verticalSizeClass == .compact ? 14 : 0)
+        .id(PageTop.id)
     }
 }
 

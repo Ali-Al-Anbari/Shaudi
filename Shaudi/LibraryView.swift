@@ -87,6 +87,7 @@ struct LibraryView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 banner(light)
+                    .id(PageTop.id)
 
                 VStack(alignment: .leading, spacing: 0) {
                     if let last = recent.first {
