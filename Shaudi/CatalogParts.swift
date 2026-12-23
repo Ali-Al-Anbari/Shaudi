@@ -8,7 +8,7 @@ import SwiftUI
 /// An artist in a circle: the photograph, or the first letter of the name.
 struct ArtistPortrait: View {
     let name: String
-    let photo: ArtistPhoto?
+    let photo: URL?
     var letterSize: CGFloat = 22
 
     var body: some View {
@@ -16,7 +16,7 @@ struct ArtistPortrait: View {
             // Faces are in the upper part of a portrait.
             .overlay(alignment: .top) {
                 if let photo {
-                    SongArtworkView(request: ArtworkLookupRequest(picture: photo.smallURL)) { letter }
+                    SongArtworkView(request: ArtworkLookupRequest(picture: photo)) { letter }
                 } else {
                     letter
                 }
@@ -43,7 +43,7 @@ struct AlbumTile: View {
             Color.clear
                 .aspectRatio(1, contentMode: .fit)
                 .overlay {
-                    SongArtworkView(request: ArtworkLookupRequest(picture: album.coverURL)) { CoverPlaceholder(font: .title) }
+                    SongArtworkView(request: ArtworkLookupRequest(album)) { CoverPlaceholder(font: .title) }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .padding(.bottom, 6)
@@ -105,7 +105,7 @@ struct RoundButtonLabel: View {
 
 /// Play and shuffle for a page of songs. While they are what plays, the first pauses and the second switches the order.
 struct CatalogPlayButtons: View {
-    let id: UUID
+    let id: String
     var isEnabled = true
     let play: () -> Void
     let shuffle: () -> Void
@@ -138,7 +138,7 @@ struct CatalogPlayButtons: View {
 
 extension PlaybackManager {
     /// Whether what plays was started on this artist's or album's page.
-    func isPlayingCatalog(_ id: UUID) -> Bool { currentPlayableTrack != nil && isPlaying(from: .catalog(id)) }
+    func isPlayingCatalog(_ id: String) -> Bool { currentPlayableTrack != nil && isPlaying(from: .catalog(id)) }
 }
 
 extension String {

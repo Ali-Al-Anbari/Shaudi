@@ -6,61 +6,89 @@
 import CryptoKit
 import Foundation
 
-/// Artists, albums and songs for the artist pages: first what is on the device, then what the open catalogs add. Answers
-/// are kept on the device, and two pages asking for the same thing share one request.
+/// Artists, albums and songs for the artist pages. Deezer names them and lists their work; what is on the device tells
+/// artists apart, orders the similar ones, and stands in when there is no connection. Answers are kept on the device for a
+/// limited time, and two pages asking for the same thing share one request.
 actor ArtistCatalog {
     static let shared = ArtistCatalog()
 
-    enum Identification: Equatable, Sendable {
+    enum Identification: Codable, Equatable, Sendable {
         case found(ArtistRef)
         /// Several artists have this name and nothing says which one is meant.
         case several([ArtistRef])
         case unknown
     }
 
+    struct Albums: Codable, Sendable {
+        var albums: [CatalogAlbum]
+        var isComplete: Bool
+    }
+
     private let client: ArtistCatalogClient
     private let cache: ArtistCatalogCache
     private let bundle: @Sendable () async -> RecommendationBundle?
     private let graph: @Sendable () async -> RecommendationGraph?
-    private let recordings: MusicBrainzRecommendationService?
+    /// Covers and ISRCs that arrive anyway spare the rest of the app its own requests.
+    private let harvest: @Sendable ([CatalogSong]) async -> Void
+    private let isrc: @Sendable (String, String) async -> String?
     private var running: [String: Task<any Sendable, Error>] = [:]
 
     init(
         client: ArtistCatalogClient = ArtistCatalogClient(), cache: ArtistCatalogCache = ArtistCatalogCache(),
         bundle: @escaping @Sendable () async -> RecommendationBundle? = { await RecommendationBundleManager.shared.activeBundle() },
         graph: @escaping @Sendable () async -> RecommendationGraph? = { await RecommendationGraphManager.shared.activeGraph() },
-        recordings: MusicBrainzRecommendationService? = MusicBrainzRecommendationService()
+        harvest: @escaping @Sendable ([CatalogSong]) async -> Void = { await OfficialArtworkResolver.shared.recordExternalDeezerMatches($0.compactMap(\.artworkMatch)) },
+        isrc: @escaping @Sendable (String, String) async -> String? = { await OfficialArtworkResolver.shared.cachedISRC(artist: $0, title: $1) }
     ) {
         self.client = client
         self.cache = cache
         self.bundle = bundle
         self.graph = graph
-        self.recordings = recordings
+        self.harvest = harvest
+        self.isrc = isrc
     }
 
     // MARK: Who is it?
 
-    /// A song by the artist settles which of several namesakes is meant. Without one, a name that belongs to somebody far
-    /// better known than the others means them; otherwise the listener chooses.
+    /// A song by the artist settles which of several namesakes is meant. Without one, a name that belongs to somebody with
+    /// far more fans than the others means them; otherwise the listener chooses.
     func identify(_ credit: ArtistCredit) async throws -> Identification {
-        if let artist = credit.artist { return .found(artist) }
+        if let artist = credit.artist, artist.deezerID != nil { return .found(artist) }
         let name = SongNormalization.artist(credit.name)
         guard !SongNormalization.text(name).isEmpty else { return .unknown }
-        let offline = await bundle()?.artists(named: name) ?? []
+        let offline = await bundle()?.artists(named: name).map(\.ref) ?? []
+        do {
+            return try await kept("who \(SongNormalization.text(name))\u{1F}\(SongNormalization.text(credit.song ?? ""))", days: 30) { [self] in
+                try await look(for: name, song: credit.song, offline: offline)
+            }
+        } catch {
+            // Without a connection there is still what the device knows.
+            guard !Task.isCancelled, let artist = offline.first else { throw error }
+            return .found(credit.artist ?? artist)
+        }
+    }
 
-        if let song = credit.song, let graph = await graph(),
-           let row = graph.row(artistNames: [name] + offline.map(\.ref.name), title: song),
-           let hit = graph.hydrate(rows: [row]).first, let id = UUID(uuidString: hit.artistMBID) {
-            return .found(ArtistRef(id: id, name: hit.artist))
+    private func look(for name: String, song: String?, offline: [ArtistRef]) async throws -> Identification {
+        // "Yung Bruh" is the Lil Tracy of other catalogs.
+        let names = [name] + offline.prefix(1).map(\.name).filter { SongNormalization.text($0) != SongNormalization.text(name) }
+        let keys = names.map(SongNormalization.text)
+        if let song {
+            let key = GraphTitle.key(song)
+            func credited(in songs: [CatalogSong]) -> ArtistRef? {
+                let artists = songs.filter { GraphTitle.key($0.title) == key }.flatMap(\.artists).compactMap(\.artist)
+                return keys.lazy.compactMap { key in artists.first { SongNormalization.text($0.name) == key } }.first
+            }
+            if let code = await isrc(name, song), let same = try? await client.song(isrc: code), let artist = credited(in: [same]) { return .found(artist) }
+            let songs = try await client.songs(artist: name, title: song)
+            await harvest(songs)
+            if let artist = credited(in: songs) { return .found(artist) }
         }
-        // The song is not among the well-known ones, so its artist may be a lesser-known namesake.
-        if let song = credit.song, let hit = try? await recordings?.recording(artist: name, title: song) {
-            return .found(offline.first { $0.ref.id == hit.artistMBID }?.ref ?? ArtistRef(id: hit.artistMBID, name: name))
+        for name in names {
+            let all = try await client.artists(named: name)
+            guard let best = all.first else { continue }
+            return all.count == 1 || best.fans >= 10 * max(all[1].fans, 1) ? .found(best.ref) : .several(all.map(\.ref))
         }
-        if let best = offline.first, offline.count == 1 || best.listeners >= 10 * max(offline[1].listeners, 1) { return .found(best.ref) }
-        let all = try await namesakes(name)
-        if all.isEmpty { return offline.isEmpty ? .unknown : .several(offline.map(\.ref)) }
-        return all.count == 1 ? .found(all[0]) : .several(all)
+        return .unknown
     }
 
     /// The one clearly best-known artist with this name, from the device alone.
@@ -73,116 +101,193 @@ actor ArtistCatalog {
     /// Everybody with this name, for choosing by hand.
     func namesakes(_ name: String) async throws -> [ArtistRef] {
         let client = client
-        return try await kept("names " + SongNormalization.text(name), days: 30) { try await client.artists(named: name) }
+        return try await kept("names " + SongNormalization.text(name), days: 30) { try await client.artists(named: name).map(\.ref) }
     }
 
-    // MARK: On the device
+    /// The artist with their photograph.
+    func profile(of artist: ArtistRef) async throws -> ArtistRef {
+        guard artist.photo == nil, let id = artist.deezerID else { return artist }
+        let client = client
+        return try await kept("artist \(id)", days: 1) { try await client.artist(id) }
+    }
 
-    /// The artist's best-known songs. At once, without a request; only their lengths and covers are looked up later.
-    func popularSongs(of artist: ArtistRef, limit: Int = 50) async -> [CatalogSong] {
-        (await graph()?.songs(ofArtist: artist.id, limit: limit) ?? []).compactMap { song in
-            UUID(uuidString: song.mbid).map {
-                CatalogSong(id: $0, title: GraphTitle.display(song.title), artists: [CatalogArtistCredit(id: artist.id, name: song.artist, join: "")])
+    // MARK: Songs
+
+    /// The artist's best-known songs, in Deezer's order. Without Deezer, the ones the device knows.
+    func popularSongs(of artist: ArtistRef, limit: Int = 15) async throws -> [CatalogSong] {
+        guard let id = artist.deezerID else { return await offlineSongs(of: artist, limit: limit) }
+        let client = client, harvest = harvest
+        do {
+            let top: [CatalogSong] = try await kept("top \(limit) \(id)", days: 1) {
+                let songs = try await client.top(of: id, limit: limit)
+                await harvest(songs)
+                return songs
             }
+            if !top.isEmpty { return Self.popular(top, of: artist) }
+        } catch {
+            let songs = await offlineSongs(of: artist, limit: limit)
+            if songs.isEmpty { throw error }
+            return songs
+        }
+        return await offlineSongs(of: artist, limit: limit)
+    }
+
+    private func offlineSongs(of artist: ArtistRef, limit: Int) async -> [CatalogSong] {
+        var known = artist.mbid
+        if known == nil { known = await wellKnown(artist.name)?.mbid }
+        guard let mbid = known else { return [] }
+        return (await graph()?.songs(ofArtist: mbid, limit: limit) ?? []).map {
+            CatalogSong(id: "mb:" + $0.mbid, title: GraphTitle.display($0.title), artists: [CatalogArtistCredit(artist)])
         }
     }
 
-    /// Artists whose listeners overlap with this one's, the closest first.
-    func similarArtists(to artist: ArtistRef, count: Int = 12) async -> [ArtistRef] {
-        guard let bundle = await bundle(), let own = bundle.artist(mbid: artist.id), own.isCollaborative else { return [] }
-        var names: Set<String> = [SongNormalization.text(artist.name), SongNormalization.text(own.name)]
+    /// Each song once, in the version that was on a record of its own; then songs the artist is a guest on, then altered ones.
+    static func popular(_ songs: [CatalogSong], of artist: ArtistRef) -> [CatalogSong] {
+        func isAltered(_ song: CatalogSong) -> Bool {
+            !ArtworkIdentityMatcher.versionFlags(of: song.title).isDisjoint(with: [.derivative, .live, .remix]) || song.isLive == true
+        }
+        var order: [String] = [], versions: [String: [CatalogSong]] = [:]
+        for song in songs {
+            let key = GraphTitle.key(CatalogSong.plain(song.title))
+            if versions[key] == nil { order.append(key) }
+            versions[key, default: []].append(song)
+        }
+        let distinct = order.compactMap { key in
+            let all = versions[key]!
+            return all.first { !isAltered($0) && !ArtworkIdentityMatcher.isCompilationAlbum($0.albumTitle) } ?? all.first { !isAltered($0) } ?? all.first
+        }
+        let altered = distinct.filter(isAltered), plain = distinct.filter { !isAltered($0) }
+        let own = plain.filter { $0.artists.first?.artist?.id == artist.id }
+        return own + plain.filter { $0.artists.first?.artist?.id != artist.id } + altered
+    }
+
+    /// The same song with its length, for one known only by its title. The song that is starting waits for the answer.
+    func detailed(_ song: CatalogSong) async throws -> CatalogSong {
+        guard song.length == nil else { return song }
+        let client = client
+        return try await kept("song \(song.id)", days: 30) {
+            let key = GraphTitle.key(song.title)
+            let isAltered = !ArtworkIdentityMatcher.versionFlags(of: song.title).isEmpty
+            var found: [CatalogSong]
+            if let id = song.albumID, song.id.hasPrefix("single:") {
+                let album = CatalogAlbum(id: id, title: song.albumTitle ?? song.title, artists: song.artists, kind: .singles, date: song.date, coverURL: song.coverURL)
+                found = try await client.songs(on: album, isUrgent: true).flatMap(\.self)
+            } else {
+                let lead = SongNormalization.text(song.leadArtist)
+                found = try await client.songs(artist: song.leadArtist, title: song.title, isUrgent: true).filter { song in song.artists.contains { SongNormalization.text($0.name) == lead } }
+            }
+            found = found.filter { GraphTitle.key($0.title) == key && ArtworkIdentityMatcher.versionFlags(of: $0.title).subtracting([.remaster]).isEmpty != isAltered }
+            guard let same = found.first else { return song }
+            return CatalogSong(
+                id: song.id, title: same.title, artists: same.artists, length: same.length, albumID: song.albumID ?? same.albumID, albumTitle: song.albumTitle ?? same.albumTitle,
+                coverURL: song.coverURL ?? same.coverURL, date: song.date ?? same.date, isLive: same.isLive, isrc: same.isrc
+            )
+        }
+    }
+
+    /// Songs of others with this artist on them. `known` are the artist's own songs, which tell them from a namesake.
+    func appearances(of artist: ArtistRef, known: [CatalogSong]) async throws -> [CatalogSong] {
+        let client = client, titles = Set(known.filter { $0.artists.first?.artist?.id == artist.id }.map { GraphTitle.key($0.title) })
+        return try await kept("guest \(artist.id)", days: 7) { try await client.appearances(of: artist.name, known: titles) }
+    }
+
+    // MARK: Albums
+
+    /// The artist's records, one entry for each. `all` reads past the first hundred releases.
+    func albums(of artist: ArtistRef, all: Bool = false) async throws -> Albums {
+        let client = client
+        let first = try await kept("albums \(artist.id)", days: 7) {
+            let page = try await client.albums(of: artist, offset: 0)
+            return Albums(albums: page.albums, isComplete: page.albums.count >= page.total)
+        }
+        guard all, !first.isComplete else { return Albums(albums: CatalogAlbum.grouped(first.albums), isComplete: first.isComplete) }
+        let whole = try await kept("albums all \(artist.id)", days: 7) {
+            var albums = first.albums, offset = 100, total = Int.max
+            // shortcut: 1,000 releases an artist; more only compilers of samplers have.
+            while offset < min(total, 1_000) {
+                let page = try await client.albums(of: artist, offset: offset)
+                albums += page.albums
+                total = page.total
+                offset += 100
+            }
+            return Albums(albums: albums, isComplete: true)
+        }
+        return Albums(albums: CatalogAlbum.grouped(whole.albums), isComplete: true)
+    }
+
+    /// The album's editions, the plain one first. An album opened from a song finds the others among the kept records of its artist.
+    func editions(of album: CatalogAlbum) async -> [CatalogAlbum] {
+        if !album.editions.isEmpty { return album.editions }
+        if let artist = album.artists.first?.artist {
+            for key in ["albums all \(artist.id)", "albums \(artist.id)"] {
+                let known: Albums? = cache.value(key, maximumAge: 30 * 86_400)
+                if let same = CatalogAlbum.grouped(known?.albums ?? []).first(where: { $0.id == album.id || $0.editions.contains { $0.id == album.id } }) {
+                    return same.editions.isEmpty ? [same] : same.editions
+                }
+            }
+        }
+        return [album]
+    }
+
+    /// The album's songs in order, disc by disc.
+    func songs(on album: CatalogAlbum) async throws -> [[CatalogSong]] {
+        let client = client, harvest = harvest
+        return try await kept("album \(album.id)", days: 7) {
+            let discs = try await client.songs(on: album)
+            await harvest(discs.flatMap(\.self))
+            return discs
+        }
+    }
+
+    // MARK: Similar artists
+
+    /// Deezer's related artists, reordered by how much their listeners overlap on the device and whom the listener has in
+    /// their Library. Without Deezer, or on Low Data Mode, the closest ones the device knows.
+    func similarArtists(to artist: ArtistRef, songs: [CatalogSong], liked: Set<String> = [], count: Int = 16) async -> [ArtistRef] {
+        let bundle = await bundle()
+        let own = await twin(of: artist, songs: songs)
+        if let id = artist.deezerID, !RecommendationNetworkConditions.current.isConstrained {
+            let client = client
+            let related: [ArtistRef] = (try? await kept("related \(id)", days: 7) { try await client.related(to: id) }) ?? []
+            if related.count >= 4 {
+                let vector = own.flatMap { row in bundle?.unitVector(row: row) }
+                let overlap = related.map { other in
+                    vector.flatMap { vector in bundle?.artist(name: other.name).flatMap { $0.isCollaborative ? bundle?.unitVector(row: $0.row) : nil }.map { zip(vector, $0).reduce(0) { $0 + Double($1.0 * $1.1) } } }
+                }
+                return Self.fused(related, overlap: overlap, liked: liked)
+            }
+        }
+        guard let bundle, let own else { return [] }
+        var names: Set<String> = [SongNormalization.text(artist.name), SongNormalization.text(bundle.artist(row: own)?.name ?? "")]
         var similar: [ArtistRef] = []
-        for near in bundle.nearest(to: bundle.unitVector(row: own.row), count: 80, excluding: [own.row]) {
+        for near in bundle.nearest(to: bundle.unitVector(row: own), count: 80, excluding: [own]) {
             guard similar.count < count else { break }
-            guard let (ref, listeners) = bundle.ref(row: near.row), listeners >= 150,
+            guard let (ref, listeners) = bundle.ref(row: near.row), listeners >= 50, !ref.name.contains(/(?i)\btribute\b|\bkaraoke\b|\bcover(?:s| band)\b/),
                   names.insert(SongNormalization.text(ref.name)).inserted else { continue }
             similar.append(ref)
         }
         return similar
     }
 
-    // MARK: From the catalogs
-
-    func albums(of artist: ArtistRef) async throws -> [CatalogAlbum] {
-        let client = client
-        return try await kept("albums \(artist.id)", days: 3) { try await client.albums(of: artist.id) }
-    }
-
-    func recentSongs(of artist: ArtistRef, now: Date = .now) async throws -> [CatalogSong] {
-        let client = client
-        let since = String(Calendar.current.date(byAdding: .month, value: -18, to: now)!.formatted(.iso8601.year().month().day()).prefix(7))
-        return try await kept("recent \(artist.id)", days: 1) { try await client.recentSongs(of: artist, since: since) }
-    }
-
-    func appearances(of artist: ArtistRef) async throws -> [CatalogSong] {
-        let client = client
-        return try await kept("guest \(artist.id)", days: 7) { try await client.appearances(of: artist) }
-    }
-
-    /// The same songs with length, credits and album. A song nothing more is known about stays as it was. `isUrgent` when
-    /// the song that is starting waits for the answer.
-    func detailed(_ songs: [CatalogSong], isUrgent: Bool = false) async throws -> [CatalogSong] {
-        let client = client, ids = songs.map(\.id)
-        let found = try await kept("songs " + ids.map(\.uuidString).joined(), days: 30) { try await client.details(of: ids, isUrgent: isUrgent) }
-        return songs.map { song in
-            guard let more = found[song.id] else { return song }
-            return CatalogSong(
-                id: song.id, title: song.title, artists: more.artists.isEmpty ? song.artists : more.artists, length: more.length ?? song.length,
-                albumID: more.albumID ?? song.albumID, albumTitle: more.albumTitle ?? song.albumTitle, date: song.date, isLive: more.isLive ?? song.isLive, videoIDs: more.videoIDs
-            )
+    /// 0.55 Deezer's order, 0.35 shared listeners, 0.10 the listener's own taste. Whom the device does not know counts as average.
+    static func fused(_ related: [ArtistRef], overlap: [Double?], liked: Set<String>) -> [ArtistRef] {
+        let known = overlap.compactMap(\.self), low = known.min() ?? 0, range = (known.max() ?? 0) - low
+        return related.enumerated().map { place, artist in
+            let shared = overlap[place].map { range > 0 ? ($0 - low) / range : 0.5 } ?? 0.5
+            return (artist, 0.55 * (1 - Double(place) / Double(related.count)) + 0.35 * shared + (liked.contains(SongNormalization.text(artist.name)) ? 0.10 : 0))
         }
+        .sorted { $0.1 > $1.1 }.map(\.0)
     }
 
-    func photos(of artists: [ArtistRef]) async throws -> [UUID: ArtistPhoto] {
-        let client = client, ids = artists.map(\.id)
-        return try await kept("photos " + ids.map(\.uuidString).joined(), days: 30) { try await client.photos(of: ids) }
-    }
-
-    /// The album's different track lists, the usual one first. `all` also reads the editions beyond the first page.
-    func editions(of album: CatalogAlbum, all: Bool = false) async throws -> (editions: [CatalogEdition], isComplete: Bool) {
-        struct Found: Codable, Sendable { let editions: [CatalogEdition]; let isComplete: Bool }
-        let client = client
-        let first = try await kept("album \(album.id)", days: 30) {
-            let page = try await client.editions(of: album)
-            return Found(editions: Self.distinct(page.editions), isComplete: page.read >= page.total)
-        }
-        guard all, !first.isComplete else { return (first.editions, first.isComplete) }
-        let whole = try await kept("album all \(album.id)", days: 30) {
-            var editions = first.editions
-            var offset = 0, total = Int.max
-            // shortcut: 250 pressings an album, enough for all but the most reissued records.
-            while offset < min(total, 250) {
-                let page = try await client.editions(of: album, offset: offset)
-                guard page.read > 0 else { break }
-                offset += page.read
-                total = page.total
-                editions += page.editions
-            }
-            return Found(editions: Self.distinct(editions, first: first.editions.first?.id), isComplete: true)
-        }
-        return (whole.editions, true)
-    }
-
-    /// Pressings with the same songs are one edition. The usual one is the track list most pressings share; between equals,
-    /// the plain one and then the earliest.
-    static func distinct(_ editions: [CatalogEdition], first: UUID? = nil) -> [CatalogEdition] {
-        var groups: [String: [CatalogEdition]] = [:]
-        var order: [String] = []
-        for edition in editions {
-            let key = edition.songs.map { GraphTitle.key($0.title) }.joined(separator: "\u{1F}")
-            if groups[key] == nil { order.append(key) }
-            groups[key, default: []].append(edition)
-        }
-        let kept = order.compactMap { key -> (edition: CatalogEdition, pressings: Int)? in
-            let same = groups[key]!
-            // Two LPs hold what one CD does; the division means nothing to somebody who streams.
-            let best = same.min { ($0.discs.count, $0.note == nil ? 0 : 1, $0.date ?? "9") < ($1.discs.count, $1.note == nil ? 0 : 1, $1.date ?? "9") }
-            return best.map { ($0, same.count) }
-        }
-        let usual = kept.first { $0.edition.id == first }?.edition ?? kept.max { a, b in
-            (a.pressings, a.edition.note == nil ? 1 : 0, b.edition.date ?? "9") < (b.pressings, b.edition.note == nil ? 1 : 0, a.edition.date ?? "9")
-        }?.edition
-        return [usual].compactMap(\.self) + kept.map(\.edition).filter { $0.id != usual?.id }.sorted { ($0.date ?? "9") < ($1.date ?? "9") }
+    /// The same artist in the catalog on the device: one of that name with at least one of these songs.
+    private func twin(of artist: ArtistRef, songs: [CatalogSong]) async -> Int? {
+        guard let bundle = await bundle() else { return nil }
+        let row: (UUID) -> Int? = { mbid in bundle.artist(mbid: mbid).flatMap { $0.isCollaborative ? $0.row : nil } }
+        if let mbid = artist.mbid { return row(mbid) }
+        let titles = Set(songs.map { GraphTitle.key($0.title) }), graph = await graph()
+        return bundle.artists(named: artist.name).lazy.compactMap(\.ref.mbid)
+            .first { mbid in graph?.songs(ofArtist: mbid, limit: 60).contains { titles.contains(GraphTitle.key($0.title)) } == true }
+            .flatMap(row)
     }
 
     // MARK: Keeping
@@ -207,16 +312,30 @@ actor ArtistCatalog {
             return value
         } catch {
             if running[key] == task { running[key] = nil }
-            if let old: Value = cache.value(key, maximumAge: .infinity) { return old }
+            if let old: Value = cache.value(key, maximumAge: 30 * 86_400) { return old }
             throw error
         }
     }
 }
 
+private nonisolated extension CatalogSong {
+    /// Its cover and ISRC, as the rest of the app keeps them.
+    var artworkMatch: (artist: String, title: String, match: OfficialArtworkMatch)? {
+        guard let coverURL else { return nil }
+        return (leadArtist, title, OfficialArtworkMatch(
+            artworkURL: OfficialArtworkService.thumbnailVariantURL(for: coverURL), largeArtworkURL: coverURL, provider: .deezer, isrc: isrc,
+            matchedArtist: leadArtist, matchedTitle: title, albumTitle: albumTitle, score: 90
+        ))
+    }
+}
+
 /// One small file for each answer, in the folder the system empties when space runs out. Not part of a device backup.
+/// Nothing stays longer than `maximumDays`.
 nonisolated struct ArtistCatalogCache: Sendable {
     var folder = URL.cachesDirectory.appending(path: "ArtistCatalog", directoryHint: .isDirectory)
     var maximumFiles = 400
+    var maximumBytes = 4_000_000
+    var maximumDays = 30.0
 
     private func file(_ key: String) -> URL {
         folder.appending(path: SHA256.hash(data: Data(key.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined() + ".json")
@@ -235,9 +354,15 @@ nonisolated struct ArtistCatalogCache: Sendable {
         guard let data = try? JSONEncoder().encode(value) else { return }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? data.write(to: file(key), options: .atomic)
-        guard let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey]),
-              files.count > maximumFiles else { return }
-        let dated = files.map { ($0, (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) }
-        for old in dated.sorted(by: { $0.1 < $1.1 }).prefix(files.count - maximumFiles * 3 / 4) { try? FileManager.default.removeItem(at: old.0) }
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey]
+        guard let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys)) else { return }
+        let oldest = Date.now.addingTimeInterval(-maximumDays * 86_400)
+        var count = 0, bytes = 0
+        let dated = files.map { file in (file, try? file.resourceValues(forKeys: keys)) }
+        for (file, values) in dated.sorted(by: { ($0.1?.contentModificationDate ?? .distantPast) > ($1.1?.contentModificationDate ?? .distantPast) }) {
+            count += 1
+            bytes += values?.fileSize ?? 0
+            if count > maximumFiles || bytes > maximumBytes || (values?.contentModificationDate ?? .distantPast) < oldest { try? FileManager.default.removeItem(at: file) }
+        }
     }
 }

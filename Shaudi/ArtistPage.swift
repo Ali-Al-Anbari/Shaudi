@@ -17,7 +17,7 @@ struct ArtistPage: View {
     @State private var model: ArtistPageModel
     @State private var router = SongRouter()
     @State private var own: [Track] = []
-    @State private var copies: [UUID: Track] = [:]
+    @State private var copies: [String: Track] = [:]
     @State private var light: Color?
     @State private var showsAllPopular = false
     @State private var showsAllAppearances = false
@@ -50,7 +50,6 @@ struct ArtistPage: View {
             discography
             appearances
             similar
-            credit
         }
         .tint(ShaudiTheme.accentText)
         .toolbar {
@@ -66,7 +65,7 @@ struct ArtistPage: View {
         }
         .songRoutes(router, origin: .library, here: artist) { own }
         .navigationDestination(item: $openKind) { kind in
-            AlbumsPage(title: kind.rawValue, albums: model.albums(kind), light: light, here: artist)
+            AlbumsPage(kind: kind, model: model, light: light)
         }
         .navigationDestination(isPresented: $isShowingOwn) { CollectionView(initialSearch: artist.name) }
         .task { await model.load() }
@@ -94,9 +93,9 @@ struct ArtistPage: View {
     @ViewBuilder
     private var popular: some View {
         if !model.popular.isEmpty {
-            heading("Popular", action: model.popular.count > 5 ? (showsAllPopular ? "Show less" : "Show all \(model.popular.count)") : nil) {
+            heading("Popular", action: model.popular.count > 5 ? (showsAllPopular ? "Show less" : "Show all") : nil) {
                 withAnimation(.easeOut(duration: 0.2)) { showsAllPopular.toggle() }
-                if showsAllPopular { Task { await model.loadDetails(first: 50) } }
+                if showsAllPopular { Task { await model.loadAllPopular() } }
             }
             .pageRow(top: 10)
             songs(showsAllPopular ? model.popular : Array(model.popular.prefix(5)), of: model.popular)
@@ -110,9 +109,9 @@ struct ArtistPage: View {
             OpenAlbumButton(album: album) { LatestRelease(album: album) }
                 .pageRow(bottom: 12)
         }
-        let recent = Array(model.otherRecent.prefix(4))
+        let recent = Array(model.recent.prefix(4))
         if model.latest == nil, !recent.isEmpty { SectionTitle("Latest").pageRow(top: 28) }
-        songs(recent, of: model.otherRecent)
+        songs(recent, of: model.recent)
     }
 
     @ViewBuilder
@@ -163,7 +162,8 @@ struct ArtistPage: View {
         ForEach(CatalogKind.allCases, id: \.self) { kind in
             let albums = model.albums(kind)
             if !albums.isEmpty {
-                heading(kind.rawValue, action: albums.count > 6 ? "Show all \(albums.count)" : nil) { openKind = kind }
+                let isWhole = model.hasAllAlbums
+                heading(kind.rawValue, action: albums.count > 6 || !isWhole ? (isWhole ? "Show all \(albums.count)" : "Show all") : nil) { openKind = kind }
                     .pageRow(top: 28, bottom: 6)
                 PictureShelf(items: Array(albums.prefix(12)), width: kind == .albums ? 156 : 122) { album in
                     OpenAlbumButton(album: album) { AlbumTile(album: album) }
@@ -190,7 +190,7 @@ struct ArtistPage: View {
             PictureShelf(items: model.similar, width: 108, spacing: 16) { other in
                 OpenArtistButton(artist: other) {
                     VStack(spacing: 8) {
-                        ArtistPortrait(name: other.name, photo: model.similarPhotos[other.id], letterSize: 40)
+                        ArtistPortrait(name: other.name, photo: other.photo, letterSize: 40)
                             .aspectRatio(1, contentMode: .fit)
                         Text(other.name)
                             .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
@@ -201,20 +201,10 @@ struct ArtistPage: View {
                 }
             }
             .pageRow()
-            .task { await model.loadSimilarPhotos() }
-        }
-    }
-
-    /// The photographer is named, as the licence asks.
-    @ViewBuilder
-    private var credit: some View {
-        if let photo = model.photo {
-            Group {
-                if let page = photo.page { Link(photo.credit, destination: page) } else { Text(photo.credit) }
+        } else if !model.isLoadingAlbums {
+            Color.clear.frame(height: 1).pageRow().task {
+                await model.loadSimilar(liked: Set(library.compactMap(\.displayArtist).map { RecommendationEngine.leadArtistKey($0) }))
             }
-            .font(ShaudiTheme.bodyFont(size: 13, relativeTo: .footnote))
-            .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-            .pageRow(top: 34, bottom: 8)
         }
     }
 
@@ -274,7 +264,7 @@ struct ArtistPage: View {
     }
 
     private func matchOwnSongs() {
-        own = CatalogActions.ownSongs(of: artist, in: library)
+        own = CatalogActions.ownSongs(of: artist.name, in: library)
         copies = CatalogActions.ownCopies(of: model.popular + model.recent + model.appearances, among: own)
     }
 
@@ -297,7 +287,7 @@ private struct LatestRelease: View {
 
     var body: some View {
         HStack(spacing: 18) {
-            SongArtworkView(request: ArtworkLookupRequest(picture: album.coverURL), tier: .large) { CoverPlaceholder(font: .title) }
+            SongArtworkView(request: ArtworkLookupRequest(album), tier: .large) { CoverPlaceholder(font: .title) }
                 .frame(width: min(side, 150), height: min(side, 150))
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
@@ -341,22 +331,22 @@ private struct OpenArtistButton<Label: View>: View {
 
 /// Every album of one kind.
 private struct AlbumsPage: View {
-    let title: String
-    let albums: [CatalogAlbum]
+    let kind: CatalogKind
+    let model: ArtistPageModel
     let light: Color?
-    let here: ArtistRef
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                PageTitle(title)
+                PageTitle(kind.rawValue)
                 LazyVGrid(
                     columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 280 : 130), spacing: 16, alignment: .top)],
                     alignment: .leading, spacing: 24
                 ) {
-                    ForEach(albums) { album in OpenAlbumButton(album: album) { AlbumTile(album: album) } }
+                    ForEach(model.albums(kind)) { album in OpenAlbumButton(album: album) { AlbumTile(album: album) } }
                 }
+                if !model.hasAllAlbums { ProgressView().frame(maxWidth: .infinity).accessibilityLabel("Loading more") }
             }
             .padding(.horizontal, ShaudiTheme.margin)
             .padding(.bottom, 24)
@@ -366,6 +356,7 @@ private struct AlbumsPage: View {
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-        .modifier(CatalogRoutes(here: here))
+        .modifier(CatalogRoutes(here: model.artist))
+        .task { await model.loadAllAlbums() }
     }
 }

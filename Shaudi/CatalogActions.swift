@@ -12,8 +12,8 @@ enum CatalogActions {
     // MARK: The listener's own copies
 
     /// The listener's songs by this artist, also those they only appear on.
-    static func ownSongs(of artist: ArtistRef, in library: [Track]) -> [Track] {
-        let name = SongNormalization.text(artist.name)
+    static func ownSongs(of artist: String, in library: [Track]) -> [Track] {
+        let name = SongNormalization.text(artist)
         guard !name.isEmpty else { return [] }
         return library.filter { track in
             guard let credit = track.displayArtist, " \(SongNormalization.text(credit)) ".contains(" \(name) ") else { return false }
@@ -23,13 +23,13 @@ enum CatalogActions {
     }
 
     /// The listener's own copy of each recording, if they have one. `own` are their songs by the artist.
-    static func ownCopies(of songs: [CatalogSong], among own: [Track]) -> [UUID: Track] {
+    static func ownCopies(of songs: [CatalogSong], among own: [Track]) -> [String: Track] {
         guard !own.isEmpty else { return [:] }
         let results = own.map { track in
             (track, YouTubeSearchResult(youtubeVideoID: track.youtubeVideoID, title: track.displayTitle, channelTitle: track.displayArtist ?? "",
                                         thumbnailURL: nil, duration: track.duration), GraphTitle.key(track.displayTitle))
         }
-        var copies: [UUID: Track] = [:]
+        var copies: [String: Track] = [:]
         for song in songs {
             let key = GraphTitle.key(song.title)
             copies[song.id] = results.first { $0.2 == key && CatalogSongMatch.score($0.1, for: song) != nil }?.0
@@ -50,13 +50,13 @@ enum CatalogActions {
         }
     }
 
-    static func play(_ songs: [CatalogSong], from index: Int = 0, own: [Track], origin: UUID, playback: PlaybackManager) {
+    static func play(_ songs: [CatalogSong], from index: Int = 0, own: [Track], origin: String, playback: PlaybackManager) {
         guard songs.indices.contains(index) else { return }
         let queue = queue(songs, own: own)
         playback.play(queue[index], in: queue, origin: .catalog(origin))
     }
 
-    static func shuffle(_ songs: [CatalogSong], own: [Track], origin: UUID, playback: PlaybackManager) {
+    static func shuffle(_ songs: [CatalogSong], own: [Track], origin: String, playback: PlaybackManager) {
         if !playback.isShuffleEnabled { playback.toggleShuffle() }
         play(songs, from: songs.indices.randomElement() ?? 0, own: own, origin: origin, playback: playback)
     }
@@ -103,8 +103,10 @@ enum CatalogActions {
         return track
     }
 
-    /// The playlist this album was saved as.
-    static func saved(_ album: CatalogAlbum, among playlists: [Playlist]) -> Playlist? { playlists.first { $0.albumID == album.id } }
+    /// The playlist this album was saved as, in whichever edition.
+    static func saved(_ album: CatalogAlbum, among playlists: [Playlist]) -> Playlist? { playlists.first { playlist in
+        playlist.catalogAlbumID.map { id in id == album.id || album.editions.contains { $0.id == id } } == true
+    } }
 
     /// The song for a station. One waiting from an artist's page has no video yet, and a station needs one.
     static func radioSong(_ song: RadioSongRef?, of track: Track?) async -> RadioSongRef? {
@@ -157,7 +159,7 @@ enum CatalogActions {
         }
         let playlist = Playlist(name: album.title, tracks: members)
         playlist.songOrder = members.map(\.youtubeVideoID).joined(separator: "|")
-        playlist.albumID = album.id
+        playlist.catalogAlbumID = album.id
         context.insert(playlist)
         do {
             try TrackPersistence.saveOverride?(context)

@@ -144,10 +144,13 @@ private struct AlbumSongLabel: View {
 }
 
 extension ArtworkLookupRequest {
-    /// Without an album yet, there is nothing to ask for: the cover is known a moment later.
     nonisolated init(_ song: CatalogSong) {
-        let cover = song.coverURL
-        self.init(artist: cover == nil ? nil : song.leadArtist, title: cover == nil ? nil : song.title, persistedOfficialURL: cover)
+        self.init(artist: song.leadArtist, title: song.title, persistedOfficialURL: song.coverURL)
+    }
+
+    /// An album without a cover shows the placeholder.
+    nonisolated init(_ album: CatalogAlbum) {
+        self.init(artist: nil, title: nil, fallbackThumbnailURL: album.coverURL, persistedOfficialURL: album.coverURL)
     }
 
     /// A picture that stands for itself, not for a song.
@@ -160,6 +163,6 @@ extension CatalogSong {
     /// The album it is shown with, as far as the song itself knows it.
     var album: CatalogAlbum? {
         guard let albumID, let albumTitle else { return nil }
-        return CatalogAlbum(id: albumID, title: albumTitle, artists: Array(artists.prefix(1)), kind: isLive == true ? .live : .albums, type: nil, date: date)
+        return CatalogAlbum(id: albumID, title: albumTitle, artists: Array(artists.prefix(1)), kind: isLive == true ? .live : .albums, type: nil, date: date, coverURL: coverURL)
     }
 }

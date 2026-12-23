@@ -38,8 +38,8 @@ final class CatalogSongResolver {
     private let known: any YouTubeResolutionCaching
     private let aliases: (String) async -> [String]
     private let details: (CatalogSong) async -> CatalogSong
-    private var running: [UUID: Task<Video, Error>] = [:]
-    private var withoutMatch = Set<UUID>()
+    private var running: [String: Task<Video, Error>] = [:]
+    private var withoutMatch = Set<String>()
     private var dead = Set<String>()
 
     /// Both searches go through the breaker that Radio and Search obey: when YouTube asks for less, all of them stop.
@@ -54,10 +54,10 @@ final class CatalogSongResolver {
         let songs = resolver(.songs), videos = resolver(.videos)
         searchSongs = { try await songs.primaryOutcome(query: $0) }
         searchVideos = { try await videos.primaryOutcome(query: $0) }
-        cache = ArtistCatalogCache(folder: .cachesDirectory.appending(path: "CatalogVideos", directoryHint: .isDirectory), maximumFiles: 1_000)
+        cache = ArtistCatalogCache(folder: .cachesDirectory.appending(path: "CatalogVideos", directoryHint: .isDirectory), maximumFiles: 1_000, maximumDays: 90)
         known = PersistentYouTubeResolutionCache.shared
         aliases = { name in await RecommendationBundleManager.shared.activeBundle()?.aliases(forNames: [name])[name] ?? [] }
-        details = { song in (try? await ArtistCatalog.shared.detailed([song], isUrgent: true))?.first ?? song }
+        details = { song in (try? await ArtistCatalog.shared.detailed(song)) ?? song }
     }
 
     init(
@@ -97,7 +97,7 @@ final class CatalogSongResolver {
     }
 
     private func find(_ song: CatalogSong) async throws -> Video {
-        // The songs of the offline catalog have no length, and without one a longer cut could pass for the song.
+        // Songs known from the device or by their single have no length, and without one a longer cut could pass for the song.
         let song = song.length == nil ? await details(song) : song
         if let heard = await known.peek(for: song.identity, now: .now), !dead.contains(heard.youtubeVideoID), CatalogSongMatch.score(heard, for: song) != nil { return Video(heard) }
         let names = await aliases(song.leadArtist)
@@ -109,8 +109,6 @@ final class CatalogSongResolver {
             }.max { $0.1 < $1.1 }
             if let best { return Video(best.0) }
         }
-        // MusicBrainz' editors have linked the recording themselves.
-        if let id = song.videoIDs?.first(where: { !dead.contains($0) }) { return Video(id: id, title: song.title, channel: song.artistLine, duration: song.length, thumbnailURL: nil) }
         throw Failure.noMatch
     }
 }
@@ -124,7 +122,7 @@ private extension CatalogSongResolver.Video {
 /// Whether a YouTube result is this very recording.
 nonisolated enum CatalogSongMatch {
     static func query(for song: CatalogSong) -> String {
-        let title = SongNormalization.removingFeaturedArtistCredit(from: song.title).replacingOccurrences(of: "/", with: " ")
+        let title = SongNormalization.removingFeaturedArtistCredit(from: CatalogSong.plain(song.title)).replacingOccurrences(of: "/", with: " ")
         let live = song.isLive == true ? " live \(song.albumTitle ?? "")" : ""
         return "\(song.leadArtist) \(title)\(live)"
     }
@@ -141,7 +139,7 @@ nonisolated enum CatalogSongMatch {
         if let offBy, offBy > (isVideo ? 5 : 10) { return nil }
 
         // The same words in the title, apart from guests and remasters.
-        let key = GraphTitle.key(found.title), wanted = GraphTitle.key(song.title)
+        let key = GraphTitle.key(CatalogSong.plain(found.title)), wanted = GraphTitle.key(CatalogSong.plain(song.title))
         let isSameTitle = !wanted.isEmpty && (key == wanted || key.replacing(" ", with: "") == wanted.replacing(" ", with: ""))
         let isSameBase = found.baseTitleKey == ArtworkIdentityMatcher.baseTitleForMatching(song.title) && !found.baseTitleKey.isEmpty
         guard isSameTitle || (isSameBase && (offBy ?? 99) <= 3) else { return nil }
@@ -169,7 +167,6 @@ nonisolated enum CatalogSongMatch {
         var score = isLead ? 100 : 80
         if isSameTitle { score += 20 }
         if let offBy { score += offBy <= 2 ? 40 : offBy <= 4 ? 25 : 0 }
-        if song.videoIDs?.contains(result.youtubeVideoID) == true { score += 60 }
         return score
     }
 
@@ -194,7 +191,7 @@ extension Track {
         normalizedTitle = song.title
         normalizedArtist = song.artistLine
         officialArtworkURL = song.coverURL
-        officialArtworkSource = song.coverURL == nil ? nil : OfficialArtworkProviderID.caa.rawValue
+        officialArtworkSource = song.coverURL == nil ? nil : OfficialArtworkProviderID.deezer.rawValue
         catalogSong = song
     }
 

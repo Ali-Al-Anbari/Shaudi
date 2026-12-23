@@ -17,7 +17,7 @@ final class CatalogRoute {
 
     func isElsewhere(_ credit: ArtistCredit) -> Bool {
         guard let here else { return true }
-        return credit.artist.map { $0.id != here.id } ?? (SongNormalization.text(credit.name) != SongNormalization.text(here.name))
+        return credit.artist?.id != here.id && (credit.artist?.deezerID != nil || SongNormalization.text(credit.name) != SongNormalization.text(here.name))
     }
 }
 
@@ -121,7 +121,7 @@ extension ArtistCredit {
     }
 
     static func all(of song: CatalogSong) -> [ArtistCredit] {
-        var seen = Set<UUID>()
-        return song.artists.filter { seen.insert($0.id).inserted }.map { ArtistCredit($0.ref) }
+        var seen = Set<String>()
+        return song.artists.filter { seen.insert($0.artist?.id ?? $0.name).inserted }.map { ArtistCredit($0, song: song.title) }
     }
 }

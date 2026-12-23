@@ -21,7 +21,7 @@ enum PlaybackOrigin: Equatable {
     case search
     case recommendations
     /// An album or an artist's songs, by the ID of either.
-    case catalog(UUID)
+    case catalog(String)
 
     /// A list with a beginning and an end that the listener chose as a whole: it can be shuffled and repeated.
     var isList: Bool {

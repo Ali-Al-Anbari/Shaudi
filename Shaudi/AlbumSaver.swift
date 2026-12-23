@@ -13,8 +13,8 @@ final class AlbumSaver {
     static let shared = AlbumSaver()
 
     /// How much of each album being saved has been found, from 0 to 1.
-    private(set) var progress: [UUID: Double] = [:]
-    @ObservationIgnored private var tasks: [UUID: Task<Void, Never>] = [:]
+    private(set) var progress: [String: Double] = [:]
+    @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
 
     func save(_ album: CatalogAlbum, songs: [CatalogSong], own: [Track], in context: ModelContext) {
         guard tasks[album.id] == nil else { return }

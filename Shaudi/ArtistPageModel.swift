@@ -6,24 +6,27 @@
 import Foundation
 import Observation
 
-/// What an artist's page shows. The songs and similar artists on the device are there at once; the rest arrives in its own
-/// time, and what lies further down is asked for only when the listener gets there.
+/// What an artist's page shows. The photograph, the popular songs and the records arrive side by side; what lies further
+/// down is asked for only when the listener gets there.
 @MainActor @Observable
 final class ArtistPageModel {
-    let artist: ArtistRef
+    private(set) var artist: ArtistRef
     private(set) var popular: [CatalogSong] = []
-    private(set) var photo: ArtistPhoto?
     private(set) var isPhotoKnown = false
     private(set) var albums: [CatalogAlbum] = []
-    private(set) var recent: [CatalogSong] = []
+    private(set) var hasAllAlbums = true
     private(set) var isLoadingAlbums = true
     private(set) var problem: String?
     private(set) var appearances: [CatalogSong] = []
     private(set) var similar: [ArtistRef] = []
-    private(set) var similarPhotos: [UUID: ArtistPhoto] = [:]
+    /// The newest music: an album, an EP or a single.
+    private(set) var latest: CatalogAlbum?
+    /// The newest singles beside it.
+    private(set) var recent: [CatalogSong] = []
     private var missingCovers = Set<URL>()
-    private var detailed = 0
+    private var hasAllPopular = false
     private var hasAskedForAppearances = false
+    private var hasAskedForSimilar = false
 
     private let catalog: ArtistCatalog
 
@@ -32,52 +35,41 @@ final class ArtistPageModel {
         self.catalog = catalog
     }
 
-    /// The newest album or single.
-    var latest: CatalogAlbum? { albums.first { ($0.kind == .albums || $0.kind == .singles) && $0.date != nil } }
-
-    /// Songs beside the newest release, not those on it, and no well-known song that a new sampler brought back.
-    var otherRecent: [CatalogSong] {
-        let title = latest.map { GraphTitle.key($0.title) }
-        let known = Set(popular.map { GraphTitle.key($0.title) })
-        return recent.filter { song in
-            let key = GraphTitle.key(song.title)
-            let isOwnRelease = song.artists.count > 1 || song.albumTitle.map { GraphTitle.key($0) == key } == true
-            return song.albumID != latest?.id && key != title && (isOwnRelease || !known.contains(key))
-        }
-    }
-
     /// Without a photograph the best-known album stands for the artist.
     var cover: URL? {
         guard isPhotoKnown else { return nil }
-        let covers = [photo?.url] + popular.prefix(2).map(\.coverURL) + albums.prefix(2).map(\.coverURL)
+        let covers = [artist.photo] + popular.prefix(2).map(\.coverURL) + albums.prefix(2).map(\.coverURL)
         return covers.compactMap(\.self).first { !missingCovers.contains($0) }
     }
 
-    /// Not every release has a picture in the Cover Art Archive.
+    /// The picture at this address could not be loaded.
     func skipCover(_ url: URL) { missingCovers.insert(url) }
 
     func albums(_ kind: CatalogKind) -> [CatalogAlbum] { albums.filter { $0.kind == kind } }
 
     func load() async {
-        if popular.isEmpty { popular = await catalog.popularSongs(of: artist) }
-        if similar.isEmpty {
-            let excluded = RecommendationFeedbackStore.shared.snapshot
-            // Whoever the listener keeps out of suggestions stays out here too.
-            similar = Array(await catalog.similarArtists(to: artist, count: 30).filter { !excluded.isArtistExcluded($0.name) }.prefix(12))
-        }
         async let photo: Void = loadPhoto()
-        async let details: Void = loadDetails(first: 10)
+        async let songs: Void = loadPopular()
         async let albums: Void = loadAlbums()
-        _ = await (photo, details, albums)
+        _ = await (photo, songs, albums)
     }
 
-    func loadDetails(first count: Int) async {
-        let end = min(count, popular.count)
-        guard detailed < end else { return }
-        let range = detailed..<end
-        guard let songs = try? await catalog.detailed(Array(popular[range])), popular.count >= end else { return }
-        popular.replaceSubrange(range, with: songs)
-        detailed = max(detailed, end)
+    private func loadPhoto() async {
+        if let found = try? await catalog.profile(of: artist) { artist.photo = found.photo }
+        isPhotoKnown = true
+    }
+
+    private func loadPopular() async {
+        guard popular.isEmpty else { return }
+        popular = (try? await catalog.popularSongs(of: artist)) ?? []
+    }
+
+    /// Fifty instead of fifteen; the first ones stay where they are.
+    func loadAllPopular() async {
+        guard !hasAllPopular, let more = try? await catalog.popularSongs(of: artist, limit: 50), !hasAllPopular else { return }
+        hasAllPopular = true
+        let known = Set(popular.map { GraphTitle.key(CatalogSong.plain($0.title)) })
+        popular += more.filter { !known.contains(GraphTitle.key(CatalogSong.plain($0.title))) }
     }
 
     func loadAlbums() async {
@@ -85,39 +77,59 @@ final class ArtistPageModel {
         isLoadingAlbums = true
         problem = nil
         do {
-            albums = try await catalog.albums(of: artist)
-            isLoadingAlbums = false
-            recent = (try? await catalog.recentSongs(of: artist)) ?? []
+            show(try await catalog.albums(of: artist))
         } catch {
-            isLoadingAlbums = false
             if !Task.isCancelled { problem = error.localizedDescription }
         }
+        isLoadingAlbums = false
     }
 
+    /// The releases past the first hundred, for whoever opens the whole list.
+    func loadAllAlbums() async {
+        guard !hasAllAlbums, let all = try? await catalog.albums(of: artist, all: true) else { return }
+        show(all)
+    }
+
+    private func show(_ found: ArtistCatalog.Albums) {
+        // What is only announced for much later is no release yet.
+        let soon = Date.now.addingTimeInterval(30 * 86_400).formatted(.iso8601.year().month().day())
+        albums = found.albums.filter { ($0.date ?? "") <= soon }
+        hasAllAlbums = found.isComplete
+        latest = CatalogAlbum.latest(in: albums)
+        recent = CatalogAlbum.recentSongs(in: albums, besides: latest)
+    }
+
+    /// First the guest songs among the popular ones, then those iTunes knows; without iTunes the first remain.
     func loadAppearances() async {
         guard !hasAskedForAppearances else { return }
         hasAskedForAppearances = true
-        do { appearances = try await catalog.appearances(of: artist) } catch { hasAskedForAppearances = false }
+        let guest = popular.filter { $0.artists.first?.artist?.id != artist.id && $0.artists.first?.artist?.deezerID != nil }
+        var more: [CatalogSong] = []
+        if RecommendationNetworkConditions.current.allowsOptionalNetwork {
+            more = (try? await catalog.appearances(of: artist, known: popular)) ?? []
+        }
+        var seen = Set<String>()
+        appearances = (guest + more).filter { seen.insert(GraphTitle.key($0.title)).inserted }
     }
 
-    func loadSimilarPhotos() async {
-        guard similarPhotos.isEmpty, !similar.isEmpty else { return }
-        similarPhotos = (try? await catalog.photos(of: similar)) ?? [:]
+    /// `liked` are the lead artists of the listener's own songs. Whoever they keep out of suggestions stays out here too.
+    func loadSimilar(liked: Set<String> = []) async {
+        guard !hasAskedForSimilar else { return }
+        hasAskedForSimilar = true
+        let found = await catalog.similarArtists(to: artist, songs: popular, liked: liked)
+        let excluded = RecommendationFeedbackStore.shared.snapshot
+        similar = found.filter { !excluded.isArtistExcluded($0.name) }
     }
 
     /// What Play plays: the best-known songs, else the newest, else the first album.
     func songsToPlay() async throws -> [CatalogSong] {
+        await loadAllPopular()
         if !popular.isEmpty { return popular }
         if !recent.isEmpty { return recent }
         for album in albums.prefix(3) {
-            if let songs = try await catalog.editions(of: album).editions.first?.songs, !songs.isEmpty { return songs }
+            let songs = try await catalog.songs(on: album).flatMap(\.self)
+            if !songs.isEmpty { return songs }
         }
         return []
-    }
-
-    private func loadPhoto() async {
-        guard photo == nil else { return }
-        photo = (try? await catalog.photos(of: [artist]))?[artist.id]
-        isPhotoKnown = true
     }
 }

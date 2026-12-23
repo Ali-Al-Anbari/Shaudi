@@ -16,7 +16,8 @@ struct ArtistView: View {
 
     init(credit: ArtistCredit) {
         self.credit = credit
-        _artist = State(initialValue: credit.artist)
+        // An artist known from the device alone is looked up first.
+        _artist = State(initialValue: credit.artist?.deezerID == nil ? nil : credit.artist)
     }
 
     var body: some View {
@@ -46,7 +47,7 @@ struct ArtistView: View {
     private var waiting: some View {
         if isUnknown {
             VStack(spacing: 0) {
-                QuietNote(systemImage: "music.microphone", title: "No page for \(credit.name) yet", message: "The open music catalog doesn’t know this name.")
+                QuietNote(systemImage: "music.microphone", title: "No page for \(credit.name) yet", message: "The music catalog doesn’t know this name.")
                 ownSongsLink
             }
             .padding(.top, 60)
@@ -77,7 +78,7 @@ struct ArtistView: View {
             ForEach(namesakes) { one in
                 Button { artist = one } label: {
                     HStack(spacing: 14) {
-                        ArtistPortrait(name: one.name, photo: nil).frame(width: 50, height: 50)
+                        ArtistPortrait(name: one.name, photo: one.photo).frame(width: 50, height: 50)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(one.name)
                                 .font(ShaudiTheme.bodyFont(size: 17, relativeTo: .headline))

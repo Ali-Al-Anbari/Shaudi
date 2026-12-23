@@ -219,7 +219,7 @@ nonisolated struct ShaudiBackupPlaylistRecord: Codable, Equatable, Sendable {
     /// True for a saved album, whose order is its own. Missing in older backups.
     var keepsOrder: Bool?
     /// The album it was saved from. Missing in older backups.
-    var albumID: UUID?
+    var albumID: String?
     /// Per-playlist recommendation rejection keys.
     let rejectedKeys: [String]
 }

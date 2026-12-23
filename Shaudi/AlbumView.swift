@@ -15,22 +15,21 @@ struct AlbumView: View {
     @Query(sort: \Track.dateAdded, order: .reverse) private var library: [Track]
     @Query(sort: \Playlist.dateCreated, order: .reverse) private var playlists: [Playlist]
     @State private var router = SongRouter()
-    @State private var editions: [CatalogEdition] = []
-    @State private var hasAllEditions = true
-    @State private var isLoadingEditions = false
-    @State private var chosen: UUID?
+    @State private var editions: [CatalogAlbum] = []
+    @State private var chosen: String?
+    @State private var discs: [[CatalogSong]] = []
     @State private var isLoading = true
     @State private var problem: String?
     @State private var attempt = 0
     @State private var own: [Track] = []
-    @State private var copies: [UUID: Track] = [:]
+    @State private var copies: [String: Track] = [:]
     @State private var light: Color?
     @State private var openPlaylist: Playlist?
 
     private var saver: AlbumSaver { .shared }
-    private var edition: CatalogEdition? { editions.first { $0.id == chosen } ?? editions.first }
-    private var songs: [CatalogSong] { edition?.songs ?? [] }
-    private var artists: [ArtistCredit] { album.artists.map { ArtistCredit($0.ref) } }
+    private var shown: CatalogAlbum { editions.first { $0.id == chosen } ?? album }
+    private var songs: [CatalogSong] { discs.flatMap(\.self) }
+    private var artists: [ArtistCredit] { album.artists.map { ArtistCredit($0, song: nil) } }
     private var savedPlaylist: Playlist? { CatalogActions.saved(album, among: playlists) }
 
     var body: some View {
@@ -38,7 +37,7 @@ struct AlbumView: View {
             // The page asks for a picture that is not quite square; a cover is, so its edges are cut.
             Color.clear
                 .overlay {
-                    SongArtworkView(request: ArtworkLookupRequest(picture: album.coverURL), tier: .large, priority: .high) {
+                    SongArtworkView(request: ArtworkLookupRequest(shown), tier: .large, priority: .high) {
                         CoverPlaceholder(font: .system(size: 60, weight: .light))
                     }
                 }
@@ -62,21 +61,21 @@ struct AlbumView: View {
                 RoundPlayButton(name: album.title, isActive: playbackManager.isPlayingCatalog(album.id), size: 36) { play(from: 0) }
             }
         } rows: {
-            if editions.count > 1 || !hasAllEditions { editionMenu.pageRow() }
+            if editions.count > 1 { editionMenu.pageRow() }
             trackList
         }
         .tint(ShaudiTheme.accentText)
         .songRoutes(router, origin: .library) { own }
         .navigationDestination(item: $openPlaylist) { PlaylistDetailView(playlist: $0) }
-        .task(id: attempt) { await load() }
-        .task { await findLight() }
+        .task(id: Reading(edition: chosen, attempt: attempt)) { await load() }
+        .task(id: shown.coverURL) { await findLight() }
         .onChange(of: library.count, initial: true) { matchOwnSongs() }
-        .onChange(of: edition?.id) { matchOwnSongs() }
+        .onChange(of: discs) { matchOwnSongs() }
     }
 
     /// "2020, 14 songs, 56 minutes"
     private var facts: String {
-        let year = album.year ?? edition?.year
+        let year = shown.year ?? album.year
         return [year, songs.isEmpty ? nil : PlaylistLength.text(durations: songs.map(\.length))].compactMap(\.self).joined(separator: ", ")
     }
 
@@ -84,11 +83,10 @@ struct AlbumView: View {
 
     @ViewBuilder
     private var trackList: some View {
-        if let edition {
-            let all = edition.songs
-            let starts = edition.discs.reduce(into: [0]) { $0.append(($0.last ?? 0) + $1.count) }
-            ForEach(Array(edition.discs.enumerated()), id: \.offset) { disc, songs in
-                if edition.discs.count > 1 {
+        if !discs.isEmpty {
+            let starts = discs.reduce(into: [0]) { $0.append(($0.last ?? 0) + $1.count) }
+            ForEach(Array(discs.enumerated()), id: \.offset) { disc, songs in
+                if discs.count > 1 {
                     Text("Disc \(disc + 1)")
                         .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .headline).weight(.semibold))
                         .foregroundStyle(ShaudiTheme.accentText)
@@ -104,9 +102,10 @@ struct AlbumView: View {
                         .pageRow()
                 }
             }
-            .animation(nil, value: all.count)
-            if let date = album.date {
-                Text("Released \(date.catalogDate)")
+            .animation(nil, value: discs)
+            if let date = shown.date {
+                let isOut = date <= Date.now.formatted(.iso8601.year().month().day())
+                Text("\(isOut ? "Released" : "Coming") \(date.catalogDate)")
                     .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote))
                     .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
                     .pageRow(top: 22, bottom: 8)
@@ -117,7 +116,7 @@ struct AlbumView: View {
             QuietNote(systemImage: "wifi.exclamationmark", title: "The songs didn’t arrive", message: problem, actionTitle: "Try Again") { attempt += 1 }
                 .pageRow()
         } else {
-            QuietNote(systemImage: "music.note.list", title: "Nobody has written down its songs yet").pageRow()
+            QuietNote(systemImage: "music.note.list", title: "Its songs aren’t listed yet").pageRow()
         }
     }
 
@@ -125,54 +124,20 @@ struct AlbumView: View {
 
     private var editionMenu: some View {
         Menu {
-            Picker("Edition", selection: Binding(get: { edition?.id }, set: { chosen = $0 })) {
-                ForEach(editions) { one in Text(name(of: one)).tag(Optional(one.id)) }
-            }
-            if !hasAllEditions {
-                Button("Look for More Editions", systemImage: "magnifyingglass", action: loadAllEditions)
+            Picker("Edition", selection: $chosen) {
+                ForEach(editions) { one in Text([name(of: one), one.year].compactMap(\.self).joined(separator: ", ")).tag(Optional(one.id)) }
             }
         } label: {
             HStack(spacing: 6) {
-                Text(edition.map(kind(of:)) ?? "").multilineTextAlignment(.leading)
-                if isLoadingEditions {
-                    ProgressView()
-                } else {
-                    Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold))
-                }
+                Text(name(of: shown)).multilineTextAlignment(.leading)
+                Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold))
             }
         }
         .buttonStyle(HeadingButtonStyle())
         .accessibilityHint("Chooses another edition")
     }
 
-    /// "Deluxe"; the page already says how long it is.
-    private func kind(of edition: CatalogEdition) -> String {
-        let title = edition.title == album.title ? nil : edition.title
-        let kind = [title, edition.note.map { title == nil ? $0.prefix(1).uppercased() + $0.dropFirst() : $0 }].compactMap(\.self)
-        if !kind.isEmpty { return kind.joined(separator: ", ") }
-        // Many pressings have no name of their own; only the usual one is called the original.
-        guard let usual = editions.first(where: { $0.title == album.title && $0.note == nil }), usual.id != edition.id else { return "Original edition" }
-        return edition.songs.count > usual.songs.count ? "Longer edition" : edition.songs.count < usual.songs.count ? "Shorter edition" : "Other edition"
-    }
-
-    /// "Deluxe, 2020, 17 songs": what tells one track list from the others.
-    private func name(of edition: CatalogEdition) -> String {
-        [kind(of: edition), edition.year, edition.songs.count.counted("song", "songs")].compactMap(\.self).joined(separator: ", ")
-    }
-
-    private func loadAllEditions() {
-        isLoadingEditions = true
-        Task {
-            defer { isLoadingEditions = false }
-            let current = edition?.id
-            do {
-                (editions, hasAllEditions) = try await ArtistCatalog.shared.editions(of: album, all: true)
-                chosen = current
-            } catch {
-                RadioStationStore.shared.notice = error.localizedDescription
-            }
-        }
-    }
+    private func name(of one: CatalogAlbum) -> String { one.edition ?? "Original edition" }
 
     // MARK: Saving
 
@@ -214,12 +179,21 @@ struct AlbumView: View {
         CatalogActions.play(songs, from: index, own: own, origin: album.id, playback: playbackManager)
     }
 
+    private struct Reading: Equatable { let edition: String?, attempt: Int }
+
     private func load() async {
-        guard editions.isEmpty else { return }
+        if editions.isEmpty {
+            editions = await ArtistCatalog.shared.editions(of: album)
+            // Opened from a song, the page starts with the edition that song is on.
+            chosen = album.id
+        }
+        discs = []
         isLoading = true
         problem = nil
         do {
-            (editions, hasAllEditions) = try await ArtistCatalog.shared.editions(of: album)
+            let found = try await ArtistCatalog.shared.songs(on: shown)
+            guard !Task.isCancelled else { return }
+            discs = found
         } catch {
             guard !Task.isCancelled else { return }
             problem = error.localizedDescription
@@ -228,12 +202,12 @@ struct AlbumView: View {
     }
 
     private func matchOwnSongs() {
-        own = album.artists.first.map { CatalogActions.ownSongs(of: $0.ref, in: library) } ?? []
+        own = album.artists.first.map { CatalogActions.ownSongs(of: $0.name, in: library) } ?? []
         copies = CatalogActions.ownCopies(of: songs, among: own)
     }
 
     private func findLight() async {
-        let request = ArtworkLookupRequest(picture: album.coverURL)
+        let request = ArtworkLookupRequest(shown)
         guard await OfficialArtworkService.shared.resolveImage(for: request, tier: .large, priority: .high) != nil else { return }
         light = await RadioPalette.shared.color(for: request)
     }

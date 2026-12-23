@@ -445,7 +445,6 @@ struct SearchView: View {
     @State private var playlistResult: YouTubeSearchResult?
     /// Whoever was searched for, or sings most of what was found.
     @State private var artist: ArtistRef?
-    @State private var artistPhoto: ArtistPhoto?
 
     var body: some View {
         NavigationStack {
@@ -527,7 +526,7 @@ struct SearchView: View {
         if viewModel.isQueryTooShort {
             QuietNote(systemImage: "text.cursor", title: "Keep typing", message: "YouTube needs three letters or more.")
         } else if viewModel.hasAnyResults {
-            if let artist { ArtistResult(artist: artist, photo: artistPhoto).padding(.bottom, 14) }
+            if let artist { ArtistResult(artist: artist).padding(.bottom, 14) }
             youTubeHeading
             answer
         } else if viewModel.isLoading {
@@ -560,19 +559,18 @@ struct SearchView: View {
         }
     }
 
-    /// Asks only what is on the device who the artist is; their photograph is the one thing loaded.
+    /// The device says whether an artist is meant; one kept request then finds their page and photograph.
     private func findArtist() async {
         guard viewModel.hasAnyResults else { return }
         let singers = viewModel.results.prefix(3).map(\.cleanedArtist)
         let main = singers.first { name in singers.count { SongNormalization.text($0) == SongNormalization.text(name) } > 1 }
         var found = await ArtistCatalog.shared.wellKnown(viewModel.trimmedQuery)
         if found == nil, let main { found = await ArtistCatalog.shared.wellKnown(main) }
-        guard !Task.isCancelled, found != artist else { return }
-        artist = found
-        artistPhoto = nil
-        guard let found else { return }
-        let photo = (try? await ArtistCatalog.shared.photos(of: [found]))?[found.id]
-        if artist == found { artistPhoto = photo }
+        guard !Task.isCancelled else { return }
+        guard let found else { return artist = nil }
+        if artist.map({ SongNormalization.text($0.name) }) != SongNormalization.text(found.name) { artist = found }
+        guard artist?.deezerID == nil, case .found(let known)? = try? await ArtistCatalog.shared.identify(ArtistCredit(name: found.name)) else { return }
+        if artist == found { artist = known }
     }
 
     private var youTubeHeading: some View {
@@ -875,14 +873,13 @@ struct SearchView: View {
 
 private struct ArtistResult: View {
     let artist: ArtistRef
-    let photo: ArtistPhoto?
     @Environment(CatalogRoute.self) private var route: CatalogRoute?
     @ScaledMetric(relativeTo: .title2) private var side = 64.0
 
     var body: some View {
         Button { route?.artist = ArtistCredit(artist) } label: {
             HStack(spacing: 16) {
-                ArtistPortrait(name: artist.name, photo: photo, letterSize: 28)
+                ArtistPortrait(name: artist.name, photo: artist.photo, letterSize: 28)
                     .frame(width: min(side, 96), height: min(side, 96))
                 Text(artist.name)
                     .font(ShaudiTheme.scriptFont(size: 30, relativeTo: .title2, for: artist.name))

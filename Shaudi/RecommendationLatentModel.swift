@@ -190,7 +190,7 @@ nonisolated final class RecommendationBundle: @unchecked Sendable {
         }
         while sqlite3_step(statement) == SQLITE_ROW {
             guard let id = Self.text(statement, 0).flatMap(UUID.init), let name = Self.text(statement, 1) else { continue }
-            found.append((ArtistRef(id: id, name: name), Int(sqlite3_column_int64(statement, 2))))
+            found.append((ArtistRef(mbid: id, name: name), Int(sqlite3_column_int64(statement, 2))))
         }
         return found
     }

@@ -363,7 +363,7 @@ struct NowPlayingView: View {
     private var catalogSource: String? {
         guard let song = playbackManager.currentTrack?.catalogSong else { return nil }
         if let album = song.albumID, playbackManager.isPlayingCatalog(album) { return song.albumTitle }
-        return song.artists.first { playbackManager.isPlayingCatalog($0.id) }?.name
+        return song.artists.first { $0.artist.map { playbackManager.isPlayingCatalog($0.id) } == true }?.name
     }
 
     // MARK: Pages
