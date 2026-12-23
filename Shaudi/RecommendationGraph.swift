@@ -218,6 +218,18 @@ nonisolated final class RecommendationGraph: @unchecked Sendable {
         return Self.ints(db, "SELECT row_id FROM recordings WHERE mbid = ?1 LIMIT 1", mbid.uuidString.lowercased()).first
     }
 
+    /// An artist's songs, most played first. Several editions of one song count once.
+    func songs(ofArtist mbid: UUID, limit: Int) -> [GraphRecording] {
+        lock.lock()
+        let rows = Self.ints(db, """
+            SELECT r.row_id FROM recordings r JOIN rec_artists a ON a.rec_artist_id = r.rec_artist_id
+            WHERE a.artist_mbid = ?1 ORDER BY r.row_id LIMIT ?2
+            """, mbid.uuidString.lowercased(), limit * 2)
+        lock.unlock()
+        var seen = Set<String>()
+        return Array(hydrate(rows: rows).filter { seen.insert(GraphTitle.key($0.title)).inserted }.prefix(limit))
+    }
+
     func hydrate(rows: [Int]) -> [GraphRecording] {
         guard !rows.isEmpty else { return [] }
         lock.lock(); defer { lock.unlock() }

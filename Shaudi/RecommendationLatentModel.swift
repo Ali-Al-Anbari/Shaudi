@@ -163,6 +163,38 @@ nonisolated final class RecommendationBundle: @unchecked Sendable {
         return found
     }
 
+    /// Every artist with this name (or, if there is none, this alias), best known first.
+    func artists(named name: String, limit: Int = 8) -> [(ref: ArtistRef, listeners: Int)] {
+        let key = SongNormalization.text(name)
+        guard !key.isEmpty else { return [] }
+        lock.lock(); defer { lock.unlock() }
+        let named = refs("WHERE a.norm_name = ?1", key: key, limit: limit)
+        return named.isEmpty ? refs("JOIN artist_aliases al ON al.row_id = a.row_id WHERE al.alias_norm = ?1", key: key, limit: limit) : named
+    }
+
+    func ref(row: Int) -> (ref: ArtistRef, listeners: Int)? {
+        lock.lock(); defer { lock.unlock() }
+        return refs("WHERE a.row_id = ?1", key: row, limit: 1).first
+    }
+
+    private func refs(_ condition: String, key: Any, limit: Int) -> [(ref: ArtistRef, listeners: Int)] {
+        var found: [(ref: ArtistRef, listeners: Int)] = []
+        var statement: OpaquePointer?
+        let sql = "SELECT DISTINCT a.mbid, a.name, a.listen_users FROM artists a \(condition) ORDER BY a.popularity_rank LIMIT \(limit)"
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return [] }
+        defer { sqlite3_finalize(statement) }
+        if let text = key as? String {
+            sqlite3_bind_text(statement, 1, text, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+        } else if let row = key as? Int {
+            sqlite3_bind_int64(statement, 1, Int64(row))
+        }
+        while sqlite3_step(statement) == SQLITE_ROW {
+            guard let id = Self.text(statement, 0).flatMap(UUID.init), let name = Self.text(statement, 1) else { continue }
+            found.append((ArtistRef(id: id, name: name), Int(sqlite3_column_int64(statement, 2))))
+        }
+        return found
+    }
+
     func artist(row: Int) -> CatalogArtist? {
         lock.lock(); defer { lock.unlock() }
         return firstArtist("SELECT a.row_id, a.name, a.iso_country, a.era_decade, a.listen_users, a.is_collab FROM artists a WHERE a.row_id = ?1", row)
