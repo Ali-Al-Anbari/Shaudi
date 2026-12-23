@@ -225,7 +225,7 @@ struct ShaudiWrappedView: View {
                 }
             }
             if let song = summary.mostReplayedSong {
-                Text("You came back \(song.playCount) times to “\(song.title)”, more often than to any other.")
+                Text("You came back \(song.playCount) times.\nNo song brought you back more than “\(song.title)”.")
                     .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
             }
             if summary.topSongs.count > 1 {

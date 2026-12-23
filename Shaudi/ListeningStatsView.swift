@@ -80,6 +80,8 @@ struct ListeningStatsView: View {
             if let first = ranked.first { light = await RadioPalette.shared.color(for: first) }
         }
         .onChange(of: history.count, initial: true) { artists = ListeningHistoryStats.topArtists(from: history) }
+        // By then the song before has its full time.
+        .onChange(of: playbackManager.currentPlayableTrack?.id) { artists = ListeningHistoryStats.topArtists(from: history) }
         .onAppear { viewport.attach(playbackManager) }
         .onDisappear { viewport.reset() }
         .fullScreenCover(isPresented: $isShowingWrapped) { ShaudiWrappedView(entries: history, tracks: tracks) }
@@ -230,7 +232,7 @@ struct ListeningStatsView: View {
             }
             .padding(.bottom, 2)
             ForEach(Array(history.prefix(5).enumerated()), id: \.element.id) { index, entry in
-                HistorySongRow(entry: entry, track: saved[entry.youtubeVideoID], when: entry.startedAt.timeOrDay, router: router)
+                HistorySongRow(entry: entry, track: saved[entry.youtubeVideoID], when: entry.startedAt.timeAndDay, router: router)
                     .preResolvesWhileVisible(entry.youtubeVideoID, order: 200 + index, in: viewport)
             }
         }

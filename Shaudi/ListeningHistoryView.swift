@@ -80,7 +80,9 @@ struct ListeningHistoryView: View {
         descriptor.fetchOffset = entries.count
         do {
             let batch = try modelContext.fetch(descriptor)
-            entries.append(contentsOf: batch)
+            // A song that started meanwhile moves the older plays down by one, so the last of them comes a second time.
+            let known = Set(entries.map(\.id))
+            entries.append(contentsOf: batch.filter { !known.contains($0.id) })
             reachedEnd = batch.count < ListeningHistoryPolicy.fullHistoryBatchSize
         } catch {
             reachedEnd = true
@@ -178,8 +180,9 @@ extension Date {
         return formatted(days < 7 ? .dateTime.weekday(.wide) : .dateTime.month(.wide).day())
     }
 
-    /// The time for something of today, otherwise the day.
-    var timeOrDay: String {
-        Calendar.current.isDateInToday(self) ? formatted(date: .omitted, time: .shortened) : dayName
+    /// "9:41 PM", "Yesterday, 9:41 PM", "March 3, 9:41 PM"
+    var timeAndDay: String {
+        let time = formatted(date: .omitted, time: .shortened)
+        return Calendar.current.isDateInToday(self) ? time : "\(dayName), \(time)"
     }
 }

@@ -109,7 +109,7 @@ struct ShaudiBackupView: View {
     // MARK: How things stand
 
     private func state(_ status: ShaudiBackupStatusSnapshot) -> String {
-        guard let last = status.lastBackupAt else {
+        guard let last = status.lastAutomaticBackupAt else {
             return "There is no backup yet. One tap keeps a copy of your songs, playlists, stations, history and settings."
         }
         return "Your songs, playlists, stations, history and settings were last backed up \(last.howLongAgo)."
@@ -229,12 +229,10 @@ private struct WarningLabelStyle: LabelStyle {
 }
 
 extension ShaudiBackupStatusSnapshot {
-    var lastBackupAt: Date? { [lastAutomaticBackupAt, lastManualBackupAt].compactMap(\.self).max() }
-
     /// How things stand in a few words, for the line in Settings.
     var shortNote: String {
         if destinationWarning != nil || lastAutomaticOutcome == .failed { return "The last one didn’t go as planned. Have a look." }
-        return lastBackupAt.map { "Last made \($0.howLongAgo)." } ?? "There is none yet."
+        return lastAutomaticBackupAt.map { "Last made \($0.howLongAgo)." } ?? "There is none yet."
     }
 }
 

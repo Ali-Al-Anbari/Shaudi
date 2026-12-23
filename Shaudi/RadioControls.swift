@@ -68,6 +68,14 @@ struct RadioTuningControls: View {
         VStack(alignment: .leading, spacing: 0) {
             RadioDial(tuning: $draft, isLit: isLit, starts: starts)
             description
+            // Says why the station finds nothing new, so it must not wait inside a closed fold.
+            if let seedArtistNote {
+                Text(seedArtistNote)
+                    .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
+                    .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 8)
+            }
             DisclosureGroup("Fine tuning", isExpanded: $showsFineTuning) { fineTuning }
             DisclosureGroup("Advanced options", isExpanded: $showsAdvanced) { advanced }
         }
@@ -112,7 +120,7 @@ struct RadioTuningControls: View {
             slider("Variety", hint: "How often the same artist or sound may come back.",
                    value: $draft.variety, word: RadioWords.variety)
             slider("Seed artists", hint: "Lower steers toward other artists; higher plays more of the artists this station began with.",
-                   value: $draft.seedArtistPreference, word: RadioWords.seedArtists, note: seedArtistNote)
+                   value: $draft.seedArtistPreference, word: RadioWords.seedArtists)
         }
         .padding(.vertical, 12)
     }
