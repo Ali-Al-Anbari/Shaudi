@@ -135,6 +135,7 @@ private struct AlbumSongLabel: View {
                     .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
             }
         }
+        .padding(.vertical, 5)
         .frame(minHeight: 50)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
