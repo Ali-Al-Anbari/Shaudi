@@ -120,11 +120,15 @@ final class AmbientLoveLetterCoordinator: ObservableObject {
         isPresentationScheduled = false
         lastMessageIndex = messageIndex
 
+        let message = LoveLetterScheduler.messages[messageIndex]
         withAnimation(.easeInOut(duration: fadeDuration)) {
-            visibleLetter = Letter(
-                message: LoveLetterScheduler.messages[messageIndex]
-            )
+            visibleLetter = Letter(message: message)
         }
+
+        // Spoken only when VoiceOver has nothing else to say.
+        var announcement = AttributedString("Love letter: \(message)")
+        announcement.accessibilitySpeechAnnouncementPriority = .low
+        AccessibilityNotification.Announcement(announcement).post()
 
         dismissalTask?.cancel()
         let visibleDuration = self.visibleDuration
@@ -183,24 +187,19 @@ struct AmbientLoveLetterOverlay: View {
     @ObservedObject var coordinator: AmbientLoveLetterCoordinator
     let isEnabled: Bool
     let isAppActive: Bool
-    let accentColor: Color
+    /// Where the heart of the open tab is, across the screen, and how tall the tray is: on the tabs a letter rises out of
+    /// that heart and rests above the tray. nil over the player, where it comes down from the top.
+    var heart: (position: CGFloat, trayHeight: CGFloat)?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        GeometryReader { proxy in
+        ZStack(alignment: heart == nil ? .top : .bottom) {
+            Color.clear
             if let letter = coordinator.visibleLetter {
-                VStack {
-                    loveLetterBanner(
-                        letter,
-                        maxWidth: min(340, proxy.size.width - 32)
-                    )
-                    Spacer(minLength: 0)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.top, proxy.safeAreaInsets.top + 10)
-                .transition(.asymmetric(
-                    insertion: .move(edge: .top).combined(with: .opacity),
-                    removal: .move(edge: .top).combined(with: .opacity)
-                ))
+                LoveLetterCard(message: letter.message)
+                    .padding(.top, heart == nil ? 8 : 0)
+                    .padding(.bottom, heart.map { $0.trayHeight + 12 } ?? 0)
+                    .transition(transition)
             }
         }
         .allowsHitTesting(false)
@@ -210,39 +209,49 @@ struct AmbientLoveLetterOverlay: View {
         .onChange(of: isAppActive) { _, _ in refresh() }
     }
 
+    private var transition: AnyTransition {
+        if reduceMotion { return .opacity }
+        guard let heart else { return .move(edge: .top).combined(with: .opacity) }
+        return .scale(scale: 0.05, anchor: UnitPoint(x: heart.position, y: 1)).combined(with: .opacity)
+    }
+
     private func refresh() {
         coordinator.update(
             isEnabled: isEnabled,
             isAppActive: isAppActive
         )
     }
+}
 
-    private func loveLetterBanner(
-        _ letter: AmbientLoveLetterCoordinator.Letter,
-        maxWidth: CGFloat
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Label("Love Letter", systemImage: "heart.fill")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.primary.opacity(0.82))
+private struct LoveLetterCard: View {
+    let message: String
+    @ObservedObject private var appearance = AppearanceSettings.shared
 
-            Text(letter.message)
-                .font(.custom("SnellRoundhand", size: 23, relativeTo: .title3))
-                .foregroundStyle(.primary)
-                .multilineTextAlignment(.leading)
-                .lineLimit(2)
+    private let shape = RoundedRectangle(cornerRadius: ShaudiTheme.cardRadius, style: .continuous)
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: "heart.fill")
+                .font(.subheadline)
+                .foregroundStyle(ShaudiTheme.lavenderText)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Love letter")
+                    .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote).italic())
+                    .foregroundStyle(ShaudiTheme.lavenderText)
+                Text(message)
+                    .font(ShaudiTheme.scriptFont(size: 27, relativeTo: .title3))
+                    .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(maxWidth: maxWidth, alignment: .leading)
-        .background(.ultraThinMaterial, in: .rect(cornerRadius: 20))
-        .background(accentColor.opacity(0.22), in: .rect(cornerRadius: 20))
-        .overlay {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(accentColor.opacity(0.42), lineWidth: 1)
-        }
-        .shadow(color: accentColor.opacity(0.30), radius: 14, y: 5)
-        .shadow(color: .black.opacity(0.20), radius: 8, y: 3)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .frame(maxWidth: 400, alignment: .leading)
+        .background(ShaudiTheme.lavender.opacity(0.2), in: shape)
+        .background(ShaudiTheme.dashboardCard, in: shape)
+        .overlay { shape.strokeBorder(ShaudiTheme.lavenderText.opacity(0.35), lineWidth: 1) }
+        .shadow(color: .black.opacity(0.45), radius: 18, y: 6)
+        .padding(.horizontal, ShaudiTheme.margin)
+        .frame(maxWidth: .infinity)
     }
 }

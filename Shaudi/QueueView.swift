@@ -5,6 +5,7 @@
 
 import SwiftUI
 
+/// The song that is playing and everything that follows it. A tap plays from there, the grips change the order.
 struct QueueView: View {
     @ObservedObject var playbackManager: PlaybackManager
     @Environment(\.dismiss) private var dismiss
@@ -12,27 +13,22 @@ struct QueueView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                ShaudiTheme.dashboardBackground.ignoresSafeArea()
-
-                if playbackManager.currentPlayableTrack == nil {
-                    ContentUnavailableView(
-                        "Nothing Playing",
-                        systemImage: "music.note",
-                        description: Text("Start playing a track to see the queue.")
-                    )
+            Group {
+                if let current = playbackManager.currentPlayableTrack {
+                    queue(current)
                 } else {
-                    queueList
+                    QuietNote(
+                        systemImage: "music.note", title: "Nothing is playing",
+                        message: "Start a song, and what follows it is listed here."
+                    )
+                    .frame(maxHeight: .infinity)
                 }
             }
-            .navigationTitle("Up Next")
-            .navigationBarTitleDisplayMode(.inline)
+            .shaudiSheet()
+            .shaudiTitle("Up next")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        dismiss()
-                    }
-                    .foregroundStyle(ShaudiTheme.accentText)
+                    Button("Done") { dismiss() }
                 }
             }
         }
@@ -40,182 +36,96 @@ struct QueueView: View {
         .sheet(item: $explanation) { RadioWhyView(explanation: $0) }
     }
 
-    // MARK: - List
+    private func queue(_ current: PlayableTrack) -> some View {
+        let source = playbackManager.currentTrack
+        let upcoming = playbackManager.upcomingSongs
+        return List {
+            HStack(spacing: 4) {
+                SongRowLabel(
+                    title: source?.displayTitle ?? current.title,
+                    artist: source?.displayArtist ?? current.channelTitle,
+                    request: ArtworkLookupRequest(playable: current, track: source),
+                    customCoverID: source?.customCoverID,
+                    track: source,
+                    isPlaying: playbackManager.state == .playing
+                )
+                menu(
+                    videoID: current.youtubeVideoID, feedback: playbackManager.currentRecommendationIdentity,
+                    song: playbackManager.radioSong(for: current, source: source)
+                )
+            }
+            .padding(.leading, 12)
+            .background(ShaudiTheme.accent.opacity(0.18), in: RoundedRectangle(cornerRadius: ShaudiTheme.cardRadius, style: .continuous))
+            .padding(.horizontal, -12)
+            .pageRow(top: 10, bottom: 14)
 
-    private var queueList: some View {
-        List {
-            // Currently Playing section
-            if let current = playbackManager.currentPlayableTrack {
-                let source = playbackManager.currentTrack
-                Section("Now Playing") {
-                    queueRow(
-                        title: current.title,
-                        artist: source?.displayArtist ?? current.channelTitle,
-                        artworkRequest: ArtworkLookupRequest(playable: current, track: source),
-                        customCoverID: source?.customCoverID,
-                        persistedTrack: source,
-                        priority: .critical,
-                        isCurrentTrack: true,
-                        feedbackIdentity: playbackManager.currentRecommendationIdentity,
-                        videoID: current.youtubeVideoID,
-                        radioSong: playbackManager.radioSong(for: current, source: source)
-                    )
-                    .listRowBackground(ShaudiTheme.accent.opacity(0.14))
-                }
+            if upcoming.isEmpty {
+                Text("Nothing follows this song. “Play Next” and “Add to Queue” in a song’s menu put one here.")
+                    .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .body))
+                    .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
+                    .pageRow(top: 4)
             }
 
-            // Upcoming section
-            let upcoming = playbackManager.upcomingQueueTracks
-            if !upcoming.isEmpty {
-                Section("Up Next") {
-                    ForEach(Array(upcoming.enumerated()), id: \.offset) { offset, track in
-                        queueRow(
-                            title: track.displayTitle,
-                            artist: track.displayArtist,
-                            artworkRequest: ArtworkLookupRequest(track: track),
-                            customCoverID: track.customCoverID,
-                            persistedTrack: track,
-                            priority: offset == 0 ? .high : .normal,
-                            isCurrentTrack: false,
-                            feedbackIdentity: playbackManager.recommendationIdentity(for: track),
-                            videoID: track.youtubeVideoID,
-                            radioSong: playbackManager.recommendationIdentity(for: track).map {
-                                RadioSongRef(identity: $0, videoID: track.youtubeVideoID, artworkURL: track.thumbnailURL)
-                            } ?? RadioSongRef(track: track)
-                        )
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            playbackManager.jumpToQueueItem(upcomingIndex: offset)
-                            dismiss()
-                        }
-                        .listRowBackground(ShaudiTheme.dashboardCard)
-                    }
-                    .onDelete { offsets in
-                        for index in offsets.sorted().reversed() {
-                            playbackManager.removeFromQueue(upcomingIndex: index)
-                        }
-                    }
-                    .onMove { source, destination in
-                        playbackManager.moveQueue(from: source, to: destination)
-                    }
+            ForEach(upcoming) { song in
+                HStack(spacing: 4) {
+                    Button { jump(to: song) } label: { SongRowLabel(track: song.track) }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Plays from here")
+                    menu(
+                        videoID: song.track.youtubeVideoID, feedback: playbackManager.recommendationIdentity(for: song.track),
+                        song: playbackManager.recommendationIdentity(for: song.track).map {
+                            RadioSongRef(identity: $0, videoID: song.track.youtubeVideoID, artworkURL: song.track.thumbnailURL)
+                        } ?? RadioSongRef(track: song.track),
+                        remove: { remove(song) }
+                    )
                 }
-            } else {
-                Section("Up Next") {
-                    Text("No upcoming tracks")
-                        .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
-                        .foregroundStyle(.secondary)
-                        .listRowBackground(ShaudiTheme.dashboardCard)
-                }
+                .pageRow()
+            }
+            .onMove { source, destination in
+                playbackManager.moveQueue(from: source, to: destination)
             }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(ShaudiTheme.dashboardBackground)
+        .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 1)
+        // Shows the grips. Taking a song out is in its menu, where it is not hit by accident.
         .environment(\.editMode, .constant(.active))
     }
 
-    // MARK: - Row
-
-    private func queueRow(
-        title: String,
-        artist: String?,
-        artworkRequest: ArtworkLookupRequest,
-        customCoverID: UUID?,
-        persistedTrack: Track?,
-        priority: ArtworkPriority,
-        isCurrentTrack: Bool,
-        feedbackIdentity: SongIdentity?,
-        videoID: String,
-        radioSong: RadioSongRef?
+    private func menu(
+        videoID: String, feedback: SongIdentity?, song: RadioSongRef?, remove: (() -> Void)? = nil
     ) -> some View {
-        HStack(spacing: 12) {
-            artwork(
-                request: artworkRequest,
-                customCoverID: customCoverID,
-                persistedTrack: persistedTrack,
-                priority: priority
-            )
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(
-                        isCurrentTrack
-                            ? ShaudiTheme.bodyFont(size: 16, relativeTo: .headline).weight(.semibold)
-                            : ShaudiTheme.bodyFont(size: 16, relativeTo: .headline)
-                    )
-                    .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
-                    .lineLimit(2)
-
-                if let artist, !artist.isEmpty {
-                    Text(artist)
-                        .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .subheadline))
-                        .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
-                        .lineLimit(1)
+        Menu {
+            if let feedback {
+                RecommendationFeedbackButtons(identity: feedback) { action in
+                    playbackManager.recordRecommendationFeedback(action, for: feedback)
                 }
             }
-
-            Spacer(minLength: 4)
-
-            if isCurrentTrack {
-                Image(systemName: "speaker.wave.2.fill")
-                    .font(.caption)
-                    .foregroundStyle(ShaudiTheme.accentText)
+            if let why = playbackManager.radioExplanation(forVideoID: videoID) {
+                Button("Why This Song?", systemImage: "questionmark.circle") { explanation = why }
             }
-
-            if feedbackIdentity != nil || radioSong != nil {
-                Menu {
-                    if let feedbackIdentity {
-                        RecommendationFeedbackButtons(identity: feedbackIdentity) { action in
-                            playbackManager.recordRecommendationFeedback(
-                                action,
-                                for: feedbackIdentity
-                            )
-                        }
-                    }
-                    if let why = playbackManager.radioExplanation(forVideoID: videoID) {
-                        Button { explanation = why } label: { Label("Why This Song?", systemImage: "questionmark.circle") }
-                    }
-                    if let radioSong {
-                        Divider()
-                        RadioSongMenuItems(resolve: { radioSong }, includesExclusions: true)
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.headline)
-                        .frame(width: 36, height: 36)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Song actions")
+            if let song {
+                Divider()
+                RadioSongMenuItems(resolve: { song }, includesExclusions: true)
             }
+            if let remove {
+                Divider()
+                Button("Remove from Queue", systemImage: "minus.circle", role: .destructive, action: remove)
+            }
+        } label: {
+            SongMenuDots()
         }
-        .padding(.vertical, 4)
+        .accessibilityLabel("Song actions")
     }
 
-    private func artwork(
-        request: ArtworkLookupRequest,
-        customCoverID: UUID?,
-        persistedTrack: Track?,
-        priority: ArtworkPriority
-    ) -> some View {
-        SongArtworkView(
-            request: request,
-            customCoverID: customCoverID,
-            persistedTrack: persistedTrack,
-            tier: .thumbnail,
-            priority: priority
-        ) {
-            artworkPlaceholder
-        }
-        .frame(width: 44, height: 44)
-        .background(ShaudiTheme.accent.opacity(0.16))
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    private func jump(to song: PlaybackManager.UpcomingSong) {
+        guard let index = playbackManager.upcomingSongs.firstIndex(where: { $0.id == song.id }) else { return }
+        playbackManager.jumpToQueueItem(upcomingIndex: index)
+        dismiss()
     }
 
-    private var artworkPlaceholder: some View {
-        Image(systemName: "music.note")
-            .font(.headline)
-            .foregroundStyle(ShaudiTheme.accentText)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    private func remove(_ song: PlaybackManager.UpcomingSong) {
+        guard let index = playbackManager.upcomingSongs.firstIndex(where: { $0.id == song.id }) else { return }
+        withAnimation { playbackManager.removeFromQueue(upcomingIndex: index) }
     }
 }
 

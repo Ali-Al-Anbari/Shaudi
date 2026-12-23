@@ -1662,7 +1662,13 @@ final class PlaybackManager: ObservableObject {
     }
 
     /// The tracks currently upcoming (everything after the current track).
-    var upcomingQueueTracks: [Track] {
+    /// A place in the queue. The same song may wait there twice, so its identity is the place, not the song.
+    struct UpcomingSong: Identifiable {
+        let id: UUID
+        let track: Track
+    }
+
+    var upcomingSongs: [UpcomingSong] {
         guard let currentIndex, queue.indices.contains(currentIndex) else {
             return []
         }
@@ -1670,8 +1676,10 @@ final class PlaybackManager: ObservableObject {
         guard nextIdx < queue.endIndex else {
             return []
         }
-        return queueEntries[nextIdx...].map(\.track)
+        return queueEntries[nextIdx...].map { UpcomingSong(id: $0.id, track: $0.track) }
     }
+
+    var upcomingQueueTracks: [Track] { upcomingSongs.map(\.track) }
 
     var currentRecommendationIdentity: SongIdentity? {
         guard

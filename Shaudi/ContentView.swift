@@ -11,12 +11,17 @@ import SwiftData
 import PhotosUI
 import UIKit
 
-enum RootTab: Hashable {
+enum RootTab: Hashable, CaseIterable {
     case library
     case search
     case radio
     case playlists
     case settings
+
+    /// The middle of the tab's place in the tray, from 0 to 1.
+    var position: CGFloat {
+        (CGFloat(Self.allCases.firstIndex(of: self) ?? 0) + 0.5) / CGFloat(Self.allCases.count)
+    }
 }
 
 struct ShaudiGlassSurface<SurfaceShape: Shape>: ViewModifier {
@@ -124,11 +129,11 @@ struct ContentView: View {
                 coordinator: loveLetterCoordinator,
                 isEnabled: appearanceSettings.loveLettersEnabled,
                 isAppActive: scenePhase == .active,
-                accentColor: appearanceSettings.primaryColor
+                heart: (navigator.tab.position, navigator.trayHeight)
             )
 
             // Confirmations for actions taken from any song menu, just above the bars.
-            RadioNoticeToast()
+            RadioNoticeToast(isActive: !navigator.isPlayerOpen)
                 .padding(.bottom, navigator.trayHeight + 12)
         }
         .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: {
@@ -138,16 +143,16 @@ struct ContentView: View {
         .accessibilityHidden(navigator.isPlayerOpen)
         .fullScreenCover(isPresented: $navigator.isPlayerOpen) {
             ZStack {
-                NowPlayingView(playbackManager: playbackManager)
+                NowPlayingView(playbackManager: playbackManager, onOpenStation: openStation)
 
                 AmbientLoveLetterOverlay(
                     coordinator: loveLetterCoordinator,
                     isEnabled: appearanceSettings.loveLettersEnabled,
-                    isAppActive: scenePhase == .active,
-                    accentColor: appearanceSettings.primaryColor
+                    isAppActive: scenePhase == .active
                 )
             }
             .overlay(alignment: .bottom) { RadioNoticeToast().padding(.bottom, 110) }
+            .accessibilityAddTraits(.isModal)
             .presentationBackground(.clear)
         }
         // This is the surface behind every tab and its NavigationStack.  Keeping it
@@ -186,7 +191,9 @@ struct ContentView: View {
         BottomTray(
             playbackManager: playbackManager,
             selectedTab: $navigator.tab,
-            onOpenPlayer: { navigator.isPlayerOpen = true }
+            onOpenPlayer: { navigator.isPlayerOpen = true },
+            onOpenStation: openStation,
+            letterID: loveLetterCoordinator.visibleLetter?.id
         )
         .environment(\.isTabVisible, !navigator.isPlayerOpen)
         // It reaches down a little beside the home indicator, like the system's own floating bars.
@@ -209,6 +216,11 @@ struct ContentView: View {
         // The keyboard covers the bars; it does not push them up the page.
         .frame(maxHeight: .infinity, alignment: .bottom)
         .ignoresSafeArea(.keyboard, edges: .bottom)
+    }
+
+    private func openStation(_ id: UUID) {
+        navigator.tab = .radio
+        RadioStationStore.shared.requestOpen(id)
     }
 
     private func recordRecentlyPlayedPlaylist(
@@ -247,6 +259,9 @@ private struct BottomTray: View {
     @ObservedObject var playbackManager: PlaybackManager
     @Binding var selectedTab: RootTab
     let onOpenPlayer: () -> Void
+    let onOpenStation: (UUID) -> Void
+    /// The heart beats once when it sends a letter.
+    let letterID: UUID?
 
     @ObservedObject private var appearance = AppearanceSettings.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -264,10 +279,7 @@ private struct BottomTray: View {
                     MiniPlayerView(
                         playbackManager: playbackManager,
                         onOpen: onOpenPlayer,
-                        onOpenStation: { id in
-                            selectedTab = .radio
-                            RadioStationStore.shared.requestOpen(id)
-                        }
+                        onOpenStation: onOpenStation
                     )
                     SongLine(playbackManager: playbackManager)
                         .padding(.horizontal, 2)
@@ -315,6 +327,7 @@ private struct BottomTray: View {
                     if isSelected {
                         Image(systemName: "heart.fill")
                             .font(.system(size: 8))
+                            .symbolEffect(.bounce, value: reduceMotion ? nil : letterID)
                             .matchedGeometryEffect(id: "heart", in: heart)
                     }
                 }

@@ -3,11 +3,9 @@
 //  Shaudi
 //
 
-import Combine
 import PhotosUI
 import SwiftData
 import SwiftUI
-import UIKit
 
 private struct NowPlayingControlFrameKey: PreferenceKey {
     static var defaultValue: [CGRect] = []
@@ -46,8 +44,12 @@ struct NowPlayingView: View {
     }
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var appearanceSettings: AppearanceSettings
     @ObservedObject var playbackManager: PlaybackManager
+    /// Closes the player and shows the station that is playing; nil where that is not possible.
+    var onOpenStation: ((UUID) -> Void)?
     @Query(sort: \Playlist.dateCreated, order: .reverse)
     private var playlists: [Playlist]
     @State private var isScrubbing = false
@@ -67,10 +69,12 @@ struct NowPlayingView: View {
     @State private var isShowingQueue = false
     @State private var isShowingLyrics = false
     @State private var lyricsSeekToken = 0
+    /// The current cover's own colour; nil until it is known, or when the cover has none.
+    @State private var light: Color?
+    @State private var coverRevision = 0
+    @State private var didCoverFail = false
 
-    private let artworkHorizontalInset: CGFloat = 48
-    private let maximumArtworkSize: CGFloat = 360
-    private let artworkCornerRadius: CGFloat = 24
+    private let margin: CGFloat = 24
     private let gestureDeadZone: CGFloat = 10
     private let trackSwipeDistance: CGFloat = 80
     private let trackSwipePredictedDistance: CGFloat = 160
@@ -79,66 +83,18 @@ struct NowPlayingView: View {
 
     var body: some View {
         ZStack {
-            background
+            SongRoom(
+                light: ShaudiTheme.roomLight(light ?? appearanceSettings.primaryColor),
+                strength: (isResting ? 0.5 : 1) * (isShowingLyrics ? 0.6 : 1)
+            )
 
             GeometryReader { geometry in
-                let artworkSize = universalArtworkSize(for: geometry)
-                let pageWidth = max(
-                    0,
-                    geometry.size.width - artworkHorizontalInset
-                )
+                let isWide = verticalSizeClass == .compact
+                let pageWidth = isWide ? geometry.size.width * 0.44 : geometry.size.width
 
-                VStack(spacing: 0) {
-                    topBar
-
-                    if isShowingLyrics {
-                        lyricsHeader
-                            .padding(.top, 10)
-
-                        LyricsPanel(
-                            playback: playbackManager,
-                            controller: playbackManager.lyricsController,
-                            videoID: currentPlaybackVideoID,
-                            isPlaying: playbackManager.state == .playing,
-                            seekToken: lyricsSeekToken,
-                            request: playbackManager.currentLyricsLookupRequest
-                        )
-                        .nowPlayingControlRegion()
-                        .padding(.vertical, 6)
-                        .transition(.opacity.combined(with: .scale(scale: 0.98)))
-                    } else {
-                        Spacer(minLength: 18)
-
-                        pagingArea(
-                            artworkSize: artworkSize,
-                            pageWidth: pageWidth
-                        )
-                        .transition(.opacity)
-
-                        Spacer(minLength: 24)
-                    }
-
-                    progress
-
-                    Spacer(minLength: 20)
-
-                    if case .failed(let reason) = playbackManager.state {
-                        Text("Couldn't play this song. \(reason)")
-                            .font(ShaudiTheme.bodyFont(size: 13, relativeTo: .caption))
-                            .multilineTextAlignment(.center)
-                            .foregroundStyle(.red)
-                            .padding(.bottom, 10)
-                    }
-
-                    playbackControls
-
-                    Spacer(minLength: 22)
-
-                    modeControls
+                Group {
+                    if isWide { wideLayout(pageWidth: pageWidth) } else { tallLayout }
                 }
-                .padding(.horizontal, 24)
-                .padding(.top, 14)
-                .padding(.bottom, max(24, geometry.safeAreaInsets.bottom + 8))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .coordinateSpace(name: "NowPlayingGestureSurface")
@@ -168,6 +124,9 @@ struct NowPlayingView: View {
             reloadCustomCover()
             reloadAdjacentPages()
         }
+        .task(id: "\(currentPlaybackVideoID ?? "") \(currentTrack?.customCoverID?.uuidString ?? "") \(coverRevision)") {
+            await loadLight()
+        }
         .onChange(of: playbackManager.currentPlayableTrack?.id) { _, _ in
             reloadCustomCover()
             reloadAdjacentPages()
@@ -184,180 +143,259 @@ struct NowPlayingView: View {
         .onChange(of: selectedCover) { _, selection in
             saveSelectedCover(selection)
         }
+        .alert("Couldn’t use this picture", isPresented: $didCoverFail) {
+        } message: {
+            Text("The song keeps its cover. Try another picture.")
+        }
         .sheet(item: $radioExplanation) { RadioWhyView(explanation: $0) }
         .sheet(isPresented: $isShowingQueue) {
             QueueView(playbackManager: playbackManager)
         }
     }
 
-    private var background: some View {
-        ZStack {
-            ShaudiTheme.dashboardBackground
-
-            LinearGradient(
-                colors: [
-                    ShaudiTheme.lavender.opacity(0.20),
-                    ShaudiTheme.dashboardBackground,
-                    ShaudiTheme.accent.opacity(0.12)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+    /// Neither sounding nor about to.
+    private var isResting: Bool {
+        switch playbackManager.state {
+        case .paused, .idle, .failed: true
+        default: false
         }
-        .overlay(.black.opacity(0.22))
-        .ignoresSafeArea()
+    }
+
+    private var isFindingSong: Bool { playbackManager.state.isStarting }
+
+    // MARK: Layout
+
+    private var tallLayout: some View {
+        VStack(spacing: 0) {
+            topBar
+                .padding(.horizontal, 10)
+                .padding(.top, 4)
+
+            if isShowingLyrics {
+                lyricsHeader
+                    .padding(.horizontal, margin)
+                    .padding(.top, 8)
+                lyricsPanel
+                    .padding(.horizontal, margin)
+                    .padding(.vertical, 6)
+            } else {
+                pagingArea(pageWidth: nil, showsCaptions: true)
+                    .padding(.top, 10)
+                    .transition(.opacity)
+            }
+
+            deck
+                .padding(.horizontal, margin)
+        }
+        .padding(.bottom, 6)
+    }
+
+    /// Lying on its side the picture stands beside the controls, and the words take the picture's place.
+    private func wideLayout(pageWidth: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            Group {
+                if isShowingLyrics {
+                    lyricsPanel.padding(.horizontal, 12)
+                } else {
+                    pagingArea(pageWidth: pageWidth, showsCaptions: false)
+                        .padding(.vertical, 18)
+                        .clipShape(Rectangle().inset(by: -margin))
+                }
+            }
+            .frame(width: pageWidth)
+
+            VStack(spacing: 0) {
+                topBar
+                Spacer(minLength: 0)
+                if let currentPageContent {
+                    SongCaption(title: currentPageContent.title, artist: currentArtistLine(currentPageContent), maximumLines: 1)
+                }
+                Spacer(minLength: 0)
+                deck
+            }
+            .padding(.horizontal, margin)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var lyricsPanel: some View {
+        LyricsPanel(
+            playback: playbackManager,
+            controller: playbackManager.lyricsController,
+            videoID: currentPlaybackVideoID,
+            isPlaying: playbackManager.state == .playing,
+            seekToken: lyricsSeekToken,
+            request: playbackManager.currentLyricsLookupRequest
+        )
+        .nowPlayingControlRegion()
+        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
+    }
+
+    /// Everything that is pressed: the song's line, the transport, and what belongs to the song.
+    private var deck: some View {
+        VStack(spacing: 0) {
+            NowPlayingProgress(playbackManager: playbackManager, isScrubbing: $isScrubbing) { lyricsSeekToken &+= 1 }
+                .nowPlayingControlRegion()
+
+            if case .failed(let reason) = playbackManager.state {
+                Text("Couldn’t play this song. \(reason)")
+                    .font(ShaudiTheme.bodyFont(size: 15, relativeTo: .subheadline))
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 10)
+            }
+
+            playbackControls
+                .padding(.top, 12)
+            companions
+                .padding(.top, 14)
+        }
+        .frame(maxWidth: 480)
     }
 
     private var topBar: some View {
-        ZStack {
-            HStack {
-                HStack(spacing: 0) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 19, weight: .bold))
-                            .frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Dismiss Now Playing")
-                    .nowPlayingControlRegion()
-
-                    Button {
-                        isShowingPlaylistPicker = true
-                    } label: {
-                        Image(
-                            systemName: isCurrentTrackInAPlaylist
-                                ? "checkmark.rectangle.stack"
-                                : "plus.rectangle.on.folder"
-                        )
-                        .font(.system(size: 18, weight: .semibold))
-                        .frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(playbackManager.currentPlayableTrack == nil)
-                    .accessibilityLabel(
-                        isCurrentTrackInAPlaylist
-                            ? "Manage playlists"
-                            : "Add to playlist"
-                    )
-                    .nowPlayingControlRegion()
-                }
-
-                Spacer()
-
-                HStack(spacing: 0) {
-                    Button {
-                        isShowingQueue = true
-                    } label: {
-                        Image(systemName: "list.bullet")
-                            .font(.system(size: 18, weight: .semibold))
-                            .frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("View Queue")
-                    .nowPlayingControlRegion()
-
-                    Menu {
-                        if let identity = playbackManager.currentRecommendationIdentity {
-                            RecommendationFeedbackButtons(identity: identity) { action in
-                                playbackManager.recordRecommendationFeedback(
-                                    action,
-                                    for: identity
-                                )
-                            }
-
-                            Divider()
-                        }
-
-                        if let playable = playbackManager.currentPlayableTrack {
-                            if let why = playbackManager.radioExplanation(forVideoID: playable.youtubeVideoID) {
-                                Button { radioExplanation = why } label: { Label("Why This Song?", systemImage: "questionmark.circle") }
-                            }
-                            RadioSongMenuItems(
-                                resolve: { playbackManager.radioSong(for: playable, source: playbackManager.currentTrack) },
-                                includesExclusions: true
-                            )
-
-                            Divider()
-                        }
-
-                        Button {
-                            isShowingCoverPicker = true
-                        } label: {
-                            Label("Change Cover", systemImage: "photo.on.rectangle")
-                        }
-                        .disabled(currentTrack == nil)
-
-                        if customCoverMedia != nil {
-                            Button(role: .destructive) {
-                                removeCustomCover()
-                            } label: {
-                                Label("Remove Custom Cover", systemImage: "trash")
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 19, weight: .bold))
-                            .frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Now Playing options")
-                    .nowPlayingControlRegion()
-                }
+        HStack(spacing: 8) {
+            Button {
+                dismiss()
+            } label: {
+                topBarSymbol("chevron.down")
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss Now Playing")
+            .nowPlayingControlRegion()
 
-            Text("NOW PLAYING")
-                .font(ShaudiTheme.bodyFont(size: 13, relativeTo: .caption).weight(.semibold))
-                .tracking(1.4)
-                .foregroundStyle(.white.opacity(0.76))
+            source
+                .frame(maxWidth: .infinity)
+
+            Menu {
+                if let identity = playbackManager.currentRecommendationIdentity {
+                    RecommendationFeedbackButtons(identity: identity) { action in
+                        playbackManager.recordRecommendationFeedback(
+                            action,
+                            for: identity
+                        )
+                    }
+
+                    Divider()
+                }
+
+                if let playable = playbackManager.currentPlayableTrack {
+                    if let why = playbackManager.radioExplanation(forVideoID: playable.youtubeVideoID) {
+                        Button { radioExplanation = why } label: { Label("Why This Song?", systemImage: "questionmark.circle") }
+                    }
+                    RadioSongMenuItems(
+                        resolve: { playbackManager.radioSong(for: playable, source: playbackManager.currentTrack) },
+                        includesExclusions: true
+                    )
+
+                    Divider()
+                }
+
+                Button {
+                    isShowingCoverPicker = true
+                } label: {
+                    Label("Change Cover", systemImage: "photo.on.rectangle")
+                }
+                .disabled(currentTrack == nil)
+
+                if customCoverMedia != nil {
+                    Button(role: .destructive) {
+                        removeCustomCover()
+                    } label: {
+                        Label("Remove Custom Cover", systemImage: "trash")
+                    }
+                }
+            } label: {
+                topBarSymbol("ellipsis")
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Now Playing options")
+            .nowPlayingControlRegion()
         }
         .foregroundStyle(.white)
     }
 
-    private func pagingArea(
-        artworkSize: CGFloat,
-        pageWidth: CGFloat
-    ) -> some View {
-        ZStack {
-            if horizontalOffset > 0, let previousPage {
-                nowPlayingPage(previousPage, artworkSize: artworkSize)
-                    .offset(x: horizontalOffset - pageWidth)
-            }
+    private func topBarSymbol(_ systemImage: String) -> some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 19, weight: .semibold))
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+    }
 
-            if horizontalOffset < 0, let nextPage {
-                nowPlayingPage(nextPage, artworkSize: artworkSize)
-                    .offset(x: horizontalOffset + pageWidth)
+    /// Where the song comes from: the station that is playing, or the playlist.
+    @ViewBuilder
+    private var source: some View {
+        if let station = playbackManager.activeRadioStationID.flatMap({ RadioStationStore.shared.station($0) }) {
+            RadioStationChip(name: station.displayName, isLarge: true) {
+                dismiss()
+                onOpenStation?(station.id)
             }
-
-            if let currentPageContent {
-                nowPlayingPage(currentPageContent, artworkSize: artworkSize)
-                    .offset(x: horizontalOffset)
-            }
+            .disabled(onOpenStation == nil)
+            .nowPlayingControlRegion()
+        } else if let playlist = playlists.first(where: { playbackManager.hasActivePlaylistQueue(for: $0.persistentModelID) }) {
+            Text(playlist.name)
+                .font(ShaudiTheme.scriptFont(size: 21, relativeTo: .headline, for: playlist.name))
+                .foregroundStyle(.white.opacity(0.8))
+                .lineLimit(1)
+                .accessibilityLabel("Playing from \(playlist.name)")
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: artworkSize + 92)
+    }
+
+    // MARK: Pages
+
+    /// The song, with its neighbours in the queue waiting beyond the edges. `pageWidth` is nil where a page is as wide as
+    /// the screen.
+    private func pagingArea(pageWidth: CGFloat?, showsCaptions: Bool) -> some View {
+        GeometryReader { proxy in
+            let width = pageWidth ?? proxy.size.width
+            ZStack {
+                if horizontalOffset > 0, let previousPage {
+                    nowPlayingPage(previousPage, showsCaptions: showsCaptions)
+                        .offset(x: horizontalOffset - width)
+                }
+
+                if horizontalOffset < 0, let nextPage {
+                    nowPlayingPage(nextPage, showsCaptions: showsCaptions)
+                        .offset(x: horizontalOffset + width)
+                }
+
+                if let currentPageContent {
+                    nowPlayingPage(currentPageContent, showsCaptions: showsCaptions, artist: currentArtistLine(currentPageContent))
+                        .offset(x: horizontalOffset)
+                }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
         .contentShape(Rectangle())
-        .clipped()
     }
 
-    private func nowPlayingPage(
-        _ content: PageContent,
-        artworkSize: CGFloat
-    ) -> some View {
-        VStack(spacing: 28) {
-            artworkFrame(content: content, size: artworkSize)
-            metadata(content)
+    private func nowPlayingPage(_ content: PageContent, showsCaptions: Bool, artist: String? = nil) -> some View {
+        VStack(spacing: 22) {
+            Color.clear
+                .aspectRatio(1, contentMode: .fit)
+                .overlay { artwork(content) }
+                .background(ShaudiTheme.dashboardPlaceholder)
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .shadow(color: (light ?? appearanceSettings.primaryColor).opacity(isResting ? 0.18 : 0.42), radius: 36)
+                .frame(maxWidth: 440, maxHeight: .infinity)
+                .accessibilityHidden(true)
+
+            if showsCaptions {
+                ZStack {
+                    // Room for two lines of a name and one of an artist, so the line below stays put from song to song.
+                    SongCaption(title: "A\nA", artist: "A").hidden()
+                    SongCaption(title: content.title, artist: artist ?? content.artist)
+                }
+            }
         }
+        .padding(.horizontal, margin)
         .frame(maxWidth: .infinity)
     }
 
-    private func artworkFrame(content: PageContent, size: CGFloat) -> some View {
-        artwork(content)
-            .frame(width: size, height: size)
-            .background(ShaudiTheme.accent.opacity(0.18))
-            .clipShape(RoundedRectangle(cornerRadius: artworkCornerRadius, style: .continuous))
-            .shadow(color: .black.opacity(0.42), radius: 24, y: 14)
+    /// While the song is on its way, the artist's line says so.
+    private func currentArtistLine(_ content: PageContent) -> String {
+        isFindingSong ? "Finding the song…" : content.artist
     }
 
     private func artwork(_ content: PageContent) -> some View {
@@ -374,161 +412,148 @@ struct NowPlayingView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func metadata(_ content: PageContent) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(content.title)
-                .font(.custom("Snell Roundhand", size: 29, relativeTo: .title2))
-                .foregroundStyle(appearanceSettings.primaryColor)
-                .lineLimit(2)
-                .minimumScaleFactor(0.72)
-
-            Text(content.artist)
-                .font(.custom("Times New Roman", size: 17, relativeTo: .body))
-                .foregroundStyle(.white.opacity(0.68))
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: 64, alignment: .top)
-    }
-
-    private var progress: some View {
-        NowPlayingProgress(playbackManager: playbackManager, isScrubbing: $isScrubbing) { lyricsSeekToken &+= 1 }
-            .nowPlayingControlRegion()
-    }
+    // MARK: Controls
 
     private var playbackControls: some View {
-        HStack(spacing: 18) {
-            playerControl(
-                systemImage: "shuffle",
+        let control = playbackManager.state.primaryControl
+        return HStack(spacing: 0) {
+            modeButton(
+                "shuffle",
                 label: "Shuffle \(playbackManager.isShuffleEnabled ? "on" : "off")",
-                isEnabled: true,
-                isActive: playbackManager.isShuffleEnabled
-            ) {
-                playbackManager.toggleShuffle()
-            }
+                isOn: playbackManager.isShuffleEnabled,
+                action: playbackManager.toggleShuffle
+            )
+            Spacer(minLength: 0)
+            skipButton("backward.fill", label: "Previous", isEnabled: playbackManager.hasPreviousTrack, action: playbackManager.previousTrack)
+            Spacer(minLength: 0)
 
-            playerControl(
-                systemImage: "backward.fill",
-                label: "Previous",
-                isEnabled: playbackManager.hasPreviousTrack,
-                size: 46
-            ) {
-                playbackManager.previousTrack()
+            Button(action: playbackManager.togglePlayback) {
+                Image(systemName: control.systemImage)
+                    .font(.system(size: isFindingSong ? 22 : 33, weight: .semibold))
+                    .contentTransition(.symbolEffect(.replace))
+                    .foregroundStyle(ShaudiTheme.onAccent)
+                    .frame(width: 78, height: 78)
+                    .background(ShaudiTheme.accent.opacity(isFindingSong ? 0.45 : 1), in: Circle())
+                    .overlay { if isFindingSong { LoadingRing(lineWidth: 4).padding(2) } }
+                    .contentShape(Circle())
             }
+            .buttonStyle(RadioPressStyle())
+            .disabled(playbackManager.currentPlayableTrack == nil)
+            .accessibilityLabel(control.label)
 
-            playerControl(
-                systemImage: playbackManager.state.primaryControl.systemImage,
-                label: playbackManager.state.primaryControl.label,
-                isEnabled: playbackManager.currentPlayableTrack != nil,
-                size: 72,
-                isPrimary: true
-            ) {
-                playbackManager.togglePlayback()
-            }
-
-            playerControl(
-                systemImage: "forward.fill",
-                label: "Next",
-                isEnabled: playbackManager.hasNextTrack,
-                size: 46
-            ) {
-                playbackManager.nextTrack()
-            }
-
-            playerControl(
-                systemImage: playbackManager.repeatMode == .one ? "repeat.1" : "repeat",
+            Spacer(minLength: 0)
+            skipButton("forward.fill", label: "Next", isEnabled: playbackManager.hasNextTrack, action: playbackManager.nextTrack)
+            Spacer(minLength: 0)
+            modeButton(
+                playbackManager.repeatMode == .one ? "repeat.1" : "repeat",
                 label: "Repeat \(repeatDescription)",
-                isEnabled: true,
-                isActive: playbackManager.repeatMode != .off
-            ) {
-                playbackManager.toggleRepeatMode()
+                isOn: playbackManager.repeatMode != .off,
+                action: playbackManager.toggleRepeatMode
+            )
+        }
+        .nowPlayingControlRegion()
+    }
+
+    private func skipButton(_ systemImage: String, label: String, isEnabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 28, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 62, height: 62)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(RadioPressStyle())
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.35)
+        .accessibilityLabel(label)
+    }
+
+    /// Shuffle and repeat. On is coloured and carries a dot, so it does not depend on the colour alone.
+    private func modeButton(_ systemImage: String, label: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(isOn ? ShaudiTheme.accentText : .white.opacity(0.75))
+                .frame(width: 48, height: 48)
+                .overlay(alignment: .bottom) {
+                    Circle().fill(ShaudiTheme.accentText).frame(width: 5, height: 5).padding(.bottom, 4).opacity(isOn ? 1 : 0)
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(RadioPressStyle())
+        .sensoryFeedback(.selection, trigger: isOn)
+        .accessibilityLabel(label)
+    }
+
+    /// What belongs to the song, under the thumb: its words, what follows it, and the playlists it is in.
+    private var companions: some View {
+        let next = playbackManager.nextQueueTrack.map { MusicMetadataText.nameAndDetail($0.displayTitle).name }
+        return HStack(alignment: .top, spacing: 8) {
+            companion("Lyrics", systemImage: isShowingLyrics ? "quote.bubble.fill" : "quote.bubble", isOn: isShowingLyrics) {
+                withAnimation(.smooth(duration: 0.4)) { isShowingLyrics.toggle() }
             }
-        }
-        .frame(maxWidth: .infinity)
-        .nowPlayingControlRegion()
-    }
+            .sensoryFeedback(.impact(weight: .light), trigger: isShowingLyrics)
+            .accessibilityLabel(isShowingLyrics ? "Hide lyrics" : "Show lyrics")
 
-    private var modeControls: some View {
-        Text("Hey Shaudi, I LOVE YOU!!")
-            .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote))
-            .foregroundStyle(.white.opacity(0.48))
-            .frame(maxWidth: .infinity)
-            .overlay(alignment: .trailing) { lyricsButton }
-    }
+            companion(next.map { "Next: \($0)" } ?? "Queue", systemImage: "list.bullet") { isShowingQueue = true }
+                .accessibilityLabel("View Queue")
+                .accessibilityValue(next.map { "Next: \($0)" } ?? "")
 
-    private var lyricsButton: some View {
-        Button {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            withAnimation(.smooth(duration: 0.4)) { isShowingLyrics.toggle() }
-        } label: {
-            Image(systemName: isShowingLyrics ? "quote.bubble.fill" : "quote.bubble")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(isShowingLyrics ? ShaudiTheme.accentText : .white.opacity(0.85))
-                .frame(width: 44, height: 44)
-                .background(Color.white.opacity(isShowingLyrics ? 0.14 : 0.06), in: Circle())
+            companion("Playlists", systemImage: isCurrentTrackInAPlaylist ? "checkmark.rectangle.stack" : "rectangle.stack.badge.plus") {
+                isShowingPlaylistPicker = true
+            }
+            .accessibilityLabel(isCurrentTrackInAPlaylist ? "Manage playlists" : "Add to playlist")
         }
-        .buttonStyle(.plain)
         .disabled(playbackManager.currentPlayableTrack == nil)
-        .accessibilityLabel(isShowingLyrics ? "Hide lyrics" : "Show lyrics")
+        // Like the tabs: three names share one line, and holding one shows it large.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .nowPlayingControlRegion()
     }
 
-    /// A compact "now playing" line above the lyrics: the song stays identified while the artwork steps aside.
+    private func companion(
+        _ title: String, systemImage: String, isOn: Bool = false, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 20, weight: .medium))
+                    .frame(height: 24)
+                Text(title)
+                    .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .footnote).weight(isOn ? .semibold : .regular))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(isOn ? ShaudiTheme.accentText : .white.opacity(0.82))
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RadioPressStyle())
+        .accessibilityShowsLargeContentViewer { Label(title, systemImage: systemImage) }
+    }
+
+    /// A compact line above the lyrics: the song stays identified while the artwork steps aside.
     @ViewBuilder
     private var lyricsHeader: some View {
         if let content = currentPageContent {
-            HStack(spacing: 12) {
+            HStack(spacing: 14) {
                 artwork(content)
-                    .frame(width: 52, height: 52)
-                    .background(ShaudiTheme.accent.opacity(0.18))
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(content.title)
-                        .font(.custom("Snell Roundhand", size: 22, relativeTo: .title3))
-                        .foregroundStyle(appearanceSettings.primaryColor)
+                    .frame(width: 54, height: 54)
+                    .background(ShaudiTheme.dashboardPlaceholder)
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(MusicMetadataText.nameAndDetail(content.title).name)
+                        .font(ShaudiTheme.scriptFont(size: 25, relativeTo: .title3, for: content.title))
+                        .foregroundStyle(.white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
-                    Text(content.artist)
-                        .font(.custom("Times New Roman", size: 15, relativeTo: .subheadline))
-                        .foregroundStyle(.white.opacity(0.68))
+                    Text(currentArtistLine(content))
+                        .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .subheadline))
+                        .foregroundStyle(.white.opacity(0.75))
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
-            .frame(height: 56)
             .accessibilityElement(children: .combine)
         }
-    }
-
-    private func playerControl(
-        systemImage: String,
-        label: String,
-        isEnabled: Bool,
-        size: CGFloat = 40,
-        isPrimary: Bool = false,
-        isActive: Bool = false,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: isPrimary ? 27 : 18, weight: .semibold))
-                .foregroundStyle(
-                    isEnabled
-                        ? (isPrimary ? Color.black : (isActive ? ShaudiTheme.accent : .white))
-                        : .white.opacity(0.28)
-                )
-                .frame(width: size, height: size)
-                .background(
-                    isPrimary
-                        ? ShaudiTheme.accent
-                        : Color.white.opacity(isActive ? 0.14 : 0.06),
-                    in: Circle()
-                )
-        }
-        .buttonStyle(.plain)
-        .disabled(!isEnabled)
-        .accessibilityLabel(label)
     }
 
     private var artworkPlaceholder: some View {
@@ -600,6 +625,17 @@ struct NowPlayingView: View {
         )
     }
 
+    private func loadLight() async {
+        guard let playable = playbackManager.currentPlayableTrack else { return }
+        let color = if let track = currentTrack {
+            await RadioPalette.shared.color(for: track)
+        } else {
+            await RadioPalette.shared.color(for: ArtworkLookupRequest(playable: playable, track: nil))
+        }
+        guard !Task.isCancelled else { return }
+        light = color
+    }
+
     private func reloadAdjacentPages() {
         previousPage = pageContent(for: playbackManager.previousQueueTrack)
         nextPage = pageContent(for: playbackManager.nextQueueTrack)
@@ -632,6 +668,7 @@ struct NowPlayingView: View {
         Task { @MainActor in
             defer { selectedCover = nil }
             guard let data = try? await selection.loadTransferable(type: Data.self) else {
+                didCoverFail = true
                 return
             }
 
@@ -645,9 +682,11 @@ struct NowPlayingView: View {
                     try ArtworkStorage.saveTrackCover(data: data, for: coverID)
                 }.value
                 track.customCoverID = coverID
+                coverRevision += 1
                 reloadCustomCover()
                 reloadAdjacentPages()
             } catch {
+                didCoverFail = true
 #if DEBUG
                 print("[Artwork] Track cover save failed: \(error.localizedDescription)")
 #endif
@@ -664,12 +703,6 @@ struct NowPlayingView: View {
         track.customCoverID = nil
         customCoverMedia = nil
         reloadAdjacentPages()
-    }
-
-    private func universalArtworkSize(for geometry: GeometryProxy) -> CGFloat {
-        let availableWidth = max(0, geometry.size.width - artworkHorizontalInset)
-        let availableHeight = max(0, geometry.size.height * 0.40)
-        return min(availableWidth, availableHeight, maximumArtworkSize)
     }
 
     private func playerSwipeGesture(
@@ -863,89 +896,61 @@ struct NowPlayingView: View {
     }
 }
 
-private struct AnimatedTrackCover: UIViewRepresentable {
-    let image: UIImage
+/// The night around the song. Its cover is the lamp, and the lamp goes down while the music rests.
+private struct SongRoom: View {
+    let light: Color
+    let strength: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    func makeUIView(context: Context) -> UIImageView {
-        let imageView = UIImageView()
-        imageView.contentMode = .scaleAspectFill
-        imageView.clipsToBounds = true
-        imageView.image = image
-        imageView.startAnimating()
-        return imageView
-    }
-
-    func updateUIView(_ imageView: UIImageView, context: Context) {
-        guard imageView.image !== image else {
-            return
-        }
-
-        imageView.image = image
-        imageView.startAnimating()
+    var body: some View {
+        ShaudiTheme.dashboardBackground
+            .overlay {
+                ZStack {
+                    EllipticalGradient(
+                        stops: [
+                            .init(color: light, location: 0), .init(color: light.opacity(0.8), location: 0.45),
+                            .init(color: light.opacity(0), location: 1)
+                        ],
+                        center: UnitPoint(x: 0.5, y: 0.36), startRadiusFraction: 0, endRadiusFraction: 0.8
+                    )
+                    .id(light)
+                    .transition(.opacity)
+                }
+                .opacity(strength)
+            }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.8), value: light)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.8), value: strength)
+            .ignoresSafeArea()
     }
 }
 
-/// The slider and its times. The playback clock lives here, not in `NowPlayingView`: a tick there re-evaluated the whole
-/// screen four times a second (artwork identity, a scan of every playlist, the lyrics panel).
-private struct NowPlayingProgress: View {
-    @ObservedObject var playbackManager: PlaybackManager
-    @Binding var isScrubbing: Bool
-    let didSeek: () -> Void
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var playbackTime: TimeInterval = 0
-
-    private var isClockActive: Bool {
-        playbackManager.state == .playing && scenePhase == .active && !isScrubbing
-    }
-
-    private var duration: TimeInterval? {
-        playbackManager.currentEffectivePlaybackDuration
-    }
+/// A song's name written under its picture, the way one labels a photograph.
+private struct SongCaption: View {
+    let title: String
+    let artist: String
+    var maximumLines = 2
 
     var body: some View {
-        let duration = duration
-        VStack(spacing: 7) {
-            Slider(
-                value: $playbackTime,
-                in: 0...max(duration ?? 0, 1),
-                onEditingChanged: { editing in
-                    isScrubbing = editing
-                    if !editing {
-                        playbackManager.seek(toPlaybackProgressTime: playbackTime)
-                        didSeek()
-                    }
-                }
-            )
-            .tint(ShaudiTheme.accentText)
-            .disabled(duration == nil)
-
-            HStack {
-                Text(YouTubeDuration.formatted(playbackTime))
-                Spacer()
-                Text(duration.map { "−\(YouTubeDuration.formatted(max(0, $0 - playbackTime)))" } ?? "—")
+        let (name, detail) = MusicMetadataText.nameAndDetail(title)
+        VStack(spacing: 3) {
+            Text(name)
+                .font(ShaudiTheme.scriptFont(size: 38, relativeTo: .title, for: name))
+                .foregroundStyle(.white)
+                .lineLimit(maximumLines)
+                .minimumScaleFactor(0.65)
+            if let detail {
+                Text(detail)
+                    .font(ShaudiTheme.bodyFont(size: 16, relativeTo: .subheadline).italic())
+                    .foregroundStyle(.white.opacity(0.75))
+                    .lineLimit(1)
             }
-            .font(ShaudiTheme.bodyFont(size: 13, relativeTo: .caption).monospacedDigit())
-            .foregroundStyle(.white.opacity(0.62))
+            Text(artist)
+                .font(ShaudiTheme.bodyFont(size: 18, relativeTo: .body))
+                .foregroundStyle(.white.opacity(0.78))
+                .lineLimit(1)
         }
-        .onAppear(perform: update)
-        .task(id: isClockActive) {
-            guard isClockActive else { return }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(250), tolerance: .milliseconds(50))
-                guard !Task.isCancelled else { break }
-                update()
-            }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active, !isScrubbing { update() }
-        }
-        .onChange(of: playbackManager.state) { _, _ in
-            if !isScrubbing { update() }
-        }
-        .onChange(of: playbackManager.currentPlayableTrack?.id) { _, _ in update() }
-    }
-
-    private func update() {
-        playbackTime = min(max(0, playbackManager.currentPlaybackProgressTime ?? 0), duration ?? 0)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
     }
 }

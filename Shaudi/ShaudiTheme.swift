@@ -50,9 +50,9 @@ enum ShaudiTheme {
 
     /// Everything else, in the listener's text font.
     static func bodyFont(size: CGFloat, relativeTo textStyle: Font.TextStyle = .body) -> Font {
-        let fontName = AppearanceSettings.shared.secondaryFont.fontName
-        guard UIFont(name: fontName, size: size) != nil else { return .system(size: size, design: .serif) }
-        return .custom(fontName, size: size, relativeTo: textStyle)
+        let font = AppearanceSettings.shared.secondaryFont
+        guard UIFont(name: font.fontName, size: size) != nil else { return .system(size: size, design: .serif) }
+        return .custom(font.fontName, size: (size * font.scale).rounded(), relativeTo: textStyle)
     }
 
     // MARK: Contrast

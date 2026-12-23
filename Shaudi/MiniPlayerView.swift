@@ -51,6 +51,11 @@ struct MiniPlayerView: View {
         HStack(spacing: 0) {
             pages
             transportButton(control.systemImage, label: control.label, action: playbackManager.togglePlayback)
+                .overlay {
+                    if playbackManager.state.isStarting {
+                        LoadingRing(lineWidth: 2.5).frame(width: 40, height: 40).allowsHitTesting(false)
+                    }
+                }
             transportButton("forward.fill", label: "Next song", action: playbackManager.nextTrack)
                 .disabled(!playbackManager.hasNextTrack)
                 .opacity(playbackManager.hasNextTrack ? 1 : 0.35)
@@ -117,7 +122,7 @@ struct MiniPlayerView: View {
     private func transportButton(_ systemImage: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 21, weight: .semibold))
+                .font(.system(size: systemImage == "stop.fill" ? 15 : 21, weight: .semibold))
                 .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 46, height: 48)
@@ -176,8 +181,7 @@ struct MiniPlayerView: View {
             artwork(for: content)
 
             VStack(alignment: .leading, spacing: 0) {
-                Text(content.title)
-                    .font(ShaudiTheme.scriptFont(size: 21, relativeTo: .headline, for: content.title))
+                title(content.title)
                     .foregroundStyle(ShaudiTheme.dashboardPrimaryText)
                     .lineLimit(1)
 
@@ -192,12 +196,9 @@ struct MiniPlayerView: View {
                             .font(ShaudiTheme.bodyFont(size: 14, relativeTo: .subheadline))
                             .foregroundStyle(ShaudiTheme.dashboardSecondaryText)
                             .lineLimit(1)
-                            .frame(minWidth: 36, alignment: .leading)
                         if let station, let onOpenStation {
-                            // The station's name yields first when it is long; the artist keeps at least a few letters.
+                            // Each takes what it needs; only two long names share the line half and half.
                             RadioStationChip(name: station.displayName) { onOpenStation(station.id) }
-                                .frame(maxWidth: 150)
-                                .layoutPriority(1)
                         }
                     }
                 }
@@ -205,6 +206,14 @@ struct MiniPlayerView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+    }
+
+    /// The song's name by hand, "(Live at Wembley)" small behind it.
+    private func title(_ title: String) -> Text {
+        let (name, detail) = MusicMetadataText.nameAndDetail(title)
+        let script = Text(name).font(ShaudiTheme.scriptFont(size: 21, relativeTo: .headline, for: name))
+        guard let detail else { return script }
+        return Text("\(script)  \(Text(detail).font(ShaudiTheme.bodyFont(size: 14, relativeTo: .subheadline).italic()))")
     }
 
     private func miniPlayerArtist(_ artist: String?) -> String? {
@@ -371,7 +380,7 @@ extension PlaybackManager.PlaybackState {
     var primaryControl: (systemImage: String, label: String) {
         switch self {
         case .playing: ("pause.fill", "Pause")
-        case .resolving, .loading: ("xmark", "Cancel loading")
+        case .resolving, .loading: ("stop.fill", "Stop")
         case .failed: ("arrow.clockwise", "Retry")
         case .idle, .paused: ("play.fill", "Play")
         }
@@ -379,5 +388,13 @@ extension PlaybackManager.PlaybackState {
 
     var hasFailed: Bool {
         if case .failed = self { true } else { false }
+    }
+
+    /// The song is on its way: found and loaded, but not heard yet.
+    var isStarting: Bool {
+        switch self {
+        case .resolving, .loading: true
+        default: false
+        }
     }
 }

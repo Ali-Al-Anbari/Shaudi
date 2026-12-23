@@ -55,6 +55,9 @@ final class AppearanceSettings: ObservableObject {
                 return "Georgia"
             }
         }
+
+        /// The letters of the other two are larger than those of Times New Roman, for which every size was chosen.
+        var scale: CGFloat { self == .timesNewRoman ? 1 : 0.93 }
     }
 
     static let shared = AppearanceSettings()
