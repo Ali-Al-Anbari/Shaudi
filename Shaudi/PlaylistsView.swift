@@ -75,7 +75,7 @@ struct PlaylistsView: View {
                     PageAction(title: "New Playlist or Import", systemImage: "plus")
                 }
             }
-            .pageRow(top: 5, bottom: 5)
+            .pageRow(bottom: 5)
 
             if playlists.isEmpty {
                 VStack(spacing: 0) {
