@@ -19,26 +19,26 @@ enum YouTubePlaylistExtractionError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .invalidURL:
-            return "Please enter a valid YouTube playlist URL."
+            return "That isn’t a YouTube playlist link."
         case .missingPlaylistID:
-            return "No playlist ID was found in this URL."
+            return "This link doesn’t lead to a playlist. Open the playlist on YouTube and copy its link."
         case .malformedPlaylistID:
-            return "The playlist ID in this URL is invalid."
+            return "This playlist link is incomplete. Copy it again from YouTube."
         case .playlistNotFound:
-            return "This YouTube playlist could not be found. Please check the URL."
+            return "YouTube can’t find this playlist. Check the link."
         case .unsupportedOrPrivate:
-            return "This playlist is private or unsupported. Only public and unlisted playlists can be imported."
+            return "This playlist is private, or of a kind Shaudi can’t read. Public and unlisted playlists work."
         case .emptyOrUnusablePlaylist(let unavailableCount):
             if unavailableCount > 0 {
-                return "All \(unavailableCount) videos in this playlist are deleted, private, or unavailable."
+                return "All \(unavailableCount) videos in this playlist are deleted or private."
             }
-            return "No usable songs were found in this playlist."
+            return "There is nothing in this playlist that Shaudi can play."
         case .malformedPayload:
-            return "YouTube returned playlist data in an unexpected format."
+            return "YouTube’s answer couldn’t be read. Try again."
         case .continuationFailed(let reason):
-            return "Could not load the complete playlist: \(reason)"
+            return "Couldn’t load the whole playlist. \(reason)"
         case .network(let message):
-            return "Could not reach YouTube: \(message)"
+            return "Couldn’t reach YouTube. \(message)"
         }
     }
 }

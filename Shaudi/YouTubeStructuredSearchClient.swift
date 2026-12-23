@@ -41,15 +41,15 @@ struct YouTubeStructuredSearchClient {
         var errorDescription: String? {
             switch self {
             case .invalidRequest:
-                return "The structured YouTube search request could not be created."
+                return "YouTube can’t search for these words. Try others."
             case .invalidResponse:
-                return "Structured YouTube search returned an invalid response."
+                return "YouTube search isn’t answering properly. Try again in a moment."
             case .httpStatus(let status):
-                return "Structured YouTube search returned HTTP \(status)."
+                return "YouTube search isn’t answering properly (\(status)). Try again in a moment."
             case .network(_, let message):
-                return "Could not reach structured YouTube search: \(message)"
+                return "Couldn’t reach YouTube. \(message)"
             case .malformedResponse:
-                return "Structured YouTube search returned an unexpected payload."
+                return "YouTube search isn’t answering properly. Try again in a moment."
             }
         }
     }

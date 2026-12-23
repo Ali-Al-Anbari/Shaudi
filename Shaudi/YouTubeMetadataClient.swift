@@ -124,21 +124,21 @@ struct YouTubeMetadataClient {
         var errorDescription: String? {
             switch self {
             case .missingAPIKey:
-                return "YouTube metadata is unavailable because YOUTUBE_API_KEY is not configured. Add it to the local Secrets.xcconfig file."
+                return "This copy of Shaudi was built without its YouTube key."
             case .missingBundleIdentifier:
-                return "YouTube metadata is unavailable because the app bundle identifier could not be determined."
+                return "YouTube doesn’t recognise this copy of Shaudi."
             case .invalidResponse:
-                return "YouTube returned an invalid response. Please try again."
+                return "YouTube’s answer couldn’t be read. Try again."
             case .network(let message):
-                return "Could not reach YouTube: \(message)"
+                return "Couldn’t reach YouTube. \(message)"
             case .api(let message), .keyDenied(let message):
-                return "YouTube could not provide metadata: \(message)"
+                return "YouTube couldn’t look this up. \(message)"
             case .quotaExceeded:
-                return "YouTube Data API search quota is unavailable."
+                return "Today’s YouTube searches are used up. They come back tomorrow."
             case .malformedResponse:
-                return "YouTube returned metadata in an unexpected format."
+                return "YouTube’s answer couldn’t be read. Try again."
             case .videoUnavailable:
-                return "This video is unavailable or was not returned by YouTube."
+                return "YouTube no longer has this video, or it is private."
             }
         }
     }

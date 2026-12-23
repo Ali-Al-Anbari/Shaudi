@@ -15,13 +15,13 @@ enum YouTubePlaylistImporterError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .noSongsSelected:
-            return "At least one song must be selected for import."
+            return "Choose at least one song to import."
         case .playlistNotFound:
-            return "The selected Shaudi playlist could not be found."
+            return "That playlist is no longer in Shaudi. Choose another one."
         case .emptyPlaylistName:
-            return "Please enter a name for the new playlist."
+            return "Give the new playlist a name."
         case .saveFailed(let message):
-            return "Could not save songs to Shaudi: \(message)"
+            return "Couldn’t save the songs. \(message)"
         }
     }
 }
